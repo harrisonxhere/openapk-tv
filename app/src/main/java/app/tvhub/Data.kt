@@ -277,7 +277,15 @@ object Catalog {
 
     fun shown(a: App) = !(Prefs.hideStreams && a.streams)
 
-    val visible: List<App> get() = apps.filter { (it.stars >= MIN_STARS || it.parentStars >= MIN_STARS) && shown(it) }
+    /* 目录末条是本应用自己（跑分只有几颗星），星标门槛对它不成立：
+       卡在 MIN_STARS 下面会让「全站 N 款」与实际能翻到的条目差一条，
+       分类里也永远数不出它。其余判定与别的应用完全一样。 */
+    private val isSelf = { a: App -> a.pkg == BuildConfig.APPLICATION_ID }
+
+    val visible: List<App>
+        get() = apps.filter {
+            (isSelf(it) || it.stars >= MIN_STARS || it.parentStars >= MIN_STARS) && shown(it)
+        }
 
     fun forksOf(a: App): List<App> = forkIndex[a.repo].orEmpty()
 

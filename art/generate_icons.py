@@ -68,12 +68,15 @@ def banner_bg(W, H):
     return canvas
 
 
-def make_banner(img, W, H):
+def make_banner(img, W, H, center=False):
     """16:9 banner with the full logo (icon + app name), per TV-BN.
 
     图标高 92/180 ≈ 51%：再大（旧版 112 = 62%）会顶到上下边、被 launcher 的圆角裁掉，
     在「已收藏的应用」那种小卡（约 110×62dp）里也显得闷。左侧留 26、文字 32，
     比旧版（112 / 22 / 40）松一档；文字上限压到 32，否则图标缩小后文字会反而变成主角。
+
+    center=True 时把「图标 + 字」这一组整体水平居中，给目录卡片、商店大图用；
+    launcher 的 banner 仍走左对齐（桌面会把图裁成圆形/异形，偏左反而更耐裁）。
     """
     k = H / 180.0
     canvas = banner_bg(W, H)
@@ -81,21 +84,34 @@ def make_banner(img, W, H):
     scale = icon_h / img.height
     icon_w = max(1, int(img.width * scale))
     icon = img.resize((icon_w, icon_h), Image.LANCZOS)
-    x0 = int(26 * k)
-    canvas.paste(icon, (x0, (H - icon_h) // 2), icon)
-
     draw = ImageDraw.Draw(canvas)
-    text_x = x0 + icon_w + int(16 * k)
-    avail = W - text_x - int(16 * k)
+
     size = int(32 * k)
-    while size > int(16 * k):
+    gap = int(16 * k)
+    if center:
+        while size > int(16 * k):
+            font = ImageFont.truetype(FONT, size)
+            box = draw.textbbox((0, 0), NAME, font=font)
+            if icon_w + gap + (box[2] - box[0]) <= W - int(26 * k) * 2:
+                break
+            size -= 1
         font = ImageFont.truetype(FONT, size)
         box = draw.textbbox((0, 0), NAME, font=font)
-        if box[2] - box[0] <= avail:
-            break
-        size -= 1
-    font = ImageFont.truetype(FONT, size)
-    draw.text((text_x, H // 2), NAME, font=font, fill=(255, 255, 255, 255), anchor="lm")
+        left = max(int(26 * k), (W - (icon_w + gap + box[2] - box[0])) // 2)
+    else:
+        left = int(26 * k)
+        avail = W - (left + icon_w + gap) - gap
+        while size > int(16 * k):
+            font = ImageFont.truetype(FONT, size)
+            box = draw.textbbox((0, 0), NAME, font=font)
+            if box[2] - box[0] <= avail:
+                break
+            size -= 1
+        font = ImageFont.truetype(FONT, size)
+
+    canvas.paste(icon, (left, (H - icon_h) // 2), icon)
+    draw.text((left + icon_w + gap, H // 2), NAME, font=font,
+              fill=(255, 255, 255, 255), anchor="lm")
     return canvas
 
 
@@ -134,6 +150,12 @@ def main():
         os.makedirs(folder, exist_ok=True)
         make_banner(logo, W, H).convert("RGB").save(
             os.path.join(folder, "banner.png"))
+
+    # 高清 16:9 横版（1280×720）：目录里 art.banner 用它，卡片 / 详情页封面才不会被
+    # 一张界面截图顶替；与 launcher 的 banner 同源同版式
+    hi = make_banner(logo, 1280, 720, center=True).convert("RGB")
+    hi.save(os.path.join(ART, "source", "banner-1280x720.png"))
+    print("hi-res banner:", hi.size)
 
     print("preview:", preview(logo, fit_square(logo, 320, ICON_BG), make_banner(logo, 320, 180)))
     print("generated: %d launchers + %d banners" % (len(LAUNCHER), len(BANNER)))

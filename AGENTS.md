@@ -93,7 +93,7 @@ openapk-tv/
 │   ├── build.gradle.kts
 │   └── src/main/
 │       ├── AndroidManifest.xml
-│       ├── assets/catalog.json        ← 4.1MB 目录快照，3582 款应用 / 19 分类（快照 2026-11-22）
+│       ├── assets/catalog.json        ← 4.3MB 目录快照，3583 款应用 / 19 分类（快照 2026-11-22，末条是自身条目）
 │       ├── java/app/tvhub/            ← 全部源码，7 个文件 5912 行
 │       └── res/values{,-zh-rCN}/strings.xml
 ├── art/                       ← 品牌标识（设计真源）
