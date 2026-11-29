@@ -26,6 +26,7 @@ import gzip
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -114,17 +115,28 @@ def main():
         except Exception as e:
             print("  ! 本地旧快照读不出来，按空处理：%s" % e, file=sys.stderr)
 
-    try:
-        # 带上一份的 ETag：内容没变时服务端直接 304，连传输都省了
-        status, body, etag = fetch(args.url, '"%s"' % old_rev if old_rev else "")
-    except urllib.error.HTTPError as e:
-        if e.code == 304:
-            print("简介快照无变化（304，revision=%s）" % old_rev)
-            return
-        print("  ! 拉取简介失败（HTTP %s），本轮跳过：%s" % (e.code, args.url), file=sys.stderr)
-        return
-    except Exception as e:
-        print("  ! 拉取简介失败（%s），本轮跳过：%s" % (e, args.url), file=sys.stderr)
+    # 带上一份的 ETag：内容没变时服务端直接 304，连传输都省了。
+    # 失败重试一次：网站刚部署完的几十秒里，边缘节点可能还在回旧版本 / 502。
+    status, body, etag, last = None, None, "", None
+    for attempt in (1, 2):
+        try:
+            status, body, etag = fetch(args.url, '"%s"' % old_rev if old_rev else "")
+            last = None
+            break
+        except urllib.error.HTTPError as e:
+            if e.code == 304:
+                print("简介快照无变化（304，revision=%s）" % old_rev)
+                return
+            last = "HTTP %s" % e.code
+            if e.code < 500:
+                break
+        except Exception as e:
+            last = str(e)
+        if attempt == 1:
+            print("  · 第 1 次拉取失败（%s），10 秒后重试" % last, file=sys.stderr)
+            time.sleep(10)
+    if last is not None or status is None:
+        print("  ! 拉取简介失败（%s），本轮跳过：%s" % (last, args.url), file=sys.stderr)
         return
 
     if status not in (200, 201):
