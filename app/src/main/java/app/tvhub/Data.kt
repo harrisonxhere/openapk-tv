@@ -287,6 +287,11 @@ object Catalog {
             (isSelf(it) || it.stars >= MIN_STARS || it.parentStars >= MIN_STARS) && shown(it)
         }
 
+    /* 首页货架的取数池：自家条目收录在目录里是给「分类›应用商店」翻的，
+       首页（主推 / 本周热门 / 最近更新 / 分类栏）不给自己打广告，从池子里摘掉。 */
+    val homeFeed: List<App>
+        get() = visible.filterNot(isSelf)
+
     fun forksOf(a: App): List<App> = forkIndex[a.repo].orEmpty()
 
     fun byRepo(repo: String): App? = repoIndex[repo]
@@ -399,7 +404,7 @@ object Hero {
     private fun featured(): List<App> = emptyList()
 
     private fun hot(): List<App> {
-        val pool = Catalog.visible.filter { a ->
+        val pool = Catalog.homeFeed.filter { a ->
             val b = a.art.banner
             b != null && a.runsHere && !a.archived && !Images.knownBad(b)
         }
@@ -962,8 +967,9 @@ object Warm {
         hero.forEach { tile(it) }
         val heroIds = hero.map { it.id }.toSet()
         /* 与 HomeShelf 里的 hot / recent 保持同一套排序，否则预热的是另一批 */
-        pool.filter { it.id !in heroIds }.sortedByDescending { it.stars }.take(4).forEach { tile(it) }
-        pool.sortedByDescending { it.date }.take(5).forEach { tile(it) }
+        val home = Catalog.homeFeed
+        home.filter { it.id !in heroIds }.sortedByDescending { it.stars }.take(4).forEach { tile(it) }
+        home.sortedByDescending { it.date }.take(5).forEach { tile(it) }
 
         /* 分类页：按一级分类预热（other 垫底）。
            分两批铺：先把每个分类的首行（6 张）都备好，这样不管点哪个分类，第一行立刻有图；

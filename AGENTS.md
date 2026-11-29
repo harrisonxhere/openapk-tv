@@ -254,6 +254,7 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
 14. **自更新看的是 `versionName`，不是 `versionCode`**：索引里的 `self.tag` 只带版本号，`selfNewer()` 比数字段。发版时**两个都要改** —— 只 bump `versionCode` 的话，用户永远看不到「发现新版本」。
 15. **`self` 段不跟着应用调度走**：`fetch_updates.py` 在「无到期应用」时会单独走 `refresh_self()`。如果把它塞回主流程的 `if not picked: return` 后面，自更新就要等某个应用到期才生效（踩过）。
 16. **改了 App/AppArt/Apk/Release 字段必须 BinCache.FORMAT +1**：二进制缓存格式升级时，必须把 `BinCache.FORMAT` 常量加 1，否则已缓存的旧格式文件会被误读，导致数据错乱或崩溃。
+17. **自家条目只进「分类」，不进首页货架**：`Catalog.visible` 对本应用豁免 `MIN_STARS`（否则「全站 N 款」会少一条），首页取数一律走 `Catalog.homeFeed`（= `visible` 去掉 `BuildConfig.APPLICATION_ID`）—— 主推 `Hero.hot()`、最近更新、分类栏、图片预热都换成了它。商店不给自己打广告，但用户仍能在「分类›应用商店」翻到这条。新增首页货架时记得用 `homeFeed`，别用 `visible`。
 17. **判断系统语言不能用 `Locale.getDefault()`**：`L.apply()` 会把它改成 App 内语言；而且系统语言变化时
     Activity 重建、进程通常还活着，读到的仍是上一次的值。要读 `Resources.getSystem().configuration.locales[0]`。
 18. **`DesignCanvas` 的底色要跟主题**：它是启动页唯一的背景（启动分支没有 `Wall()`），原来写死 `#06080B`，浅色主题下会先黑一下再变亮，深灰壳的 logo 贴在近黑底上也等于没有轮廓。现在 `if (C.dark) #06080B else C.Wall`。

@@ -584,7 +584,7 @@ private fun BoxScope.HomeScreen(
 ) {
     if (hero.isEmpty()) return
 
-    val pool = remember(Prefs.hideStreams) { Catalog.visible.toList() }
+    val pool = remember(Prefs.hideStreams) { Catalog.homeFeed }
     val hot = remember(hero, Prefs.hideStreams) {
         pool.filter { a -> hero.none { it.id == a.id } }.sortedByDescending { it.stars }.take(4)
     }
