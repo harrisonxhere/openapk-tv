@@ -11,6 +11,7 @@ keystore.properties
 *.iml
 tools/*
 !tools/fetch_updates.py
+!tools/fetch_summaries.py
 !tools/reclassify.py
 .workbuddy/
 __pycache__/

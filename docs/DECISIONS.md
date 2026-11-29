@@ -100,3 +100,50 @@ GPL 原文核实后的结论（决定了后面所有命名行为）：
 - **不做应用截图预览区**：需要真实截图素材，目录里的 `shots` 字段大部分为空。
 - **不改 `applicationId`**：已与上游区分，再改会让已装用户变成孤儿。
 - **不为了"能装上"放宽签名校验**：`certSha256` + 同包异签检测是安全边界。
+
+---
+
+## 6. 多语言简介同步（2026-11-29）
+
+**问题**：简介（一句话介绍）的真源在网站 D1 的 `app_summary`（`human > project > ai`），
+电视端只读 APK 里打包的 `catalog.json`，`note`/`desc` 多数是英文，中文用户看不到中文。
+
+**决策**：两条独立通道，不合并、不互连。
+
+| 通道 | 文件 | 谁写 | 变更多快 | 客户端 |
+|---|---|---|---|---|
+| 版本 | `updates.json.gz` | `tools/fetch_updates.py` | 每天 | 冷启动 + 每 6 小时，ETag |
+| 简介 | `summaries.json.gz` | `tools/fetch_summaries.py` ← 网站 `/api/summaries-export` | 几个月 | 同样 ETag，内容不变 304 |
+
+同一个 `updates` release 下两个资产，客户端两套缓存互不干扰。整文件替换（不做增量合并），
+`revision` = 内容 sha256，写盘走 `.tmp` + rename。
+
+**被否定的方案**：
+
+- **把 `summary` 塞进 `updates.json` 的每条记录**：`UpdateIndex.Latest` 的语义是「版本和内置不同」，
+  `effective()` 遇到同版本直接返回，简介根本到不了 UI；而且「只改简介」的条目会被
+  「沿用上一份索引」的 `tag > catalog.version` 判据丢掉。更根本的是频率错配——改一句措辞
+  让全量设备的版本索引重下。
+- **电视端直连 D1**：D1 没有对外 SQL 端口，也不想把 Cloudflare 账号级 Token 放进电视端仓库。
+- **给导出接口加密钥**：内容本来就在网站上公开渲染，加密钥只多一个「Cloudflare 没配 →
+  CI 静默拿不到 → 简介永远不更新」的失败面（`RELEASE_HOOK_SECRET` 已经踩过）。
+- **发版时把全量简介打进 `catalog.json`（M2）**：4.2 MB 的资产已经是冷启动最慢的一环，
+  再加 300+ KB 只买到「首装且未联网」这一个窄场景。客户端有本地快照后收益趋近于零，暂不做。
+
+**契约**（`/api/summaries-export` 与 `summaries.json` 同一形状）：
+
+```json
+{ "schema": 1, "revision": "<内容 sha256 前 12 位>", "generated": "<ISO>",
+  "apps": { "<app id>": { "zh": "…", "en": "…" } } }
+```
+
+只出 `zh` / `en` 两种语言，不出 `source` / `src_hash` / `model` 等库内字段。
+`since` 参数按 `datetime(?)` 比较——`updated_at` 存的是 `2026-11-29 10:00:00`（空格、无 Z），
+直接和 ISO 的 `…T00:00:00Z` 比字符串会把当天的更新全漏掉（实测：0 条 vs 2639 条）。
+
+**客户端展示**：`Summaries.text(app)` → `desc` → `note`。取不到快照（离线首装 / 没配地址）
+就退回原来的英文原文，不会空、不会崩。语言跟界面语言走（`Locale.getDefault()`，`L.init()` 之后
+它就是 App 内选定的语言），zh 一律用 `zh` 那份（繁体用户也读简体，只有两种语言）。
+
+**回滚**：删掉 `tools/fetch_summaries.py` 的 workflow 步骤即可停止更新；客户端把
+`tvhub.summaryIndexUrl` 留空就整体关闭，不发任何请求。

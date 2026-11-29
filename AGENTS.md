@@ -116,6 +116,7 @@ openapk-tv/
 │   └── screenshots/current/   ← 当前界面实拍（3 张，浅/深主题 + 设置）
 └── tools/
     ├── fetch_updates.py       ← 更新索引采集（REST + 分层调度）
+    ├── fetch_summaries.py     ← 多语言简介快照（拉网站 /api/summaries-export → summaries.json.gz）
     └── reclassify.py          ← 给 catalog 补 group / sub
 ```
 
@@ -265,6 +266,11 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
     如果只写本轮结果，没轮到的应用就会从索引里消失，客户端与网页一起退回 catalog 快照里的旧版本
     （实测 SmartTube 32.80s 被 32.71s 覆盖）。所以「3.5 沿用上一份索引」这一步不能删：
     本轮没查到、且上一份里的 tag 仍比 catalog 版本新的条目，原样带过来。`--sample` 抽样自检时跳过这步。
+21. **简介和版本是两条通道，别合并**：`summaries.json.gz`（`fetch_summaries.py`，来源是网站
+    `/api/summaries-export`）与 `updates.json.gz` 同 release、不同文件、各自 ETag。简介**不要**塞进
+    `updates.json` 的条目里：`UpdateIndex.effective()` 遇到同版本直接 return，简介永远到不了 UI，
+    而且「只改简介」的记录会被第 20 条那个沿用判据丢掉。客户端读的是 `Summaries`（独立对象），
+    展示链 `Summaries.text()` → `desc` → `note`。详见 `docs/DECISIONS.md` §6。
 
 ---
 

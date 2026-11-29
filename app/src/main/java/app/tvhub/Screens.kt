@@ -2028,8 +2028,11 @@ private fun BoxScope.DetailScreen(
                 DetailTag(if (apk.abi in listOf("any", "universal")) str(R.string.tag_universal) else abiLabel(apk.abi))
             }
 
+            /* 简介优先级：快照里的当前语言 → 内置 desc → 内置 note。
+               快照由网站 D1 导出（人工稿 > 项目原文 > AI），比 APK 里那串英文原文新；
+               拿不到就退回原来的两段，绝不会空着。 */
             T(
-                app.desc.ifBlank { app.note }, 13.5.sp,
+                Summaries.text(app) ?: app.desc.ifBlank { app.note }, 13.5.sp,
                 Modifier.padding(top = 17.dp).width(676.dp), color = C.Fg2, maxLines = 2,
             )
 

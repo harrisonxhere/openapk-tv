@@ -25,6 +25,7 @@ on:
       - main
     paths:
       - "tools/fetch_updates.py"
+      - "tools/fetch_summaries.py"
       - ".github/workflows/updates.yml"
 
 permissions:
@@ -52,6 +53,11 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python tools/fetch_updates.py --tier "$TIER" --out data/updates
 
+      # 简介快照单独一条通道：内容来自网站 D1（/api/summaries-export），
+      # 和版本索引同一个 release、不同的文件。拉不到就静默跳过，不影响版本抓取。
+      - name: 同步多语言简介
+        run: python tools/fetch_summaries.py --out data/updates
+
       - name: 提交索引与调度状态（内容不变则跳过）
         run: |
           git config user.name "tvhub-bot"
@@ -73,4 +79,9 @@ jobs:
         run: |
           gh release view updates >/dev/null 2>&1 \
             || gh release create updates --title "update index" --notes "自动生成的更新索引，客户端只读这一个 release。"
-          gh release upload updates data/updates/updates.json data/updates/updates.json.gz --clobber
+          # 简介快照是可选的（接口没上线 / 网络失败时这一轮就没有），有才传
+          EXTRA=""
+          if [ -f data/updates/summaries.json ]; then
+            EXTRA="data/updates/summaries.json data/updates/summaries.json.gz"
+          fi
+          gh release upload updates data/updates/updates.json data/updates/updates.json.gz $EXTRA --clobber

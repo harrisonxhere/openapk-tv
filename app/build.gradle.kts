@@ -12,6 +12,8 @@ val keystore = rootProject.file("keystore.properties").takeIf { it.exists() }?.l
 /* 更新索引地址：gradle.properties 里配，留空表示不启用（App 不会发起任何请求）。
    放构建期而不是写死在代码里，是为了换 GitHub / Cloudflare 托管时只改一行配置。 */
 val updateIndexUrl = (project.findProperty("tvhub.updateIndexUrl") as String?)?.trim().orEmpty()
+/* 多语言简介快照：与更新索引分开配置，留空就整体关闭（详情页退回 note/desc） */
+val summaryIndexUrl = (project.findProperty("tvhub.summaryIndexUrl") as String?)?.trim().orEmpty()
 
 android {
     namespace = "app.tvhub"
@@ -27,6 +29,7 @@ android {
         versionCode = 15
         versionName = "1.0.4"
         buildConfigField("String", "UPDATE_INDEX_URL", "\"$updateIndexUrl\"")
+        buildConfigField("String", "SUMMARY_INDEX_URL", "\"$summaryIndexUrl\"")
     }
 
     signingConfigs {

@@ -25,11 +25,15 @@ class MainActivity : ComponentActivity() {
         L.init(this)
         Images.init(this)
         UpdateIndex.init(this)
+        Summaries.init(this)
         Prefs.systemDark = isNight(resources.configuration)
         setContent {
             /* 更新索引：先读缓存（立刻能显示「可更新」），首帧后 2.5s 再联网刷新。
                没有配置索引地址时这两个调用都是空操作，不会发任何请求。 */
             LaunchedEffect(Unit) { UpdateIndex.refresh(applicationContext) }
+            /* 多语言简介：同样是「先读缓存，首帧后联网」。两条链路互不依赖，
+               简介拉不到不影响版本检测，也不会让详情页空着。 */
+            LaunchedEffect(Unit) { Summaries.refresh() }
             KeepScreenOnWhileInstalling()
             /* 系统栏（状态栏/导航栏）图标颜色跟主题走：亮色背景用深色图标，暗色背景用浅色图标。
                C.dark 是 Compose state，这里用 SideEffect 在每次重组后同步，覆盖手动切换主题的场景。 */
