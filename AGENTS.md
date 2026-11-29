@@ -117,6 +117,7 @@ openapk-tv/
 └── tools/
     ├── fetch_updates.py       ← 更新索引采集（REST + 分层调度）
     ├── fetch_summaries.py     ← 多语言简介快照（拉网站 /api/summaries-export → summaries.json.gz）
+    ├── bundle_summaries.py    ← 同一接口的中文摘要落成 assets/summaries-zh.json（随 APK 发布，发版前跑）
     └── reclassify.py          ← 给 catalog 补 group / sub
 ```
 
@@ -271,6 +272,11 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
     `updates.json` 的条目里：`UpdateIndex.effective()` 遇到同版本直接 return，简介永远到不了 UI，
     而且「只改简介」的记录会被第 20 条那个沿用判据丢掉。客户端读的是 `Summaries`（独立对象），
     展示链 `Summaries.text()` → `desc` → `note`。详见 `docs/DECISIONS.md` §6。
+22. **发版前跑一次 `python tools/bundle_summaries.py`**：它把 D1 当前的中文简介写进
+    `app/src/main/assets/summaries-zh.json`（入库，约 100 KB），是「首装即断网」时唯一的中文来源。
+    客户端的读取顺序是 磁盘快照 → 内置快照 → `desc` → `note`，内置那份只在没有磁盘快照时才解析。
+    不跑只是内容旧（联网一次就被快照覆盖），不会出错；但别把它塞进 `catalog.json`——
+    那要动解析路径并让 `BinCache.FORMAT` +1，且每次发版往 git 里加一个 4.3 MB 的 blob。
 
 ---
 

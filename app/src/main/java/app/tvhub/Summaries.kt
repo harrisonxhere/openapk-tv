@@ -41,9 +41,13 @@ object Summaries {
         private set
 
     private lateinit var dir: File
+    private lateinit var appCtx: Context
 
     private val dataFile get() = File(dir, "summaries.json")
     private val etagFile get() = File(dir, "etag")
+
+    /** APK 里内置的一份中文快照（`tools/bundle_summaries.py` 产出，随版本走） */
+    private val bundledAsset = "summaries-zh.json"
 
     private val url: String get() = BuildConfig.SUMMARY_INDEX_URL.trim()
 
@@ -51,15 +55,40 @@ object Summaries {
     val enabled: Boolean get() = url.isNotEmpty()
 
     fun init(ctx: Context) {
+        appCtx = ctx.applicationContext
         dir = File(ctx.filesDir, "summaries").apply { mkdirs() }
     }
 
-    /** 冷启动先读磁盘，再等首帧后联网刷新（和更新索引同样的节奏） */
+    /**
+     * 冷启动：网络快照缓存 → 内置快照 → 等首帧后联网刷新（和更新索引同样的节奏）。
+     *
+     * 内置那份只在「本地还没有网络快照」时读（首装、或从没联网成功过），
+     * 正常用户一次都不会碰它——90KB 的 JSON 解析放在主线程会掉帧。
+     */
     suspend fun refresh(delayMs: Long = 3_000) {
-        if (!enabled) return
         loadCache()
+        if (map.isEmpty()) loadBundled()
+        if (!enabled) return
         delay(delayMs)
         withContext(Dispatchers.IO) { runCatching { sync() } }
+    }
+
+    private suspend fun loadBundled() {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = appCtx.assets.open(bundledAsset).use { it.readBytes() }
+                val root = JSONObject(String(bytes, Charsets.UTF_8))
+                val apps = root.optJSONObject("apps") ?: return@runCatching
+                val out = HashMap<String, Map<String, String>>(apps.length() * 2)
+                val keys = apps.keys()
+                while (keys.hasNext()) {
+                    val id = keys.next()
+                    val t = apps.optString(id).trim()
+                    if (t.isNotEmpty()) out[id] = mapOf("zh" to t)
+                }
+                if (out.isNotEmpty()) apply(out, "builtin:" + root.optString("revision"))
+            }
+        }
     }
 
     private suspend fun loadCache() {
