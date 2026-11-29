@@ -127,6 +127,25 @@ jobs:
           make_latest: true
           fail_on_unmatched_files: true
 
+      # 通知网站：立刻更新 /tv、/download 显示的版本号，不用等网站每日同步
+      - name: 通知网站更新版本
+        if: success()
+        env:
+          SECRET: ${{ secrets.RELEASE_HOOK_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SECRET:-}" ]; then
+            echo "::warning::未配置 RELEASE_HOOK_SECRET，跳过通知网站（网站会在每日同步时更新）"
+            exit 0
+          fi
+          VERSION="${{ steps.pack.outputs.version }}"
+          APK="${{ steps.pack.outputs.apk }}"
+          SIZE=$(stat -c%s "$APK")
+          curl -fsS -X POST https://openapktv.com/api/release-hook \
+            -H "Authorization: Bearer $SECRET" -H "Content-Type: application/json" \
+            -d "{\"version\":\"$VERSION\",\"apkUrl\":\"https://github.com/${{ github.repository }}/releases/download/v$VERSION/$APK\",\"size\":$SIZE}" \
+            || echo "::warning::通知网站失败，网站会在每日同步时更新"
+
       # 发布失败时把原因贴成 commit comment，公共仓库不用登录就能看到（Actions 日志要鉴权）
       - name: 贴出失败原因
         if: failure()

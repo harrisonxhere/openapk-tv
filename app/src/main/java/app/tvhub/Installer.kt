@@ -20,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -143,7 +144,9 @@ object Installer {
             val part = File(file.path + ".part")
             var lastFailure: String? = null
             // Mirrors first, original GitHub URL last. A half-downloaded file must
-            // never be handed to the next candidate (or to PackageInstaller).
+            // never be handed to the next candidate (or to PackageInstaller) —
+            // but a half-downloaded .part is kept across candidates/retries so a
+            // flaky TV network can resume instead of starting over every time.
             for (candidate in Mirror.candidates(apk.url)) {
                 try {
                     fetchApk(ctx, candidate, part, apk.size, progress)
@@ -151,30 +154,46 @@ object Installer {
                     return@withContext
                 } catch (e: Exception) {
                     lastFailure = e.message
-                    part.delete()
                 }
             }
+            part.delete()
             throw IOException(lastFailure ?: str(R.string.err_download_all))
         }
     }
 
-    /** Downloads one candidate into [part]; throws on any failure so the loop can fall back. */
+    /** Downloads one candidate into [part]; throws on any failure so the loop can fall back.
+     *  Resumes from [part]'s existing length with a Range request when the candidate's size
+     *  matches what we expect — a stale partial file from a *different* release (size mismatch)
+     *  is discarded and restarted from zero instead of being resumed into a corrupt APK. */
     private suspend fun fetchApk(
         ctx: Context, url: String, part: File, expectedSize: Long, progress: (Long, Long) -> Unit,
     ) {
+        val resumeFrom = if (part.exists() && part.length() in 1 until expectedSize) part.length() else 0L
+        if (resumeFrom == 0L) part.delete()
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
             connectTimeout = 15_000
             readTimeout = 30_000
             setRequestProperty("User-Agent", "TVHub/${BuildConfig.VERSION_NAME} (Android TV)")
+            if (resumeFrom > 0) setRequestProperty("Range", "bytes=$resumeFrom-")
         }
         try {
-            if (conn.responseCode !in 200..299) throw IOException(str(R.string.err_download_http, conn.responseCode))
-            val total = conn.contentLengthLong.takeIf { it > 0 } ?: expectedSize
-            var done = 0L
+            val code = conn.responseCode
+            // 206 confirms the server honoured Range and resumed; any other code with a
+            // pending resume means it ignored Range (some mirrors do) — restart from zero
+            // against this same candidate rather than appending onto the wrong offset.
+            val resumed = resumeFrom > 0 && code == HttpURLConnection.HTTP_PARTIAL
+            if (resumeFrom > 0 && !resumed) {
+                conn.disconnect()
+                part.delete()
+                return fetchApk(ctx, url, part, expectedSize, progress)
+            }
+            if (code !in 200..299) throw IOException(str(R.string.err_download_http, code))
+            val total = expectedSize
+            var done = if (resumed) resumeFrom else 0L
             var lastShown = 0L
             conn.inputStream.use { input ->
-                part.outputStream().use { out ->
+                FileOutputStream(part, resumed).use { out ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
                         val n = input.read(buf)
