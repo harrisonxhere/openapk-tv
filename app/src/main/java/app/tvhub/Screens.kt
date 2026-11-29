@@ -422,14 +422,16 @@ private fun BoxScope.TopBar(
     onGear: () -> Unit,
     handoff: FocusHandoff,
 ) {
-    Box(Modifier.at(0, 4).width(1152.dp).height(48.dp)) {
+    Box(Modifier.at(0, 4).width(1152.dp).height(64.dp)) {
         Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
             /* 品牌：线条描边电视图标 + 名称 */
-            Brand(36.dp)
-            Spacer(Modifier.width(10.dp))
-            T(str(R.string.app_name), 17.sp, weight = FontWeight.Bold, tight = true)
+            Brand(42.dp)
+            Spacer(Modifier.width(12.dp))
+            T(str(R.string.app_name), 20.sp, weight = FontWeight.Bold, tight = true)
 
-            Spacer(Modifier.width(36.dp))
+            Spacer(Modifier.width(16.dp))
+            Box(Modifier.width(1.dp).height(28.dp).background(C.Line))
+            Spacer(Modifier.width(28.dp))
 
             /* 导航胶囊：发现 / 分类 / 我的应用 —— 三项等分。
                等分宽度不能靠 weight：胶囊本身是 wrap-content，weight 会把剩下的大半条顶栏分给它。
@@ -444,17 +446,17 @@ private fun BoxScope.TopBar(
                 val widest = labels.maxOf { s ->
                     measurer.measure(
                         AnnotatedString(s),
-                        TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                        TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
                     ).size.width
                 }
-                with(density) { widest.toDp() } + 36.dp   // 左右各 18dp，与原来按文字撑开时的内距一致
+                with(density) { widest.toDp() } + 40.dp   // 左右各 20dp，随字号放大同步加宽
             }
             Row(
-                Modifier.height(44.dp).clip(CircleShape)
+                Modifier.height(56.dp).clip(CircleShape)
                     .background(if (C.dark) Color(0x75090C12) else Color(0x0E101620))
                     .border(1.dp, C.Line, CircleShape)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 entries.forEachIndexed { i, t ->
@@ -469,7 +471,7 @@ private fun BoxScope.TopBar(
                 }
             }
 
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(16.dp))
 
             /* 搜索：胶囊外的独立方形按钮 */
             val onSearchTab = tab == Tab.Search && !deep
@@ -481,6 +483,9 @@ private fun BoxScope.TopBar(
             )
 
             Spacer(Modifier.weight(1f))
+
+            Box(Modifier.width(1.dp).height(28.dp).background(C.Line))
+            Spacer(Modifier.width(20.dp))
 
             /* 设置：最右 */
             if (!deep) TopIconBtn(Icons.Gear, onGear, enabled = true)
@@ -498,18 +503,18 @@ private fun TopIconBtn(
 ) {
     Focusable(onClick, Modifier.focusProperties { canFocus = enabled }) { f ->
         Box(
-            Modifier.size(40.dp).ring(f, 12.dp, 1.06f)
+            Modifier.size(46.dp).ring(f, 14.dp, 1.06f)
                 .background(
                     when {
                         f -> C.HiBg
                         selected -> C.Fg.copy(alpha = 0.14f)
                         else -> Color.Transparent
                     },
-                    RoundedCornerShape(12.dp),
+                    RoundedCornerShape(14.dp),
                 )
-                .border(1.dp, if (f) Color.Transparent else Color.Transparent, RoundedCornerShape(12.dp)),
+                .border(1.dp, if (f) Color.Transparent else Color.Transparent, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center,
-        ) { Ico(icon, 18.dp, if (f) C.HiFg else if (selected) C.Fg else C.Fg2) }
+        ) { Ico(icon, 20.dp, if (f) C.HiFg else if (selected) C.Fg else C.Fg2) }
     }
 }
 
@@ -540,12 +545,12 @@ private fun NavItem(
             label = "nav-item-bg",
         )
         Box(
-            Modifier.width(width).height(36.dp)
+            Modifier.width(width).height(46.dp)
                 .background(bg, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             T(
-                text, 13.sp,
+                text, 15.sp,
                 color = if (f) C.HiFg else if (selected) C.Fg else C.Fg3,
                 weight = if (f || selected) FontWeight.SemiBold else FontWeight.Medium,
             )
@@ -635,7 +640,7 @@ private fun BoxScope.HomeScreen(
                         Spacer(Modifier.width(11.dp))
                         T(
                             str(R.string.sec_sub_short, Fmt.count(Catalog.apps.size)),
-                            11.5.sp, Modifier.padding(bottom = 2.dp), color = C.Fg3,
+                            13.sp, Modifier.padding(bottom = 2.dp), color = C.Fg3,
                         )
                     }
                     hot.forEachIndexed { i, a ->
@@ -702,7 +707,7 @@ private fun SectionHead(title: String, sub: String) {
     Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.Bottom) {
         T(title, 18.sp, weight = FontWeight.Bold, tight = true)
         Spacer(Modifier.width(11.dp))
-        T(sub, 11.5.sp, Modifier.padding(bottom = 2.dp), color = C.Fg3)
+        T(sub, 13.sp, Modifier.padding(bottom = 2.dp), color = C.Fg3)
     }
 }
 
@@ -891,7 +896,7 @@ private fun WideCard(
                 ) {
                     Ico(Icons.Star, 10.dp, Color(0xFFF5B942))
                     Spacer(Modifier.width(3.dp))
-                    T(Fmt.stars(a.stars), 9.5.sp, color = Color.White, weight = FontWeight.SemiBold)
+                    T(Fmt.stars(a.stars), 11.sp, color = Color.White, weight = FontWeight.SemiBold)
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -1171,7 +1176,7 @@ private fun PosterCard(
                 if (f) {
                     Spacer(Modifier.width(5.dp))
                     T(
-                        "· " + roomName(a.room) + " · " + Fmt.mb(apk.size), 11.5.sp,
+                        "· " + roomName(a.room) + " · " + Fmt.mb(apk.size), 13.sp,
                         color = C.Fg3, maxLines = 1,
                     )
                 }
@@ -1364,7 +1369,7 @@ private fun GroupTitle(key: String) {
         T(groupName(key), 13.5.sp, color = Color.White, weight = FontWeight.SemiBold, maxLines = 1)
         Spacer(Modifier.height(2.dp))
         T(
-            str(R.string.tile_count, groupTotal(key), appsOfGroup(key).size), 9.5.sp,
+            str(R.string.tile_count, groupTotal(key), appsOfGroup(key).size), 11.sp,
             color = Color.White.copy(alpha = 0.64f), maxLines = 1,
         )
     }
@@ -1496,7 +1501,7 @@ private fun SubChip(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             T(
-                label, 11.5.sp,
+                label, 13.sp,
                 color = if (f) C.HiFg else if (selected) C.Fg else C.Fg2,
                 weight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
@@ -1645,7 +1650,7 @@ private fun InstRow(
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                 ) {
                     T(
-                        str(R.string.badge_update), 9.5.sp,
+                        str(R.string.badge_update), 11.sp,
                         color = if (f) C.HiFg else (if (C.dark) Color(0xFFFFD8A0) else Color(0xFF8A5A12)),
                         weight = FontWeight.Bold,
                     )
@@ -1903,7 +1908,7 @@ private fun Key(label: String, modifier: Modifier = Modifier, small: Boolean = f
             contentAlignment = Alignment.Center,
         ) {
             T(
-                label, if (small) 11.5.sp else 14.sp,
+                label, if (small) 13.sp else 14.sp,
                 color = if (f) C.HiFg else C.Fg2, weight = FontWeight.SemiBold,
                 maxLines = 1,
             )
@@ -1919,7 +1924,7 @@ private fun HotChip(word: String, modifier: Modifier = Modifier, onClick: () -> 
                 .background(if (f) C.HiBg else C.RowBg, CircleShape)
                 .border(1.dp, if (f) C.HiBg else C.Line, CircleShape),
             contentAlignment = Alignment.Center,
-        ) { T(word, 11.5.sp, color = if (f) C.HiFg else C.Fg2, weight = FontWeight.Medium, maxLines = 1) }
+        ) { T(word, 13.sp, color = if (f) C.HiFg else C.Fg2, weight = FontWeight.Medium, maxLines = 1) }
     }
 }
 
@@ -2237,7 +2242,7 @@ private fun BoxScope.PageHead(
         Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.Bottom) {
             T(title, 23.sp, weight = FontWeight.Bold, tight = true)
             Spacer(Modifier.width(12.dp))
-            T(sub, 11.5.sp, Modifier.padding(bottom = 4.dp), color = C.Fg3, maxLines = 1)
+            T(sub, 13.sp, Modifier.padding(bottom = 4.dp), color = C.Fg3, maxLines = 1)
         }
         if (hintKey != null && hint != null) {
             Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
@@ -2276,7 +2281,7 @@ private fun BoxScope.SubHead(
         Row(verticalAlignment = Alignment.Bottom) {
             T(title, 23.sp, weight = FontWeight.Bold, tight = true)
             Spacer(Modifier.width(12.dp))
-            T(sub, 11.5.sp, Modifier.padding(bottom = 3.dp), color = C.Fg3, maxLines = 1)
+            T(sub, 13.sp, Modifier.padding(bottom = 3.dp), color = C.Fg3, maxLines = 1)
         }
         Spacer(Modifier.weight(1f))
         /* 右端插槽：房间页把二级分类胶囊放这里，与标题同一行，不额外占纵向空间 */
@@ -2334,7 +2339,7 @@ private fun TimelineRow(r: Release, now: Boolean, last: Boolean, total: Int) {
             r.tag, 12.5.sp, Modifier.width(74.dp),
             color = if (now) C.Fg else C.Fg2, weight = FontWeight.SemiBold, maxLines = 1,
         )
-        T(Fmt.shortDate(r.date), 11.5.sp, color = C.Fg3, maxLines = 1)
+        T(Fmt.shortDate(r.date), 13.sp, color = C.Fg3, maxLines = 1)
         if (now) {
             Spacer(Modifier.width(9.dp))
             Box(
@@ -2343,7 +2348,7 @@ private fun TimelineRow(r: Release, now: Boolean, last: Boolean, total: Int) {
                 contentAlignment = Alignment.Center,
             ) {
                 T(
-                    str(R.string.detail_now, daysSince(r.date)), 9.5.sp,
+                    str(R.string.detail_now, daysSince(r.date)), 11.sp,
                     color = ok, weight = FontWeight.SemiBold, maxLines = 1,
                 )
             }
@@ -2388,7 +2393,7 @@ private fun DetailCta(
 @Composable
 private fun Fact(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier.padding(vertical = 7.dp)) {
-        T(label, 9.5.sp, color = C.Fg3, maxLines = 1)
+        T(label, 11.sp, color = C.Fg3, maxLines = 1)
         T(value, 14.sp, Modifier.padding(top = 5.dp), weight = FontWeight.SemiBold, maxLines = 1)
     }
 }
@@ -2536,7 +2541,7 @@ private fun BoxScope.SettingsScreen(
             control = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T(
-                        Langs.label(Prefs.lang), 11.5.sp,
+                        Langs.label(Prefs.lang), 13.sp,
                         color = if (it) C.HiFg else C.Fg2, weight = FontWeight.Medium, maxLines = 1,
                     )
                     Spacer(Modifier.width(8.dp))
