@@ -58,6 +58,18 @@ def fit_square(img, size, bg, ratio=0.80):
     return canvas
 
 
+def icon_banner(img, W, H, ratio=0.66):
+    """16:9 横版，内容与 launcher 图标完全一致：同一底色（ICON_BG）+ 同一个 logo，
+    只把画布拉宽。目录里的卡片 / 详情页封面用它，视觉上就和应用图标是同一张脸。"""
+    th = int(H * ratio)
+    scale = th / img.height
+    nw = max(1, int(img.width * scale))
+    small = img.resize((nw, th), Image.LANCZOS)
+    canvas = Image.new("RGBA", (W, H), ICON_BG)
+    canvas.paste(small, ((W - nw) // 2, (H - th) // 2), small)
+    return canvas
+
+
 def banner_bg(W, H):
     canvas = Image.new("RGBA", (W, H))
     d = ImageDraw.Draw(canvas)
@@ -151,11 +163,11 @@ def main():
         make_banner(logo, W, H).convert("RGB").save(
             os.path.join(folder, "banner.png"))
 
-    # 高清 16:9 横版（1280×720）：目录里 art.banner 用它，卡片 / 详情页封面才不会被
-    # 一张界面截图顶替；与 launcher 的 banner 同源同版式
-    hi = make_banner(logo, 1280, 720, center=True).convert("RGB")
-    hi.save(os.path.join(ART, "source", "banner-1280x720.png"))
-    print("hi-res banner:", hi.size)
+    # 16:9 横版（1280×720）：内容与 launcher 图标一致（同底色 + 同 logo），
+    # 供目录卡片 / 详情页封面用，不再拿界面截图或字标顶上
+    hi = icon_banner(logo, 1280, 720).convert("RGB")
+    hi.save(os.path.join(ART, "source", "banner-16x9.png"))
+    print("16:9 banner:", hi.size)
 
     print("preview:", preview(logo, fit_square(logo, 320, ICON_BG), make_banner(logo, 320, 180)))
     print("generated: %d launchers + %d banners" % (len(LAUNCHER), len(BANNER)))
