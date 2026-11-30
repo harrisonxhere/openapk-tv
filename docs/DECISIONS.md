@@ -320,3 +320,29 @@ installed.versionCode < app.versionCode || UpdateIndex.isNewer(app)
 
 **没做**：索引里仍不带 `versionCode`（要下 APK 才拿得到），所以还是按 tag 的数字段比；
 tag 完全不含数字时只能退回 `versionCode`，那种应用可能漏报一次。
+
+---
+
+## 10. 自更新为什么必须由发版主动去踢索引（2026-11-30 深夜）
+
+v1.0.6 23:27 发出去，23:32 用户在另一台电视上点「检查更新」，回来的还是「1.0.5 已是最新」。
+
+不是客户端缓存：`checkNow()` 本来就绕开 ETag 强制取全量，取到的确实是一份旧文件 ——
+`updates.json` 的 `self` 段由 `update-index` 定时任务生成，最近一次在 12:53Z（发版前 2.5 小时），
+`self.tag` 停在 `v1.0.5`。自更新只读这一个文件（当年为了不让每台电视都去打 `api.github.com`，
+见 §4.7），所以索引不动，全世界都看不见新版。
+
+**发的这一下不能靠 `release: published`**：Release 是 `softprops/action-gh-release` 用
+`GITHUB_TOKEN` 造的，而 `GITHUB_TOKEN` 产生的事件不会再触发别的工作流。`workflow_dispatch`
+是官方列明的两个例外之一，所以 `release.yml` 发完版直接 `gh workflow run updates.yml -f tier=hot`，
+`permissions` 相应加 `actions: write`。
+
+代价与边界：
+
+- hot 轮只查「最近发过版」的仓库，但 `self` 段两条路径都会刷（`fetch_self` / `refresh_self`），
+  所以一版 APK 的可见延迟从「最长 6 小时」降到「两三分钟」；
+- 触发失败只写 `::warning::`，不让整个 release job 变红 —— 包和 Release 都已经发出去了，
+  这时失败没有任何东西可以回滚，等下一轮定时即可；
+- 校验过了：刷新后 `self.tag=v1.0.6`、`apk.size=3430315`（与 Release 附件一致），
+  模拟器上那台装 1.0.5 的客户端设置页出现「发现新版本 v1.0.6 · 3.4 MB」，
+  电视上装 1.0.6 的那台仍显示「当前 v1.0.6」。
