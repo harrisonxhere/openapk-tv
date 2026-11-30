@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: write
+  actions: write      # 发版后要 workflow_dispatch 触发 update-index
 
 # 同一个 tag 不并发；已排队的不取消，避免传到一半的 Release 变成半成品
 concurrency:
@@ -126,6 +127,19 @@ jobs:
           draft: false
           make_latest: true
           fail_on_unmatched_files: true
+
+      # 客户端「检查更新」只读 updates release 里 updates.json 的 self 段，而那个索引是
+      # 定时任务生成的：不发这一下，新版本最晚要等到下一轮 hot（6 小时）才出现在别人电视上。
+      # v1.0.6 就吃过这个亏 —— 23:27 发完，23:32 有人在别的电视上检查还是 1.0.5。
+      # workflow_dispatch 是 GITHUB_TOKEN 触发后唯一还能再拉起新 run 的事件类型
+      # （release: published 不行，GITHUB_TOKEN 造的事件不会再触发工作流）。
+      - name: 让自更新索引立刻认识这一版
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run updates.yml -f tier=hot \
+            || echo "::warning::触发索引刷新失败，等下一轮定时（最多 6 小时）"
 
       # 通知网站：立刻更新 /tv、/download 显示的版本号，不用等网站每日同步
       - name: 通知网站更新版本

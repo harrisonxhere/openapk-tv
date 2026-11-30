@@ -6,6 +6,9 @@ name: update-index
 # 为什么不都每天全量：3582 个仓库 × 1 次请求，占 REST 额度（5000/小时）的 72%，
 # 其中 7% 是一年以上没动过的。分层后稳态约 1900 次/天，省一半，
 # 而低频应用本来也不需要这么快知道。
+#
+# 除了下面两个定时，release.yml 发完版还会 workflow_dispatch 一轮 hot：
+# 客户端自更新读的是本工作流产出的 updates.json 里的 self 段，光打 tag 它不会知道。
 on:
   schedule:
     - cron: "0 3 * * *"    # 每日轮。UTC 3:00 = 北京 11:00
