@@ -203,12 +203,6 @@ object UpdateIndex {
         return newer(s.tag, BuildConfig.VERSION_NAME)
     }
 
-    /** 这个应用有没有比内置版本更新的 Release */
-    fun isNewer(a: App): Boolean {
-        val l = latest[a.id] ?: return false
-        return newer(l.tag, a.version)
-    }
-
     /** 详情页要展示「更新到哪个版本」时用它 */
     fun latestTag(a: App): String? = latest[a.id]?.takeIf { newer(it.tag, a.version) }?.tag
 

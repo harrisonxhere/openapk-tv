@@ -330,8 +330,11 @@ REST 的 `releases/latest` 按请求数计费（5000/小时），一个仓库 1 
 换签名的包依旧会被 `checkSignature()` 拦成 `Job.Held`。
 
 `Installer.start()` 内部统一做一次 `effective()`，调用方（详情页、我的应用、全部更新）不用各自处理。
-UI 侧的「可更新」判定是 `i.versionCode < a.versionCode || UpdateIndex.isNewer(a)`：
-前者管「装机版本旧」，后者管「索引里有更新的 Release」。
+UI 侧的「可更新」判定统一走 `UpdateIndex.needsInstall(app, installed)`：
+**比的是「机器上那一份 vs 目标版本」**（`target() = latestTag ?: a.version`），
+不是「catalog 版本 vs 索引 tag」——后者跟装了什么无关，装完索引版之后依然为真，
+界面会永久显示「更新」、点一次装一次。版本号只比公共前缀，因为 `versionName` 常带 build 号
+（`1.2.3.456` vs tag `v1.2.3`），多出来那段不能算「更新」。
 
 ### 4.8 自更新（OpenAPK TV 更新自己）
 
