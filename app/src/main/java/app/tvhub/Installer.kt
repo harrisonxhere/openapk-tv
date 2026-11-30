@@ -9,6 +9,7 @@ import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,9 @@ sealed interface Job {
 object Installer {
     /** 自更新用的任务 id；和 catalog 的 `owner-repo` 形式不会撞 */
     const val SELF_ID = "__self__"
+
+    /** logcat 过滤用：`adb logcat -s TVHubDl` */
+    private const val TAG = "TVHubDl"
 
     val jobs = mutableStateMapOf<String, Job>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -180,11 +184,27 @@ object Installer {
      *  4 MB 以下不分片：多开连接只会让每条都变慢，还多一份预分配和合并的开销。 */
     private const val PARALLEL_MIN = 4L * 1024 * 1024
 
-    /** 路数按体积分档。没有无脑拉满：公共镜像会按 IP 风控并发，电视台式机的 2.4G Wi-Fi
-     *  也扛不住十几条 TCP 抢同一个信道，8 路是实测还能保持线性的上限。 */
+    /** 路数按体积分档。没有无脑拉满：公共镜像会按 IP 风控并发，电视台式机也扛不住十几条
+     *  TCP 抢同一个信道。
+     *
+     *  分档位置来自 2026-11-30 的小米电视 MiTV-NSOP0（4 核 / Android 9 / 1920×1080）实测，
+     *  同一个 30.3 MB 的包、同一个镜像、交替各跑 3–4 次：
+     *
+     *  | 路数 | 耗时中位数 | 平均速率 |
+     *  |---|---|---|
+     *  | 4 | 27.2 s | 1.09 MB/s |
+     *  | 6 | 19.2 s | 1.55 MB/s |
+     *  | 8 | 13.4 s | 2.17 MB/s |
+     *
+     *  8 路在这个体积上就已经明显划算，所以分档线下移到 24 MB —— 目录里绝大多数包都在
+     *  24 MB 以上，按 96 MB 起才给 8 路等于把收益全让掉了。CPU 不是瓶颈：8 路平均占
+     *  1.14 核（共 4 核），每 MB 的 CPU 时间与 4 路持平（约 0.53 CPU 秒/MB），
+     *  说明开销在解密和落盘，而不在连接数。
+     *
+     *  [BuildConfig.LANE_OVERRIDE] 是实测用的开关（`-Ptvhub.lanes=N`），发版恒为 0。 */
     private fun laneCount(size: Long) = when {
-        size >= 96L * 1024 * 1024 -> 8
-        size >= 24L * 1024 * 1024 -> 6
+        BuildConfig.LANE_OVERRIDE > 0 -> BuildConfig.LANE_OVERRIDE
+        size >= 24L * 1024 * 1024 -> 8
         else -> 4
     }
 
@@ -315,8 +335,14 @@ object Installer {
     ) {
         RandomAccessFile(part, "rw").use { it.setLength(plan.size) }
         val total = plan.size
-        val done = AtomicLong(plan.totalDone())
+        val startDone = plan.totalDone()
+        val done = AtomicLong(startDone)
         val queue = AtomicInteger(0)
+        /* 每条连接各自完成了多少字节。只有日志用，但它是判断「8 路到底有没有用」的唯一依据：
+           如果第 7、8 条只分到几 MB 而总时长不变，说明瓶颈已经不在单连接限速上。 */
+        val lanes = minOf(laneCount(plan.size), plan.count)
+        val perLane = Array(lanes) { AtomicLong(0) }
+        val t0 = System.currentTimeMillis()
 
         coroutineScope {
             /* 进度由一个 ticker 统一上报：几条连接各自回调会打成一团，
@@ -340,19 +366,34 @@ object Installer {
                 }
             }
             try {
-                val lanes = minOf(laneCount(plan.size), plan.count)
-                (0 until lanes).map { async(Dispatchers.IO) { worker(url, part, plan, queue, done) } }
-                    .awaitAll()
+                (0 until lanes).map { lane ->
+                    async(Dispatchers.IO) { worker(url, part, plan, queue, done, perLane[lane]) }
+                }.awaitAll()
             } finally {
                 ticker.cancel()
                 saver.cancel()
             }
         }
+
+        if (BuildConfig.DEBUG) {
+            val secs = (System.currentTimeMillis() - t0) / 1000.0
+            val moved = done.get() - startDone
+            val rate = if (secs > 0) moved / 1024.0 / secs else 0.0
+            Log.i(
+                TAG, "parallel size=${total / 1024}KB lanes=$lanes chunks=${plan.count} " +
+                    "resumed=${startDone / 1024}KB took=${"%.1f".format(secs)}s " +
+                    "avg=${"%.0f".format(rate)}KB/s " +
+                    "perLane=" + perLane.joinToString(",") {
+                        "%.1fMB".format(it.get() / 1048576.0)
+                    },
+            )
+        }
     }
 
-    /** 一条连接：反复从队列取下一片，取不到就退出。 */
+    /** 一条连接：反复从队列取下一片，取不到就退出。[mine] 记这条连接搬了多少字节。 */
     private suspend fun worker(
         url: String, part: File, plan: Plan, queue: AtomicInteger, done: AtomicLong,
+        mine: AtomicLong,
     ) = withContext(Dispatchers.IO) {
         while (true) {
             val i = queue.getAndIncrement()
@@ -375,6 +416,7 @@ object Installer {
                             raf.write(buf, 0, n)
                             pos += n
                             done.addAndGet(n.toLong())
+                            mine.addAndGet(n.toLong())
                             plan.done[i].set(pos - plan.start(i))
                         }
                     }

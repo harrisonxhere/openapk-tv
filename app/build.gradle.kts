@@ -14,6 +14,9 @@ val keystore = rootProject.file("keystore.properties").takeIf { it.exists() }?.l
 val updateIndexUrl = (project.findProperty("tvhub.updateIndexUrl") as String?)?.trim().orEmpty()
 /* 多语言简介快照：与更新索引分开配置，留空就整体关闭（详情页退回 note/desc） */
 val summaryIndexUrl = (project.findProperty("tvhub.summaryIndexUrl") as String?)?.trim().orEmpty()
+/* 分片下载的并发路数：0 = 按体积自动分档。只在实测时用 -Ptvhub.lanes=N 强行指定，
+   发版必须留 0（各机型能扛的路数不一样，写死会让弱机型反而变慢）。 */
+val laneOverride = (project.findProperty("tvhub.lanes") as String?)?.trim()?.toIntOrNull() ?: 0
 
 android {
     namespace = "app.tvhub"
@@ -30,6 +33,7 @@ android {
         versionName = "1.0.5"
         buildConfigField("String", "UPDATE_INDEX_URL", "\"$updateIndexUrl\"")
         buildConfigField("String", "SUMMARY_INDEX_URL", "\"$summaryIndexUrl\"")
+        buildConfigField("int", "LANE_OVERRIDE", "$laneOverride")
     }
 
     signingConfigs {
