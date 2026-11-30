@@ -2491,6 +2491,7 @@ private fun BoxScope.SettingsScreen(
     handoff: FocusHandoff,
 ) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val tick = Device.tick
     var cacheTick by remember { mutableIntStateOf(0) }
     val cache = remember(cacheTick, tick) { Device.cacheBytes(ctx) }
@@ -2614,7 +2615,8 @@ private fun BoxScope.SettingsScreen(
                 onClick = { Device.clearCache(ctx); cacheTick++; toast(str(R.string.toast_cleared, Fmt.mb(cache))) },
             )
             /* 自更新：索引里的 self 段就是 OpenAPK TV 自己的最新 Release。
-               进度直接读 Installer.jobs（SnapshotStateMap，写入即触发重组），不需要另立状态。 */
+               进度直接读 Installer.jobs（SnapshotStateMap，写入即触发重组），不需要另立状态。
+               没有新版时点这一行 = 立刻强制联网检查一次（绕过 ETag），再根据结果决定提示。 */
             val selfRel = UpdateIndex.self
             val selfHasNew = selfRel != null && UpdateIndex.selfNewer()
             val selfJob = Installer.jobs[Installer.SELF_ID]
@@ -2624,20 +2626,37 @@ private fun BoxScope.SettingsScreen(
                     else -> str(R.string.set_check)
                 },
                 sub = when {
+                    UpdateIndex.checking -> str(R.string.set_check_checking)
                     selfJob is Job.Downloading -> str(R.string.set_check_dl, (selfJob.fraction * 100).toInt())
                     selfJob == Job.Installing -> str(R.string.set_check_install)
                     selfJob is Job.Failed -> str(R.string.set_check_failed, selfJob.message)
                     selfHasNew -> str(R.string.set_check_new_sub, Fmt.mb(selfRel.apk?.size ?: 0L))
-                    else -> str(R.string.set_check_sub, version)
+                    UpdateIndex.lastCheckOk == false -> str(R.string.set_check_retry)
+                    /* checkedAt 只在「本进程真的同步成功过」时置位。为 0 说明这台机器
+                       从没成功拉到过索引（首装 / 一直没网），别写成「今天已检查」。 */
+                    UpdateIndex.checkedAt > 0L -> str(R.string.set_check_sub, version)
+                    else -> str(R.string.set_check_version, version)
                 },
                 modifier = Modifier.weight(1f),
                 control = { Chev() },
                 onClick = {
                     val apk = selfRel?.apk
                     when {
+                        UpdateIndex.checking -> Unit
                         selfHasNew && apk != null -> Installer.startSelfUpdate(ctx, apk)
                         selfHasNew -> toast(str(R.string.err_generic))
-                        else -> toast(str(R.string.toast_uptodate, version))
+                        else -> scope.launch {
+                            val ok = UpdateIndex.checkNow()
+                            val tag = UpdateIndex.self?.tag
+                            toast(
+                                when {
+                                    !ok -> str(R.string.err_generic)
+                                    UpdateIndex.selfNewer() && tag != null ->
+                                        str(R.string.set_check_new, tag)
+                                    else -> str(R.string.toast_uptodate, version)
+                                }
+                            )
+                        }
                     }
                 },
             )

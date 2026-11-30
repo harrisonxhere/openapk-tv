@@ -303,6 +303,11 @@ UI 侧的「可更新」判定是 `i.versionCode < a.versionCode || UpdateIndex.
 | 判定 | `UpdateIndex.selfNewer()` 把 `self.tag` 与 `BuildConfig.VERSION_NAME` 比数字段 |
 | 安装 | `Installer.startSelfUpdate()` 复用 `download()` + `commit()`，但**跳过** `certSha256` 比对 |
 | 展示 | 设置页「检查更新」行就地显示 `Downloading 64%` / `Installing…` / 失败原因 |
+| 手动检查 | 没有新版时点这一行 = `UpdateIndex.checkNow()`：**强制**发一次不带 `If-None-Match` 的请求（`sync(force = true)`），再按结果 toast；失败时副标变「检查失败 · 点一下重试」 |
+
+后台那一轮是条件请求：内容没变只回 304，此时「索引没变」和「网络根本不通」在客户端看起来一样。
+所以用户主动点的那一次必须绕开 ETag 拿完整响应，否则点了半天只会得到一句「已是最新」，而它可能来自缓存。
+`checkedAt` 只在真的拿到 200 / 304 时置位，设置页据此区分「今天已检查」和「点一下检查」。
 
 **发版必须同时改 `versionName`**：只 bump `versionCode` 的话，`selfNewer()` 看不出来（索引里没有 versionCode）。
 `versionCode` 只负责「能不能覆盖安装」，`versionName` 才负责「该不该提示」。

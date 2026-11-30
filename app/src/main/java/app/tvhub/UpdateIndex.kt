@@ -49,6 +49,14 @@ object UpdateIndex {
     var checkedAt by mutableLongStateOf(0L)
         private set
 
+    /** 手动检查是否进行中；设置页用它把副标换成「正在检查…」并挡住重复点击 */
+    var checking by mutableStateOf(false)
+        private set
+
+    /** 上一次手动检查的结果：null = 这次还没查过，true = 成功，false = 连不上 */
+    var lastCheckOk by mutableStateOf<Boolean?>(null)
+        private set
+
     private lateinit var dir: File
 
     fun init(ctx: Context) {
@@ -90,8 +98,29 @@ object UpdateIndex {
         }
     }
 
-    private fun sync() {
-        val etag = runCatching { etagFile.readText().trim() }.getOrNull().orEmpty()
+    /**
+     * 用户点了「检查更新」：立刻真的去拉一次，不等节流、也不吃 304。
+     *
+     * 后台那轮用的是 ETag 条件请求——内容没变服务端只回 304，此时「索引没变」和
+     * 「网络根本不通」在客户端看起来一样。所以要给一个「刚才确实问过一次」的明确反馈，
+     * 这里必须绕开 If-None-Match，强制拿一次完整响应。
+     *
+     * @return true = 请求成功（无论有没有新版）；false = 所有候选源都失败 / 功能未配置
+     */
+    suspend fun checkNow(): Boolean {
+        if (!enabled) return false
+        if (checking) return lastCheckOk == true       /* 并发点击只跑一次 */
+        checking = true
+        lastCheckOk = null
+        val ok = withContext(Dispatchers.IO) { runCatching { sync(force = true) }.getOrDefault(false) }
+        lastCheckOk = ok
+        checking = false
+        return ok
+    }
+
+    private fun sync(force: Boolean = false): Boolean {
+        val etag = if (force) "" else
+            runCatching { etagFile.readText().trim() }.getOrNull().orEmpty()
         for (candidate in Mirror.candidates(url)) {
             val conn = (URL(candidate).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8_000
@@ -102,7 +131,10 @@ object UpdateIndex {
                 if (etag.isNotEmpty()) setRequestProperty("If-None-Match", etag)
             }
             try {
-                if (conn.responseCode == HttpURLConnection.HTTP_NOT_MODIFIED) return
+                if (conn.responseCode == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                    checkedAt = System.currentTimeMillis()
+                    return true
+                }
                 if (conn.responseCode !in 200..299) continue
                 val raw = conn.inputStream.use { it.readBytes() }
                 val json = if (raw.size > 2 && raw[0] == 0x1f.toByte() && raw[1] == 0x8b.toByte())
@@ -113,13 +145,14 @@ object UpdateIndex {
                     ?.let { etagFile.writeText(it) }
                 apply(parsed)
                 checkedAt = System.currentTimeMillis()
-                return
+                return true
             } catch (_: Exception) {
                 // 换下一个候选（镜像 / 原链）
             } finally {
                 conn.disconnect()
             }
         }
+        return false
     }
 
     private class Parsed(val apps: Map<String, Latest>, val self: SelfRelease?)
