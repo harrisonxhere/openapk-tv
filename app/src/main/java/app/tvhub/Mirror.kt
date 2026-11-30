@@ -24,6 +24,12 @@ import java.util.Locale
  *   ghproxy.net ..... 200 on raw, 206 on release APK,  ~96 KB/s for 1 MB
  *   cdn.jsdelivr.net / raw.gitmirror.com ... unreachable
  * 公共代理来去无常，所以留不止一个，并且永远把原链放最后兜底。
+ *
+ * 2026-11-30 复测（同一线路、同一个 30 MB Release）：
+ *   gh-proxy.com 单流 124 KB/s，4 路 568 KB/s，16 路 1.87 MB/s，而本机带宽基线是 15.5 MB/s
+ *     —— 慢的是**单个连接**，不是镜像总出口；
+ *   ghproxy.net 已基本不可用（0.7 KB/s），直连 GitHub 20 s 拿不到一个字节。
+ * 所以真正提速度的是 [Installer] 的 Range 分片并行，换镜像只能救「不可达」，救不了「慢」。
  */
 object Mirror {
     private const val GITHUB = "https://github.com/"

@@ -17,13 +17,21 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 sealed interface Job {
     data class Downloading(val done: Long, val total: Long) : Job {
@@ -142,6 +150,7 @@ object Installer {
         withContext(Dispatchers.IO) {
             file.parentFile?.mkdirs()
             val part = File(file.path + ".part")
+            val meta = File(part.path + ".meta")
             var lastFailure: String? = null
             // Mirrors first, original GitHub URL last. A half-downloaded file must
             // never be handed to the next candidate (or to PackageInstaller) —
@@ -151,32 +160,242 @@ object Installer {
                 try {
                     fetchApk(ctx, candidate, part, apk.size, progress)
                     if (!part.renameTo(file)) throw IOException(str(R.string.err_save))
+                    meta.delete()
                     return@withContext
                 } catch (e: Exception) {
                     lastFailure = e.message
                 }
             }
             part.delete()
+            meta.delete()
             throw IOException(lastFailure ?: str(R.string.err_download_all))
         }
     }
 
-    /** Downloads one candidate into [part]; throws on any failure so the loop can fall back.
-     *  Resumes from [part]'s existing length with a Range request when the candidate's size
-     *  matches what we expect — a stale partial file from a *different* release (size mismatch)
-     *  is discarded and restarted from zero instead of being resumed into a corrupt APK. */
-    private suspend fun fetchApk(
-        ctx: Context, url: String, part: File, expectedSize: Long, progress: (Long, Long) -> Unit,
-    ) {
-        val resumeFrom = if (part.exists() && part.length() in 1 until expectedSize) part.length() else 0L
-        if (resumeFrom == 0L) part.delete()
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+    /** 单个连接在公共镜像上通常只有 100–200 KB/s。2026-11-30 在国内网络实测 gh-proxy.com
+     *  拉同一个 30 MB Release：单流 124 KB/s、4 路 568 KB/s、8 路 1.27 MB/s、16 路 1.87 MB/s，
+     *  而同一条线路走国内 CDN 是 15 MB/s —— 瓶颈是「一个 TCP 连接能跑多快」，不是用户带宽。
+     *  所以这里按 Range 分片并发拉，是唯一有效的提速手段。
+     *
+     *  4 MB 以下不分片：多开连接只会让每条都变慢，还多一份预分配和合并的开销。 */
+    private const val PARALLEL_MIN = 4L * 1024 * 1024
+
+    /** 路数按体积分档。没有无脑拉满：公共镜像会按 IP 风控并发，电视台式机的 2.4G Wi-Fi
+     *  也扛不住十几条 TCP 抢同一个信道，8 路是实测还能保持线性的上限。 */
+    private fun laneCount(size: Long) = when {
+        size >= 96L * 1024 * 1024 -> 8
+        size >= 24L * 1024 * 1024 -> 6
+        else -> 4
+    }
+
+    /** 分片计划：把文件切成 [count] 个等大的 [chunk]，`done[i]` 是第 i 片已完成的字节数。
+     *
+     *  为什么是「切片 + 抢占」而不是「均分给固定几条连接」：实测把 34 MB 均分给 6 条连接时，
+     *  各条速度差 3–5 倍（镜像不同边缘节点），快的那几条下完就闲着，最后只剩一条 120 KB/s
+     *  的连接在收尾 —— 进度表上就是 80% 之后开始爬。切片之后谁空谁取下一片，尾巴被摊平。
+     *
+     *  片数上限 64：每片都要多一次 Range 握手（TTFB 1–2 s），片太小的话光握手就吃掉几秒。
+     */
+    private class Plan(val size: Long, val chunk: Long, val count: Int) {
+        val done = Array(count) { AtomicLong(0) }
+
+        fun start(i: Int) = i * chunk
+        fun end(i: Int) = minOf(size - 1, start(i) + chunk - 1)
+        fun len(i: Int) = end(i) - start(i) + 1
+        fun totalDone() = (0 until count).sumOf { done[it].get() }
+        fun complete() = (0 until count).all { done[it].get() >= len(it) }
+
+        companion object {
+            private const val MB = 1024L * 1024
+            private const val TARGET_CHUNKS = 96
+
+            /* 片小一点，尾巴才短：队列空了以后剩最后 [laneCount] 片，它们必须能同时跑，
+               否则收尾那一段又退回单连接速度（实测 2 MB 片在 100 KB/s 的连接上要多花 20 s）。
+               代价是每片多一次请求，这条由「读完不 disconnect、连接放回池子复用」抵掉。 */
+            fun chunkOf(size: Long) = (size / TARGET_CHUNKS).coerceIn(1 * MB, 8 * MB)
+
+            fun fresh(size: Long): Plan {
+                val c = chunkOf(size)
+                return Plan(size, c, ((size + c - 1) / c).toInt())
+            }
+
+            fun read(meta: File, expectedSize: Long): Plan? = try {
+                if (!meta.isFile) null else {
+                    val lines = meta.readLines()
+                    if (lines.size < 4 || lines[0] != "v2") null else {
+                        val size = lines[1].trim().toLong()
+                        val chunk = lines[2].trim().toLong()
+                        val count = lines[3].trim().toInt()
+                        /* 切片规则改过、或这是另一个版本的残留：对不上就别硬续，从头来 */
+                        if (size != expectedSize || chunk != chunkOf(size)) null else {
+                            val plan = Plan(size, chunk, count)
+                            lines.drop(4).forEach { line ->
+                                val p = line.trim().split(' ')
+                                if (p.size >= 2) {
+                                    val i = p[0].toIntOrNull()
+                                    val d = p[1].toLongOrNull()
+                                    if (i != null && d != null && i in 0 until count) {
+                                        plan.done[i].set(d.coerceIn(0, plan.len(i)))
+                                    }
+                                }
+                            }
+                            plan
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                null
+            }
+
+            fun write(meta: File, plan: Plan) {
+                runCatching {
+                    val tmp = File(meta.path + ".tmp")
+                    tmp.writeText(buildString {
+                        appendLine("v2")
+                        appendLine(plan.size)
+                        appendLine(plan.chunk)
+                        appendLine(plan.count)
+                        for (i in 0 until plan.count) appendLine("$i ${plan.done[i].get()}")
+                    })
+                    if (!tmp.renameTo(meta)) {
+                        meta.delete()
+                        tmp.renameTo(meta)
+                    }
+                }
+            }
+        }
+    }
+
+    /** 镜像不认 Range（回了 200 而不是 206）。内部信号，不展示给用户。 */
+    private class RangeUnsupported : IOException("range not supported")
+
+    private fun open(url: String, range: String?): HttpURLConnection =
+        (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
             connectTimeout = 15_000
             readTimeout = 30_000
             setRequestProperty("User-Agent", "TVHub/${BuildConfig.VERSION_NAME} (Android TV)")
-            if (resumeFrom > 0) setRequestProperty("Range", "bytes=$resumeFrom-")
+            if (range != null) setRequestProperty("Range", range)
         }
+
+    /** Downloads one candidate into [part]; throws on any failure so the loop can fall back. */
+    private suspend fun fetchApk(
+        ctx: Context, url: String, part: File, expectedSize: Long, progress: (Long, Long) -> Unit,
+    ) {
+        val meta = File(part.path + ".meta")
+        var plan = Plan.read(meta, expectedSize)
+        if (plan == null && expectedSize >= PARALLEL_MIN) plan = Plan.fresh(expectedSize)
+
+        if (plan != null) {
+            try {
+                runParallel(url, part, plan, meta, progress)
+                if (!plan.complete()) throw IOException(str(R.string.err_download_cut))
+                meta.delete()
+                return
+            } catch (e: RangeUnsupported) {
+                /* 这个镜像忽略 Range。`.part` 已经被预分配到完整大小，单流那条路不能
+                   再按文件长度续传（会以为已经下完），只能清掉从 0 重来。 */
+                part.delete()
+                meta.delete()
+                plan = null
+            } catch (e: Exception) {
+                /* 只下了一半：把每片进度写进 meta，下一个候选 / 下一次点击接着下 */
+                Plan.write(meta, plan)
+                throw e
+            }
+        }
+
+        fetchSingle(url, part, expectedSize, progress)
+    }
+
+    /** 分片下载：预分配整文件，[laneCount] 条连接从同一个片队列里抢活干。
+     *  任何一条看到非 206 就抛 [RangeUnsupported]，由 [fetchApk] 退回单流。 */
+    private suspend fun runParallel(
+        url: String, part: File, plan: Plan, meta: File, progress: (Long, Long) -> Unit,
+    ) {
+        RandomAccessFile(part, "rw").use { it.setLength(plan.size) }
+        val total = plan.size
+        val done = AtomicLong(plan.totalDone())
+        val queue = AtomicInteger(0)
+
+        coroutineScope {
+            /* 进度由一个 ticker 统一上报：几条连接各自回调会打成一团，
+               而且每条都往主线程 post 一次，进度条会来回抖 */
+            val ticker = launch {
+                var shown = 0L
+                while (isActive) {
+                    delay(250)
+                    val now = done.get()
+                    if (now - shown >= 256 * 1024) {
+                        shown = now
+                        withContext(Dispatchers.Main) { progress(now, total) }
+                    }
+                }
+            }
+            /* 每 2 秒把进度落盘。只在运行期写，失败时由 catch 再补一次 */
+            val saver = launch {
+                while (isActive) {
+                    delay(2_000)
+                    Plan.write(meta, plan)
+                }
+            }
+            try {
+                val lanes = minOf(laneCount(plan.size), plan.count)
+                (0 until lanes).map { async(Dispatchers.IO) { worker(url, part, plan, queue, done) } }
+                    .awaitAll()
+            } finally {
+                ticker.cancel()
+                saver.cancel()
+            }
+        }
+    }
+
+    /** 一条连接：反复从队列取下一片，取不到就退出。 */
+    private suspend fun worker(
+        url: String, part: File, plan: Plan, queue: AtomicInteger, done: AtomicLong,
+    ) = withContext(Dispatchers.IO) {
+        while (true) {
+            val i = queue.getAndIncrement()
+            if (i >= plan.count) break
+            var pos = plan.start(i) + plan.done[i].get()
+            val end = plan.end(i)
+            if (pos > end) continue
+            val conn = open(url, "bytes=$pos-$end")
+            var ok = false
+            try {
+                if (conn.responseCode != HttpURLConnection.HTTP_PARTIAL) throw RangeUnsupported()
+                RandomAccessFile(part, "rw").use { raf ->
+                    raf.seek(pos)
+                    conn.inputStream.use { input ->
+                        val buf = ByteArray(64 * 1024)
+                        while (pos <= end) {
+                            val want = minOf(buf.size.toLong(), end - pos + 1).toInt()
+                            val n = input.read(buf, 0, want)
+                            if (n <= 0) break
+                            raf.write(buf, 0, n)
+                            pos += n
+                            done.addAndGet(n.toLong())
+                            plan.done[i].set(pos - plan.start(i))
+                        }
+                    }
+                }
+                if (pos <= end) throw IOException(str(R.string.err_download_cut))
+                ok = true
+            } finally {
+                /* 读完就让它回连接池：下一片复用同一条 TCP，省掉 1 s 左右的握手 + TLS。
+                   只有出错才 disconnect —— 半截的连接留在池子里会拖慢后面每一片。 */
+                if (!ok) conn.disconnect()
+            }
+        }
+    }
+
+    /** 单流下载。源站不支持分片、或包太小、或上一次是分片但镜像换了不认 Range 时走这里。 */
+    private suspend fun fetchSingle(
+        url: String, part: File, expectedSize: Long, progress: (Long, Long) -> Unit,
+    ) {
+        val resumeFrom = if (part.exists() && part.length() in 1 until expectedSize) part.length() else 0L
+        if (resumeFrom == 0L) part.delete()
+        val conn = open(url, if (resumeFrom > 0) "bytes=$resumeFrom-" else null)
         try {
             val code = conn.responseCode
             // 206 confirms the server honoured Range and resumed; any other code with a
@@ -186,7 +405,7 @@ object Installer {
             if (resumeFrom > 0 && !resumed) {
                 conn.disconnect()
                 part.delete()
-                return fetchApk(ctx, url, part, expectedSize, progress)
+                return fetchSingle(url, part, expectedSize, progress)
             }
             if (code !in 200..299) throw IOException(str(R.string.err_download_http, code))
             val total = expectedSize

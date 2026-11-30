@@ -75,6 +75,7 @@
     <string name="err_allow_install">Allow OpenAPK TV to install apps, then press Install again.</string>
     <string name="err_generic">Something went wrong. Try again.</string>
     <string name="err_download_http">Download failed (HTTP %1$d). Try again.</string>
+    <string name="err_download_cut">Download interrupted. Try again.</string>
     <string name="err_save">Couldn\'t save the download. Free some space and try again.</string>
     <string name="err_blocked">This TV blocked Android\'s install screen. Try again, or install the APK from a computer with adb.</string>
     <string name="err_conflict">The installed copy was signed by someone else. Uninstall it first, then install from here.</string>

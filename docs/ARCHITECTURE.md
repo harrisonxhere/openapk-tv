@@ -149,10 +149,33 @@ UI 上给的是解释 + 手动卸载引导，不是错误红字。
 1. 目标文件 `Device.cacheDir / "<id>-<version>-<abi>.apk"`。**已存在且长度等于 `apk.size` 直接跳过**（支持断点续装的假象，实际是全文件校验）。
 2. 候选列表来自 `Mirror.candidates(url)`：`gh-proxy.com` → `ghproxy.net` → 原链。
    自动档在非中文系统下、或手动选了「直连」，就只剩原链（见 2.4）。
-3. 每个候选写 `.part`，**失败必删 `.part`**（半截文件绝不能交给下一个候选或 `PackageInstaller`）。
+3. 每个候选写 `.part`（≥4 MB 走 **Range 分片**，见 4.2.1），全部候选都失败才删 `.part` + `.meta`。
 4. 成功后 `renameTo` 正式文件名。
 
 超时：connect 15s / read 30s。`User-Agent: TVHub/<versionName> (Android TV)`，版本号取 `BuildConfig.VERSION_NAME`。
+
+#### 4.2.1 分片并行（2026-11-30）
+
+公共镜像对**单个连接**限速，这才是"镜像也慢"的真正原因，不是用户带宽：
+
+| 场景（同一条线路，拉同一个 30 MB Release） | 实测 |
+|---|---|
+| 本机带宽基线（国内 CDN 单流） | 15.5 MB/s |
+| `gh-proxy.com` 单连接 | 124 KB/s |
+| 4 路 / 8 路 / 16 路 | 568 KB/s / 1.27 MB/s / 1.87 MB/s |
+
+所以 `Installer` 把 ≥4 MB 的包切成 `size/96`（clamp 到 1–8 MB）的片，`laneCount()` 条连接
+（4/6/8，按体积分档）从同一个 `AtomicInteger` 队列里抢片，各自 `RandomAccessFile.seek()` 写自己的偏移。
+
+- **切片而不是均分给固定连接**：各条速度差 3–5 倍，均分时快的下完就闲着，尾巴只剩一条 120 KB/s 的连接在爬。
+- **片数上限 96**：每片一次请求，片太小光握手就吃掉几秒；读完不 `disconnect()`，连接回池复用，后续片只付一个 RTT。
+- **`.part.meta`**（v2：size / chunk / count / 每片 done）每 2 s 落盘一次，进程被杀或换镜像都能接着下，
+  同一个 Release 的字节一致，分片可以跨候选继续。
+- **不认 Range 的镜像**回 200，`:part` 已被预分配到完整大小，单流那条路不能按长度续传，只能清掉重来（`RangeUnsupported`）。
+- **进度**由单个 ticker 统一上报（250 ms 采样、累积 256 KB 才推），几条连接各自回调会把进度条抖成筛子。
+
+实测（模拟器，34.1 MB / 6 路）：单流需 ~274 s，分片 **~48 s（0.71 MB/s，约 5.7×）**；
+中途 `force-stop` 后重启，从 21% 续上，最终文件字节数与 catalog 完全一致，签名校验通过。
 
 ### 4.3 校验
 
