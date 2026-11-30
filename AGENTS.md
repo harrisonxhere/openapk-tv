@@ -2,7 +2,7 @@
 
 > 给任何代码助手（Claude Code / Cursor / Codex / Copilot …）的第一份文件。
 > 读完这一页就能动手改代码，不必翻历史聊天记录。
-> 最后更新：2026-11-28 · 对应版本 1.0.5 (versionCode 16)
+> 最后更新：2026-11-30 · 对应版本 1.0.6 (versionCode 17)
 
 ---
 
@@ -67,6 +67,13 @@
    **路数不要按「多开一定更快」去调**：真机（MiTV-NSOP0，4 核）实测 8 路 > 6 路 > 4 路是成立的，
    但那是小样本、且镜像在漂（同 IP 反复拉会被降速）。动阈值前用
    `-Ptvhub.lanes=N` 交替跑同一文件 3 次以上再下结论。
+9. **「有没有新版」只能比「已装 vs 目标」** 判据是 `UpdateIndex.needsInstall(app, installed)`，
+   比的是机器上那一份与 `target() = latestTag ?: a.version`。**不要**再写成
+   `installed.versionCode < app.versionCode || UpdateIndex.isNewer(app)` —— 右半个条件比的是
+   「catalog 打包那天的版本 vs 索引 tag」，跟装了什么无关，装完索引版之后它依然为真，
+   界面就会永久显示「更新」、点一次装一次。版本号只比**公共前缀**（`versionName` 常带 build 号）。
+   同理，安装态必须有兜底收尾：`Job.Installing` 只靠 `InstallResultReceiver` 会卡死
+   （部分 TV ROM 不回传终态），包安装广播 + `onResume` 对账 + watchdog 三层都要在。
 
 ---
 

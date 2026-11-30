@@ -54,6 +54,83 @@ object Installer {
     val jobs = mutableStateMapOf<String, Job>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    /**
+     * 在途安装：id → 包名。
+     *
+     * 为什么需要它：PackageInstaller 的最终结果由 `InstallResultReceiver` 回传，但**部分
+     * TV ROM 不会回**——用户从系统确认框点「安装」之后，session 换成系统安装器在跑，我们的
+     * PendingIntent 再也收不到 STATUS_SUCCESS。于是一条 `Job.Installing` 会永远留在 [jobs]
+     * 里：界面一直显示「正在安装」，`busy()` 也一直为真，用户再也点不动这个应用。
+     * 包安装广播（PACKAGE_ADDED / REPLACED）是唯一可靠的落地信号，用它收尾。
+     */
+    private val installingPkg = HashMap<String, String>()
+    private var watcher: BroadcastReceiver? = null
+
+    /** 提交到落地之间的兜底时限：超时就把「正在安装」放掉，避免按钮永久卡死 */
+    private const val INSTALL_TIMEOUT = 3 * 60_000L
+
+    /** 注册一次包安装广播（进程级常驻）。重复调用是空操作。 */
+    fun init(ctx: Context) {
+        if (watcher != null) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                val pkg = intent.data?.schemeSpecificPart ?: return
+                val id = installingPkg.entries.firstOrNull { it.value == pkg }?.key ?: return
+                settle(c.applicationContext, id)
+            }
+        }
+        runCatching { ctx.applicationContext.registerReceiver(r, filter) }.onSuccess { watcher = r }
+    }
+
+    /** 包已落地：稍等 PMS 的版本号稳定，再清任务，让界面按新版本重算「打开 / 更新」 */
+    private fun settle(ctx: Context, id: String) {
+        if (jobs[id] != Job.Installing) return
+        scope.launch {
+            delay(350)
+            put(id, null)
+            Device.tick++
+        }
+    }
+
+    /**
+     * 进入「安装中」并挂 watchdog。兜底分三种结局：
+     * 包已装好且版本不落后 → 当成功；包在了但版本仍旧 → 也算落地（可能用户装的是旧包）；
+     * 包根本没出现 → 静默放掉，按钮回到可点，别让用户面对一个永远转圈的界面。
+     */
+    private fun markInstalling(ctx: Context, id: String, app: App) {
+        installingPkg[id] = app.pkg
+        put(id, Job.Installing)
+        scope.launch {
+            delay(INSTALL_TIMEOUT)
+            if (jobs[id] != Job.Installing || installingPkg[id] != app.pkg) return@launch
+            Device.tick++                                  // 先把包列表快照打失效
+            if (Device.installed(ctx, app.pkg) != null) finished(id)
+            else { put(id, null); Device.tick++ }
+        }
+    }
+
+    /**
+     * 回到前台时对一次账：用户可能刚在系统安装界面装完就切回来了，而包安装广播在我们
+     * 恢复之前就发过了（进程被系统挂起时收不到）。只要包真的在了、版本也不落后，就收掉。
+     */
+    fun reconcile(ctx: Context) {
+        if (installingPkg.isEmpty()) return
+        for ((id, pkg) in installingPkg.toMap()) {
+            if (jobs[id] != Job.Installing) continue
+            /* 自更新装完本进程会被替换重启，不存在「回到前台还挂着旧状态」这回事 */
+            if (id == SELF_ID) continue
+            val now = Device.installed(ctx, pkg) ?: continue
+            val app = Catalog.apps.firstOrNull { it.id == id } ?: continue
+            if (!UpdateIndex.needsInstall(app, now)) finished(id)
+        }
+    }
+
     fun busy(id: String) = jobs[id].let { it is Job.Downloading || it == Job.Checking || it == Job.Installing }
 
     /** 是否还有任务在跑（下载 / 校验 / 安装）。
@@ -68,6 +145,8 @@ object Installer {
     /** 所有对 [jobs] 的写入都走这里，顺带同步 [active]。 */
     private fun put(id: String, job: Job?) {
         if (job == null) jobs.remove(id) else jobs[id] = job
+        /* 离开安装态就别再等包安装广播了，否则旧任务会一直占着 busy() */
+        if (job != Job.Installing) installingPkg.remove(id)
         active = jobs.values.any { it is Job.Downloading || it == Job.Checking || it == Job.Installing }
     }
 
@@ -107,7 +186,7 @@ object Installer {
                         return@launch
                     }
                 }
-                put(app.id, Job.Installing)
+                markInstalling(appCtx, app.id, app)
                 try {
                     withContext(Dispatchers.IO) { commit(appCtx, app.pkg, app.id, file) }
                 } catch (e: Exception) {
@@ -137,6 +216,8 @@ object Installer {
         scope.launch {
             try {
                 download(appCtx, apk, file) { d, t -> put(SELF_ID, Job.Downloading(d, t)) }
+                /* 自更新也登记包名：装完一样可能收不到 InstallResultReceiver 的终态 */
+                installingPkg[SELF_ID] = appCtx.packageName
                 put(SELF_ID, Job.Installing)
                 try {
                     withContext(Dispatchers.IO) { commit(appCtx, appCtx.packageName, SELF_ID, file) }

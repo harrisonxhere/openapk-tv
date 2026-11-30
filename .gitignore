@@ -19,3 +19,4 @@ __pycache__/
 *.pyc
 dist/
 art/rebrand-preview/
+.tmp/

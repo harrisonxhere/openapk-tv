@@ -212,6 +212,36 @@ object UpdateIndex {
     /** 详情页要展示「更新到哪个版本」时用它 */
     fun latestTag(a: App): String? = latest[a.id]?.takeIf { newer(it.tag, a.version) }?.tag
 
+    /** 这个应用「应该装成什么版本」：索引里有更新的 Release 就用索引的 tag，否则用 catalog 记录的 */
+    fun target(a: App): String = latestTag(a) ?: a.version
+
+    /**
+     * 本机这一份是否落后于目标版本（= 该装 / 该更新）。
+     *
+     * **判据必须是「已装 vs 目标」，不能是「catalog vs 索引」。** 后者在装完索引那一版
+     * 之后依然成立（索引 tag 仍然比 catalog 新），于是详情页把「打开」永远显示成「更新」，
+     * 点进去又下一个同样的包 —— 用户看到的就是「装完还提示有新版本，再装还是提示」。
+     *
+     * 版本号只比**公共前缀**：APK 的 versionName 经常带 build 号（`1.2.3.456`）而 Release
+     * tag 只有 `v1.2.3`，多出来那段不能算「更新」，否则又是每次装完都继续报更新。
+     * 两边都解析不出数字（nightly / 空）时退回 versionCode 比较 —— 宁可漏报一次。
+     */
+    fun needsInstall(a: App, i: Installed): Boolean {
+        val c = compareVersion(target(a), i.versionName.orEmpty())
+        return c ?: (i.versionCode < a.versionCode)
+    }
+
+    /** true = want 比 have 新；null = 判断不了（任一侧没有数字段） */
+    private fun compareVersion(want: String, have: String): Boolean? {
+        val r = key(want)
+        val l = key(have)
+        if (r.isEmpty() || l.isEmpty()) return null
+        for (i in 0 until minOf(r.size, l.size)) {
+            if (r[i] != l[i]) return r[i] > l[i]
+        }
+        return false
+    }
+
     /** 把最新版本 / APK 列表叠到 App 上；没有更新时原样返回，调用方不用判空 */
     fun effective(a: App): App {
         val l = latest[a.id] ?: return a

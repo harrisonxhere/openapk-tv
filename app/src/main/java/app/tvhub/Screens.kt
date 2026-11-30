@@ -1565,9 +1565,10 @@ private fun BoxScope.MineScreen(
             }
         }
     }
-    /* 两个来源：catalog 里记录的版本比机器上装的新（发版时就知道），
-       或者更新索引拿到了比 catalog 更新的 Release（不发版也能知道） */
-    fun needsUpdate(a: App, i: Installed) = i.versionCode < a.versionCode || UpdateIndex.isNewer(a)
+    /* 判据统一走 UpdateIndex.needsInstall：比的是「已装 vs 目标版本」。
+       以前这里写的是 `i.versionCode < a.versionCode || UpdateIndex.isNewer(a)`，
+       右半个条件在装完索引版之后仍然为真，于是「我的」页会永久挂着「可更新」。 */
+    fun needsUpdate(a: App, i: Installed) = UpdateIndex.needsInstall(a, i)
     val updatable = mine.filter { (a, i) -> needsUpdate(a, i) }
     var others by remember { mutableStateOf<List<LocalApp>?>(null) }
     LaunchedEffect(tick) { others = withContext(Dispatchers.IO) { otherApps(ctx, mine.map { it.first.pkg }.toSet()) } }
@@ -1999,8 +2000,9 @@ private fun BoxScope.DetailScreen(
     val apk = remember(live.id, live.version) { pickApk(live) }
     val job = Installer.jobs[app.id]
     val rel = live.releases.take(4)
-    val updatable = installed != null &&
-        (installed.versionCode < app.versionCode || UpdateIndex.isNewer(app))
+    /* 判「有没有更新」必须拿已装版本比目标版本（见 UpdateIndex.needsInstall）：
+       拿 catalog 的 app.versionCode 比，装完索引版之后依然是「旧」，会一直显示「更新」 */
+    val updatable = installed != null && UpdateIndex.needsInstall(app, installed)
     val ok = okColor()
 
     /* ---------- 顶栏：返回胶囊 + 面包屑 ---------- */
@@ -3939,16 +3941,17 @@ private fun installLabel(app: App, installed: Installed?, job: Job?): String = w
     job is Job.Downloading -> "${(job.fraction * 100).toInt()}%"
     job == Job.Checking -> str(R.string.job_checking)
     job == Job.Installing -> str(R.string.job_installing)
-    /* 装了旧版、或者索引里有更新的 Release，都算「可更新」 */
-    installed != null && (installed.versionCode < app.versionCode || UpdateIndex.isNewer(app)) -> str(R.string.action_update)
+    /* 装了旧版、或者本机版本落后于索引里的最新 Release，都算「可更新」 */
+    installed != null && UpdateIndex.needsInstall(app, installed) -> str(R.string.action_update)
     installed != null -> str(R.string.action_open)
     else -> str(R.string.hero_install)
 }
 
 private fun installOrOpen(ctx: Context, app: App) {
     val inst = Device.installedAs(ctx, app)
-    val newer = UpdateIndex.isNewer(app)
-    if (inst != null && !newer && inst.versionCode >= app.versionCode) launch(ctx, app.pkg)
+    /* 已经是最新（含等于索引那一版）就直接打开。以前这里用 `!isNewer(app) && versionCode >=`，
+       装完索引版后两个条件一真一假，判断永远落不到 launch 上，于是点一次装一次、永远「有新版本」。 */
+    if (inst != null && !UpdateIndex.needsInstall(app, inst)) launch(ctx, app.pkg)
     else Installer.start(ctx, app)
 }
 

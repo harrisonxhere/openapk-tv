@@ -26,6 +26,9 @@ class MainActivity : ComponentActivity() {
         Images.init(this)
         UpdateIndex.init(this)
         Summaries.init(this)
+        /* 包安装广播：PackageInstaller 的终态在部分 TV ROM 上不会回传，
+           靠它把「正在安装」收掉（见 Installer.installingPkg 的注释） */
+        Installer.init(applicationContext)
         Prefs.systemDark = isNight(resources.configuration)
         setContent {
             /* 更新索引：先读缓存（立刻能显示「可更新」），首帧后 2.5s 再联网刷新。
@@ -72,6 +75,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        /* 先让包列表快照失效，再对账：用户可能刚在系统安装界面点完「安装」切回来，
+           包安装广播在我们恢复之前就发过了，这里按实际版本把「正在安装」收掉 */
         Device.tick++
+        Installer.reconcile(this)
     }
 }
