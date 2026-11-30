@@ -1954,7 +1954,14 @@ private fun BoxScope.DetailScreen(
     val rawArt = art(app.art.banner, 960)
     /* 纯色占位横幅（SkyTube 的 banner_default 就是纯 #222）当没有横幅 */
     val bmp = remember(rawArt) { if (blankArt(rawArt)) null else rawArt }
-    val edges = remember(bmp) { bmp?.let { edgeColors(it) } ?: (Color(0xFF12151C) to Color(0xFF12151C)) }
+    /* 详情页大图的三层优先级：官方截图 > featureGraphic（宣传图）> 横幅。
+       目录里 3,583 款只有约 250 款带「配图」（83 截图 / 172 宣传图），
+       其余只有横幅——不少是把图标拉宽的图，铺满一块大区域几乎没有信息量。 */
+    val shots = remember(app.id) { app.art.shots.take(3) }
+    /* 纯色 featureGraphic 同样当没有（和横幅那条判断保持一致） */
+    val promo = if (shots.isEmpty()) art(app.art.feature, 960)?.takeIf { !blankArt(it) } else null
+    val bigArt = promo ?: bmp
+    val edges = remember(bigArt) { bigArt?.let { edgeColors(it) } ?: (Color(0xFF12151C) to Color(0xFF12151C)) }
     val installed = remember(app.id, tick) { Device.installedAs(ctx, app) }
     /* 索引里有新版时，详情页整页都用「最新那一版」的数据：版本号、下载体积、
        版本脉络、安装按钮都跟着变，但签名仍按 catalog 记录的 certSha256 校验 */
@@ -2050,16 +2057,19 @@ private fun BoxScope.DetailScreen(
             }
             }
 
-            /* 横幅预览：整图 contain + 左右羽化，图上不加任何文字 */
+            /* 预览区：有官方截图就摆截图——商店里最有用的一屏就是「它长什么样」；
+               没有截图再看 featureGraphic；都没有才退回横幅。三者皆缺仍用 NameCard 兜底。 */
             Box(
                 Modifier.fillMaxWidth().weight(1f).heightIn(min = 184.dp)
                     .cardShadow(tileShape(184.dp), 24.dp)
                     .clip(tileShape(184.dp))
                     .background(Brush.horizontalGradient(listOf(edges.first, edges.second))),
             ) {
-                if (bmp != null) {
-                    MaskedArt(bmp, maskStart = 0.10f, maskEnd = 0.90f)
-                } else NameCard(app)
+                when {
+                    shots.isNotEmpty() -> ShotStrip(shots)
+                    bigArt != null -> MaskedArt(bigArt, maskStart = 0.10f, maskEnd = 0.90f)
+                    else -> NameCard(app)
+                }
             }
         }
 
@@ -3242,6 +3252,43 @@ private fun MaskedArt(bmp: ImageBitmap, maskStart: Float, maskEnd: Float) {
             },
     ) {
         Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, filterQuality = FilterQuality.High)
+    }
+}
+
+/**
+ * 详情页大图区的截图条：最多 3 张官方截图，等高、按原宽高比定宽、整组居中。
+ *
+ * 为什么不做成缩略图网格：截图的价值全在像素，压到 100dp 高就只剩色块；
+ * 也不能统一裁成 16:9 —— 多数 fastlane `phoneScreenshots` 是 9:16 竖图，硬裁会把内容切掉。
+ * 所以高度取「容器高」与「宽度放得下」的较小值：3 张 16:9 缩到约 130dp，
+ * 3 张竖图用满高度、两侧自然留出下面那层主色渐变。
+ *
+ * 还没解码完的先按 16:9 占位，避免整组从 0 宽跳到最终宽度。
+ */
+@Composable
+private fun ShotStrip(urls: List<String>) {
+    val bmps = urls.map { art(it, 720) }
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val gap = 12.dp
+        val avail = maxWidth - gap * (urls.size - 1)
+        val ratios = bmps.map { b -> b?.let { it.width.toFloat() / it.height } ?: (16f / 9f) }
+        val h = minOf(maxHeight, avail / ratios.sum())
+        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            bmps.forEachIndexed { i, bmp ->
+                Box(
+                    Modifier.width(h * ratios[i]).height(h)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x33808080)),
+                ) {
+                    /* 槽位是按原图比例算出来的，Fit 不会留边也不会裁；用 Crop 在图尺寸
+                       与 catalog 记录有微小偏差时会切掉一两个像素，违反「整图不裁切」（AGENTS 第 5 条） */
+                    if (bmp != null) Image(
+                        bmp, null, Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
+                    )
+                }
+            }
+        }
     }
 }
 
