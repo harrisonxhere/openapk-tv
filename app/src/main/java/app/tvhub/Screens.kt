@@ -26,6 +26,11 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -74,6 +79,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -85,6 +91,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -200,6 +207,20 @@ fun TvHub() {
     val navReq = remember { Tab.entries.associateWith { FocusRequester() } }
     /* 首页货架是可滚动的：状态提到这里，进详情再返回时滚动位置不丢 */
     val homeList = rememberLazyListState()
+
+    /* 调试直达：`adb shell am start -n app.tvhub/.MainActivity -e app <id>`
+       直接落到某款应用的详情页，方便按 id 截图核对（只在 debug 包里生效）。
+       key 用目录大小：目录是流式异步解析的，Unit 时机还没读完，byId 必然为空。 */
+    var deepLinked by remember { mutableStateOf(false) }
+    LaunchedEffect(Catalog.apps.size) {
+        if (deepLinked || !BuildConfig.DEBUG || Catalog.apps.isEmpty()) return@LaunchedEffect
+        val id = (activity.intent ?: return@LaunchedEffect).getStringExtra("app")
+        if (id != null && Catalog.byId(id) != null) {
+            deepLinked = true
+            detail = id
+            handoff.pending = true
+        }
+    }
 
     if (Catalog.apps.isEmpty()) {
         DesignCanvas { Splash(Modifier.align(Alignment.Center)) }
@@ -1961,8 +1982,12 @@ private fun BoxScope.DetailScreen(
     val bmp = remember(rawArt) { if (blankArt(rawArt)) null else rawArt }
     /* 详情页大图的三层优先级：官方截图 > featureGraphic（宣传图）> 横幅。
        目录里 3,583 款只有约 250 款带「配图」（83 截图 / 172 宣传图），
-       其余只有横幅——不少是把图标拉宽的图，铺满一块大区域几乎没有信息量。 */
-    val shots = remember(app.id) { app.art.shots.take(3) }
+       其余只有横幅——不少是把图标拉宽的图，铺满一块大区域几乎没有信息量。
+       截图实测最多 4 张，全部收下（上限 8 只为兜住以后目录扩容）：放不下时横向滚动，
+       OK 点开可看全屏大图，所以这里不再像原来那样只取前 3 张。 */
+    val shots = remember(app.id) { app.art.shots.take(8) }
+    /* 第一张截图的焦点请求器：给顶栏「返回」的 DOWN 键当目标用（见下面那行注释） */
+    val shotReq = remember { FocusRequester() }
     /* 纯色 featureGraphic 同样当没有（和横幅那条判断保持一致） */
     val promo = if (shots.isEmpty()) art(app.art.feature, 960)?.takeIf { !blankArt(it) } else null
     val bigArt = promo ?: bmp
@@ -1980,7 +2005,9 @@ private fun BoxScope.DetailScreen(
 
     /* ---------- 顶栏：返回胶囊 + 面包屑 ---------- */
     Row(Modifier.at(0, 0).width(1152.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-        BackPill(onBack)
+        /* 左栏除了截图没有可聚焦的东西，几何搜索会从「返回」直接跳到右栏的安装键，
+           截图条就成了一片没人进得去的死角。这里显式把「下」指到第一张截图 */
+        Box(Modifier.focusProperties { if (shotReq != null) down = shotReq }) { BackPill(onBack) }
         Spacer(Modifier.width(20.dp))
         T(roomName(app.room), 12.5.sp, color = C.Fg2, weight = FontWeight.Medium, maxLines = 1)
         Box(Modifier.padding(horizontal = 10.dp).size(3.dp).background(C.Fg3, CircleShape))
@@ -2071,7 +2098,7 @@ private fun BoxScope.DetailScreen(
                     .background(Brush.horizontalGradient(listOf(edges.first, edges.second))),
             ) {
                 when {
-                    shots.isNotEmpty() -> ShotStrip(shots)
+                    shots.isNotEmpty() -> ShotStrip(shots, shotReq)
                     bigArt != null -> MaskedArt(bigArt, maskStart = 0.10f, maskEnd = 0.90f)
                     else -> NameCard(app)
                 }
@@ -3261,19 +3288,26 @@ private fun MaskedArt(bmp: ImageBitmap, maskStart: Float, maskEnd: Float) {
 }
 
 /**
- * 详情页大图区的截图条：最多 3 张官方截图，等高、按原宽高比定宽、整组居中。
+ * 详情页大图区的截图条：等高、按原宽高比定宽。
  *
  * 为什么不做成缩略图网格：截图的价值全在像素，压到 100dp 高就只剩色块；
  * 也不能统一裁成 16:9 —— 多数 fastlane `phoneScreenshots` 是 9:16 竖图，硬裁会把内容切掉。
- * 所以高度取「容器高」与「宽度放得下」的较小值：3 张 16:9 缩到约 130dp，
- * 3 张竖图用满高度、两侧自然留出下面那层主色渐变。
+ *
+ * 两种排法，按「铺满宽度后还剩多高」自动切换：
+ *  - 1–3 张：整组居中铺满（现在 3 张 16:9 缩到约 127dp 高，正好填满这条带子）；
+ *  - 4 张以上：铺满宽度只剩 95dp，图上的字全糊了，于是改成满高 + 横向滚动。
+ * 两张竖图并排时也不会被压扁，宽度由原图比例决定。
+ *
+ * 每张都能聚焦（焦点环贴边画在格子上），OK 键打开全屏大图 —— 格子在电视上
+ * 始终只有 180dp 高，真正的细节只能靠放大看。横向滚动时焦点走到屏幕外，
+ * 由 BringIntoViewRequester 把这一格滚进来，不用用户自己找。
  *
  * 还没解码完的先按 16:9 占位，避免整组从 0 宽跳到最终宽度。占位块带呼吸动画，
- * 否则一张 2.4 MB 的截图下载十几秒，用户看到的就是三块「死」灰块，和白屏没区别。
+ * 否则一张 2.4 MB 的截图下载十几秒，用户看到的就是几块「死」灰块，和白屏没区别。
  * 取不到的图（404 / 代理错误页）直接不占槽位，别留一块永久空盒。
  */
 @Composable
-private fun ShotStrip(urls: List<String>) {
+private fun ShotStrip(urls: List<String>, firstRequester: FocusRequester? = null) {
     /* epoch：坏图集合变动时 +1，这里读一次就能在某个 URL 被判死时重新过滤 */
     val epoch = Images.epoch
     val live = remember(urls, epoch) { urls.filterNot { Images.knownBad(it) } }
@@ -3291,31 +3325,217 @@ private fun ShotStrip(urls: List<String>) {
         ).value
     } else 0f
 
+    /* 点开的序号挂在条带里：`live` 会因为坏图实时变短，放在详情页会把序号带歪 */
+    var zoom by remember(live) { mutableStateOf<Int?>(null) }
+    val scope = rememberCoroutineScope()
+
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val gap = 12.dp
-        val avail = maxWidth - gap * (live.size - 1)
+        /* 留 10dp：焦点环外沿是「2dp 间隔 + 7dp 光晕」，正好能画在带子里不被圆角裁掉 */
+        val pad = 10.dp
         val ratios = bmps.map { b -> b?.let { it.width.toFloat() / it.height } ?: (16f / 9f) }
-        val h = minOf(maxHeight, avail / ratios.sum())
-        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-            bmps.forEachIndexed { i, bmp ->
-                Box(
-                    Modifier.width(h * ratios[i]).height(h)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (bmp == null) Color.White.copy(alpha = 0.05f + pulse)
-                            else Color(0x33808080)
-                        ),
-                ) {
-                    /* 槽位是按原图比例算出来的，Fit 不会留边也不会裁；用 Crop 在图尺寸
-                       与 catalog 记录有微小偏差时会切掉一两个像素，违反「整图不裁切」（AGENTS 第 5 条） */
-                    if (bmp != null) Image(
-                        bmp, null, Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
+        val availW = maxWidth - pad * 2 - gap * (live.size - 1)
+        val availH = maxHeight - pad * 2
+        val fitH = minOf(availH, availW / ratios.sum())
+        /* 0.62 是实测的临界：4 张 16:9 铺满只有 0.52，3 张是 0.69 */
+        val scrolls = fitH < availH * 0.62f
+        val h = if (scrolls) availH else fitH
+
+        if (scrolls) {
+            val state = rememberScrollState()
+            val bring = remember(live) { live.map { BringIntoViewRequester() } }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(state).padding(horizontal = pad),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                live.forEachIndexed { i, url ->
+                    ShotCell(
+                        bmp = bmps[i], w = h * ratios[i], h = h, pulse = pulse,
+                        onClick = { zoom = i },
+                        bring = bring[i],
+                        requester = if (i == 0) firstRequester else null,
+                        onScrollIntoView = {
+                            scope.launch { runCatching { bring[i].bringIntoView() } }
+                        },
+                    )
+                }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                live.forEachIndexed { i, url ->
+                    ShotCell(
+                        bmp = bmps[i], w = h * ratios[i], h = h, pulse = pulse,
+                        onClick = { zoom = i },
+                        requester = if (i == 0) firstRequester else null,
                     )
                 }
             }
         }
     }
+
+    zoom?.let { i ->
+        ShotViewer(
+            urls = live,
+            start = i,
+            onIndex = { zoom = it },
+            onClose = { zoom = null },
+        )
+    }
+}
+
+/** 截图条里的一格：焦点时可被 OK 键点开，加载中给呼吸占位 */
+@Composable
+private fun ShotCell(
+    bmp: ImageBitmap?,
+    w: Dp,
+    h: Dp,
+    pulse: Float,
+    onClick: () -> Unit,
+    bring: BringIntoViewRequester? = null,
+    requester: FocusRequester? = null,
+    onScrollIntoView: () -> Unit = {},
+) {
+    Focusable(
+        onClick,
+        Modifier.width(w).height(h)
+            .then(if (bring != null) Modifier.bringIntoViewRequester(bring) else Modifier),
+        requester = requester,
+        onFocus = onScrollIntoView,
+    ) { f ->
+        Box(
+            Modifier.fillMaxSize()
+                .ring(f, 10.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    if (bmp == null) Color.White.copy(alpha = 0.05f + pulse)
+                    else Color(0x33808080)
+                ),
+        ) {
+            /* 槽位是按原图比例算出来的，Fit 不会留边也不会裁；用 Crop 在图尺寸
+               与 catalog 记录有微小偏差时会切掉一两个像素，违反「整图不裁切」（AGENTS 第 5 条） */
+            if (bmp != null) Image(
+                bmp, null, Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
+            )
+            /* 焦点环遇上截图会失效：浅色主题下 C.Ring 是近黑，压在画面里等于没画。
+               这里画「白带 + 内侧深线」两条：深色截图上白带看得见，浅色截图上紧挨着的
+               深线看得见，两种底色总有一条兜住。
+               不按图片平均亮度二选一：一张截图里明暗都有，取个均值再和阈值比，
+               很容易把深色卡片风格的截图判成「亮」而画出深色边（真的踩过）。 */
+            if (f) {
+                Box(
+                    Modifier.fillMaxSize().border(
+                        3.dp, Color.White.copy(alpha = 0.96f), RoundedCornerShape(10.dp),
+                    ),
+                )
+                Box(
+                    Modifier.fillMaxSize().padding(3.dp).border(
+                        1.dp, Color(0xB3060A10), RoundedCornerShape(7.dp),
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 全屏看图：整块屏幕只剩这一张图，左右键换图，返回键关闭。
+ *
+ * 走 [Dialog] 独立窗口而不是在当前画布里叠一层：画布是 1280×720 的等比缩放框，
+ * 叠在里面的「全屏」在手机上仍然被安全区裁着；Dialog 窗口满到物理屏幕，
+ * 竖图（9:16）也能顶到上下边。
+ *
+ * 焦点挂在根节点上，左右键在预览阶段就被吃掉——否则 D-pad 会先把焦点
+ * 挪到右上角关闭钮上，图就不跟着换了。
+ */
+@Composable
+private fun ShotViewer(
+    urls: List<String>,
+    start: Int,
+    onIndex: (Int) -> Unit,
+    onClose: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val d = LocalDensity.current
+            val s = min(maxWidth.value / 1280f, maxHeight.value / 720f)
+            CompositionLocalProvider(LocalDensity provides Density(d.density * s, 1f)) {
+                val idx = start.coerceIn(0, urls.lastIndex)
+                /* 大图单独解码一份 1280 宽的：缩略图是 720，放大到全屏就虚了 */
+                val full = art(urls[idx], 1280)
+                val bmp = full ?: art(urls[idx], 720)
+                val req = remember { FocusRequester() }
+                LaunchedEffect(Unit) { delay(90); runCatching { req.requestFocus() } }
+
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(Color(0xF2070A10))
+                        .onPreviewKeyEvent { e ->
+                            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (e.key) {
+                                Key.DirectionLeft -> { if (idx > 0) onIndex(idx - 1); true }
+                                Key.DirectionRight -> { if (idx < urls.lastIndex) onIndex(idx + 1); true }
+                                else -> false
+                            }
+                        }
+                        .focusRequester(req)
+                        .focusable(),
+                ) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .padding(start = 84.dp, end = 84.dp, top = 30.dp, bottom = 62.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (bmp != null) Image(
+                            bmp, null, Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
+                        ) else Box(
+                            Modifier.height(300.dp).width(533.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.06f)),
+                        )
+                    }
+
+                    /* 两侧箭头：到头的那一边压暗，告诉用户没有下一张了。
+                       只有一张时整组箭头都没意义，直接不画 */
+                    if (urls.size > 1) {
+                        Chevron(Alignment.CenterStart, Icons.ChevLeft, idx > 0)
+                        Chevron(Alignment.CenterEnd, Icons.ChevRight, idx < urls.lastIndex)
+                    }
+
+                    Row(
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        T(
+                            str(R.string.shot_view_of, idx + 1, urls.size),
+                            12.5.sp, color = Color.White, weight = FontWeight.SemiBold, maxLines = 1,
+                        )
+                        Box(Modifier.padding(horizontal = 10.dp).size(3.dp).background(C.Fg3, CircleShape))
+                        T(
+                            str(if (urls.size > 1) R.string.shot_view_hint else R.string.shot_view_close),
+                            10.5.sp,
+                            color = Color.White.copy(alpha = 0.55f), maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 看图页两侧的箭头：只是视觉提示，方向键本身由根节点接管 */
+@Composable
+private fun BoxScope.Chevron(align: Alignment, icon: ImageVector, on: Boolean) {
+    val a by animateFloatAsState(if (on) 1f else 0.18f, tween(150), label = "chevron")
+    Box(
+        Modifier.align(align).padding(horizontal = 18.dp).size(40.dp)
+            .background(Color.White.copy(alpha = 0.06f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { Ico(icon, 17.dp, Color.White.copy(alpha = a)) }
 }
 
 /**

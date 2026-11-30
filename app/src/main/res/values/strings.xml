@@ -289,6 +289,9 @@
     <string name="detail_maintained">Actively maintained</string>
     <string name="detail_archived">Archived</string>
     <string name="detail_count">%1$s apps</string>
+    <string name="shot_view_of">%1$d / %2$d</string>
+    <string name="shot_view_hint">◀ ▶ switch · Back to close</string>
+    <string name="shot_view_close">Back to close</string>
     <string name="tag_signed">Developer signed</string>
     <string name="tag_unsigned">Not signed</string>
     <string name="tag_universal">Universal</string>

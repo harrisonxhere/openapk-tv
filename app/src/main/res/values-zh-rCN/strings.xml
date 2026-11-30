@@ -288,6 +288,9 @@
     <string name="detail_maintained">持续维护</string>
     <string name="detail_archived">已归档</string>
     <string name="detail_count">%1$s 款</string>
+    <string name="shot_view_of">%1$d / %2$d</string>
+    <string name="shot_view_hint">◀ ▶ 切换 · 返回 关闭</string>
+    <string name="shot_view_close">返回 关闭</string>
     <string name="tag_signed">官方签名</string>
     <string name="tag_unsigned">未签名</string>
     <string name="tag_universal">通用架构</string>

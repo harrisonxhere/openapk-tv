@@ -277,6 +277,13 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
     客户端的读取顺序是 磁盘快照 → 内置快照 → `desc` → `note`，内置那份只在没有磁盘快照时才解析。
     不跑只是内容旧（联网一次就被快照覆盖），不会出错；但别把它塞进 `catalog.json`——
     那要动解析路径并让 `BinCache.FORMAT` +1，且每次发版往 git 里加一个 4.3 MB 的 blob。
+23. **debug 包可以按 id 直达详情页**：`adb shell am start -n app.tvhub/.MainActivity -e app <app id>`
+    （`-e app anilbeesetti-nextplayer`）。只在 `BuildConfig.DEBUG` 下生效，靠 `Catalog.apps.size` 触发
+    —— 目录是流式异步解析的，`LaunchedEffect(Unit)` 时 `Catalog.byId()` 还是空的。核对详情页的
+    截图 / 配图时用它，别再一路 D-pad 从首页摸过去（搜索页、我的应用的焦点顺序都不稳定，
+    很容易一路按回首页还以为是 bug）。
+24. **截图条的焦点环要按图自身明暗补内描边**：`C.Ring` 在浅色主题是近黑、深色主题是白，
+    压在深色截图上等于没画（实测完全看不见）。见 `docs/DECISIONS.md` §7。
 
 ---
 
