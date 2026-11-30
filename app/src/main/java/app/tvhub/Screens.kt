@@ -11,8 +11,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -3263,14 +3268,32 @@ private fun MaskedArt(bmp: ImageBitmap, maskStart: Float, maskEnd: Float) {
  * 所以高度取「容器高」与「宽度放得下」的较小值：3 张 16:9 缩到约 130dp，
  * 3 张竖图用满高度、两侧自然留出下面那层主色渐变。
  *
- * 还没解码完的先按 16:9 占位，避免整组从 0 宽跳到最终宽度。
+ * 还没解码完的先按 16:9 占位，避免整组从 0 宽跳到最终宽度。占位块带呼吸动画，
+ * 否则一张 2.4 MB 的截图下载十几秒，用户看到的就是三块「死」灰块，和白屏没区别。
+ * 取不到的图（404 / 代理错误页）直接不占槽位，别留一块永久空盒。
  */
 @Composable
 private fun ShotStrip(urls: List<String>) {
-    val bmps = urls.map { art(it, 720) }
+    /* epoch：坏图集合变动时 +1，这里读一次就能在某个 URL 被判死时重新过滤 */
+    val epoch = Images.epoch
+    val live = remember(urls, epoch) { urls.filterNot { Images.knownBad(it) } }
+    if (live.isEmpty()) return
+
+    val bmps = live.map { art(it, 720) }
+    val pending = bmps.any { it == null }
+    /* 全部到齐后不再跑动画（否则整组 60fps 重组），只留一个静态的浅色底 */
+    val pulse = if (pending) {
+        val t = rememberInfiniteTransition(label = "shot-loading")
+        t.animateFloat(
+            0.06f, 0.20f,
+            infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
+            label = "shot-loading-alpha",
+        ).value
+    } else 0f
+
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val gap = 12.dp
-        val avail = maxWidth - gap * (urls.size - 1)
+        val avail = maxWidth - gap * (live.size - 1)
         val ratios = bmps.map { b -> b?.let { it.width.toFloat() / it.height } ?: (16f / 9f) }
         val h = minOf(maxHeight, avail / ratios.sum())
         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -3278,7 +3301,10 @@ private fun ShotStrip(urls: List<String>) {
                 Box(
                     Modifier.width(h * ratios[i]).height(h)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0x33808080)),
+                        .background(
+                            if (bmp == null) Color.White.copy(alpha = 0.05f + pulse)
+                            else Color(0x33808080)
+                        ),
                 ) {
                     /* 槽位是按原图比例算出来的，Fit 不会留边也不会裁；用 Crop 在图尺寸
                        与 catalog 记录有微小偏差时会切掉一两个像素，违反「整图不裁切」（AGENTS 第 5 条） */
