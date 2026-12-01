@@ -19,6 +19,10 @@
         之后自适应：查到新版 → 立刻回到每天；连续没变 → 间隔翻倍，封顶 7 天
     这样「高频的勤查、低频的懒查」，最坏的发现延迟也只有 7 天，且不需要人工维护任何分类表。
 
+    但分层有个前提：due 轮得真的每天跑成一次。GitHub 的 schedule 在整点最容易被丢弃，
+    所以 hot 轮还兼一道补漏 —— 逾期超过「自身间隔 + 1 天」的应用顺手查掉（见 is_stale）。
+    补漏不引入新字段，判据完全由已有的 `l` / `iv` 推出来。
+
 产出：
     data/updates/updates.json(.gz)   客户端拉的索引，只含「比内置 catalog 新」的条目
     data/updates-state.json          调度状态（每档的下次检查时间），需提交回仓库
@@ -63,6 +67,7 @@ HOT_HOURS = 6          # hot 轮间隔：刚发过版的那几个，6 小时再�
 HOT_INITIAL_DAYS = 3   # 首次部署时，最近 3 天发过版的直接进热层
 HOT_LIMIT = 400        # 单次 hot 轮上限。首次部署时 catalog 落后很多，
                        # 会有一大批同时判为「发现新版」而挤进热层，这里兜一下
+SWEEP_LIMIT = 400      # 单次 hot 轮「补漏」上限，见 is_stale()
 
 
 def abi_of(name):
@@ -294,6 +299,26 @@ def is_due(st, iv, now, tier):
     return (now - last).total_seconds() >= iv * 86400
 
 
+def is_stale(st, iv, now):
+    """「补漏」判据：比自己的间隔又多逾期了一整天。
+
+    正常节奏下 due 轮每天跑一遍，任何应用最晚在 iv 天内必被查到，这里永远为假。
+    只有 due 轮整轮没跑成（GitHub 的 schedule 在整点最容易被丢弃，2026-12-01 就丢了一轮），
+    才会攒出「逾期一个完整周期以上」的应用 —— 由 6 小时一次的 hot 轮顺手补掉，
+    这样即使每日轮被吞两次，最坏延迟也从 48 小时压到 6 小时。
+
+    不新增状态字段：判据完全由已有的 `l`（上次检查时间）和 `iv`（当前间隔）推出来，
+    状态文件格式不用动，也就不存在「新老格式混跑」的问题。
+
+    `l` 为空（从未查过）时返回 False：那种应用该由 due / all 轮统一扫，
+    不该在首次部署时把几千个塞进 hot 轮。
+    """
+    last = parse_ts(st.get("l"))
+    if last is None:
+        return False
+    return (now - last).total_seconds() >= (iv + 1) * 86400
+
+
 def next_iv(iv, changed, cap):
     """有新版 → 立刻回到每天；没变 → 翻倍，但不超过这个应用自己的上限 cap。
 
@@ -344,6 +369,7 @@ def main():
 
     # 1. 算出每个应用的「间隔上限 cap」和「当前间隔 iv」
     iv_of, cap_of, s_of, picked = {}, {}, {}, []
+    sweep = []
     hot_n = 0
     for a in apps:
         st = dict(state.get(a["id"]) or {})
@@ -361,6 +387,8 @@ def main():
         s_of[a["id"]] = s
         if is_due(st, iv, now, args.tier):
             picked.append(a)
+        elif args.tier == "hot" and is_stale(st, iv, now):
+            sweep.append(a)
 
     buckets = {}
     for a in apps:
@@ -368,13 +396,24 @@ def main():
         buckets[cap] = buckets.get(cap, 0) + 1
     print("间隔上限分布（天:数量）: %s；热层 %d 个" % (
         "  ".join("%d:%d" % (k, buckets[k]) for k in sorted(buckets)), hot_n))
-    print("本轮 tier=%s 需检查 %d 个（其余未到期，跳过）" % (args.tier, len(picked)))
 
+    # 热层本体先按上限截断，补漏的那批单独排队，别被这次截断挤掉
     if args.tier == "hot" and len(picked) > HOT_LIMIT:
         # 首次部署或 catalog 落后太多时，会有一大批同时进热层，按「最近发版的」优先
         picked.sort(key=lambda a: s_of[a["id"]] or today, reverse=True)
         print("  热层 %d 个超过上限，本轮只查最近的 %d 个" % (len(picked), HOT_LIMIT))
         picked = picked[:HOT_LIMIT]
+
+    if args.tier == "hot" and sweep:
+        if len(sweep) > SWEEP_LIMIT:
+            # 按「最久没查」优先：补漏批次一旦超量，先救拖得最久的
+            sweep.sort(key=lambda a: parse_ts((state.get(a["id"]) or {}).get("l")) or now)
+            print("  补漏 %d 个超过上限，本轮只查最久没查的 %d 个" % (len(sweep), SWEEP_LIMIT))
+            sweep = sweep[:SWEEP_LIMIT]
+        print("  补漏 %d 个：逾期已超过一个完整周期（due 轮多半没跑成）" % len(sweep))
+        picked = picked + sweep
+
+    print("本轮 tier=%s 需检查 %d 个（其余未到期，跳过）" % (args.tier, len(picked)))
 
     if not picked:
         print("本轮无到期应用")
@@ -432,6 +471,17 @@ def main():
             "t": tag_hash(rel["tag"]) if rel is not None else st.get("t", ""),
             "s": s.isoformat() if s else "",
         }
+
+    # 3.4 清掉「已经不在 catalog 里」的状态条目。
+    # 目录每次换快照都可能删掉/改名一些仓库，但状态文件从来没删过，已经攒了 216 条孤儿
+    # （3799 条状态对 3583 个应用，约 12KB）。它们不会产生请求 —— 挑人的循环走的是 catalog ——
+    # 但会让「逾期统计」一类的排查全是噪音：这次查「谁逾期了」的 175 条全是孤儿。
+    known_ids = {a["id"] for a in all_apps}
+    orphans = [k for k in new_state if k not in known_ids]
+    if orphans:
+        for k in orphans:
+            del new_state[k]
+        print("  清理已下架应用的调度状态 %d 条" % len(orphans))
 
     # 3.5 沿用上一份索引里「本轮没查」的条目。
     # 每轮只查到期 / 热层的一部分应用，若只写本轮结果，没轮到的应用会从索引里消失，

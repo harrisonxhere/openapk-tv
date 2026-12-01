@@ -22,6 +22,7 @@ import argparse
 import json
 import os
 import sys
+import urllib.error
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -74,6 +75,14 @@ def main():
 
     try:
         status, body, _ = fetch(args.url, '"%s"' % old_rev if old_rev else "")
+    except urllib.error.HTTPError as e:
+        # 304 是「内置的这份已经是最新」——正常收工，不是失败。
+        # （fetch() 直接把 urlopen 抛的 HTTPError 漏出来，这里不接就会被当成错误退出 1）
+        if e.code == 304:
+            print("内置快照已是最新（304，revision=%s），不重写" % old_rev)
+            return 0
+        print("  ! 拉取失败（HTTP %s）" % e.code, file=sys.stderr)
+        return 1
     except Exception as e:
         print("  ! 拉取失败：%s" % e, file=sys.stderr)
         return 1
