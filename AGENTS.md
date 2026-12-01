@@ -317,6 +317,8 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
   判据是拆开 APK 清单确认 `leanback-launchable-activity` + 遥控器焦点 UI，见 `DECISIONS.md` §11
 - 更新索引改为**大屏变体优先**：同一 Release 里既有手机包又有 TV 包时只取 TV 包，
   否则 arm64 电视会按 ABI 拿到手机包（包名不同，等于装成另一个应用）
+- 新增 `tools/fetch_art.py`：按仓库树补截图（横屏优先、最多 5 张），每仓库 1 次请求；
+  匿名 60 次/小时，全量 3,500+ 要带 `--token`。口径见 `DECISIONS.md` §12
 
 **未做 / 下一轮候选**
 - 3,583 条应用描述仍是英文，中文关键词搜索命中率低 → 需要独立的中文描述层，**不要改上游 catalog.json**

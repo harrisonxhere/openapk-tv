@@ -430,3 +430,64 @@ apks = if (l.apks.isEmpty()) a.apks else l.apks,
 - 筛完不再回落到手机包：某些 TV 构建只覆盖部分 ABI（比如只有 arm64），x86 盒子上会装不上。
   这是刻意的 —— 回落必错，装不上至少会在 `Job.Failed` 里说清楚；
 - 索引要等下一轮 `fetch_updates` 才换过来，已生成的 `updates.json` 不改。
+
+---
+
+## 12. 从仓库源码补截图，且横屏优先（2026-12-01 晚）
+
+目录 3,584 款里只有 83 款带截图 —— 上游抓图只认 fastlane 和 `res/drawable*/banner.png`，
+其余项目把图放在 `docs/`、`screenshots/`、`assets/` 里就抓不到。`tools/fetch_art.py` 补这一层。
+
+### 12.1 成本：每个仓库 1 次请求
+
+`GET /repos/{repo}/git/trees/HEAD?recursive=1` 一次带回全仓库路径 + 字节数，
+不 clone、不逐目录列举，在本地打分挑图。匿名 60 次/小时 → 全量 3,500+ 得带 `--token`。
+
+两处必须记住的坑：
+
+- **响应要 gzip**：readest 的树 1.9 MB，国内链路 50 秒，还常在 60 秒超时处被掐断
+  （报出来是 `[Errno 2] No such file or directory`，很像文件缺失，其实是读流断了）。
+  加 `Accept-Encoding: gzip` 后 180 KB、20 秒；再加 3 次重试兜底。
+- **分批落盘**：一开始跑完才写 catalog + 缓存，进程一断（或被额度打断）就白烧几十次请求。
+  改成每 10 个仓库落一次盘。
+
+### 12.2 打分：路径 > 文件名 > 序号
+
+- 目录命中 `screenshot|screens|shots|preview|gallery|demo` +4；fastlane 的
+  `phone/tenInch/sevenInch/tvScreenshots` +3；文件名命中 `shot|screen|preview|demo` +2；
+  `docs/` +1；带数字 +1；`res/` 里的 −1；层级过深 −1。低于 3 分不要。
+- 排除：图标 / logo / 角标 / 壁纸 / 屏保 / 缩略图 / 商店截图模板 / 贡献指南配图 /
+  赞助二维码（`zfb`、`alipay`、`wechat`）/ 遥控器示意图（`control`、`remote`）/ `aerial`。
+  这套词表是被实数据打出来的：`lizongying/my-tv` 的 `screenshots/` 里只有支付宝码、
+  遥控器图和「感谢」图，全被这套规则挡掉，宁可不放图。
+- 体积窗口 15 KB–4 MB，同类按自然序号排（`Screenshot_10` 不会跑到 `9` 前面）。
+
+### 12.3 横屏优先（用户 2026-12-01 明确）
+
+树接口**不给宽高**，所以挑完候选后对前 10 张各取 16 KB 头（`Range: bytes=0-16383`），
+只解析文件头不下载整图：
+
+| 格式 | 位置 |
+|---|---|
+| PNG | `IHDR` 的 16..24 字节 |
+| JPEG | 扫到 `SOF0-3/5-7/9-11/13-15` 段的 height/width |
+| WebP | `VP8X` / `VP8` / `VP8L` 三种头 |
+
+按横屏（宽 ≥ 高 × 1.15）→ 近方形 → 竖屏分三档排序；**横屏不足 3 张时才拿竖屏补**。
+竖图在 16:9 的截图条里两侧全是留白，正是用户说的「尽量要横屏」要避免的。
+
+实测：
+
+- LocalSend 原来挑 5 张 9:16 手机商店图，改成 3 张 2560×1440；
+- hiddify 从手机竖图改成 `desktop-en/fa.webp` + `demo-en/fa.webp`（1288×803 / 1600×1000）；
+- dumbtv 5 张全是 1280×720；
+- readest 仓库里本来就只有 1242×2208，挑不出横屏 → 保留竖图，并在缓存里记
+  `portrait_final`，以后不再重挑（否则每小时白跑一遍）。
+
+### 12.4 边界
+
+- 是路径+文件头的启发式，不是看图。名字像截图、内容是示意图的仍可能漏网，
+  所以词表里才堆了 `control/remote/aerial` 这些具体词；
+- 每款新图最多 5 张（用户定的上限），全站补满后 `catalog.json` 会从 4.3 MB 长到 ~5.5 MB，
+  首启解析慢一点，之后走 `BinCache` 不受影响；
+- URL 统一用 `/HEAD/` 引用，仓库改默认分支名不会失效。
