@@ -107,7 +107,7 @@ openapk-tv/
 │   ├── build.gradle.kts
 │   └── src/main/
 │       ├── AndroidManifest.xml
-│       ├── assets/catalog.json        ← 4.3MB 目录快照，3583 款应用 / 19 分类（快照 2026-11-22，末条是自身条目）
+│       ├── assets/catalog.json        ← 4.3MB 目录快照，3584 款应用 / 19 分类（快照 2026-11-22，末条是自身条目）
 │       ├── java/app/tvhub/            ← 全部源码，7 个文件 5912 行
 │       └── res/values{,-zh-rCN}/strings.xml
 ├── art/                       ← 品牌标识（设计真源）
@@ -313,9 +313,13 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
 - 正式发布密钥已生成（`D:/Harrison/keystores/openapk-tv/`，指纹 `b1c54698…b11d7183`），
   本地与 CI 共用；CI 用 Secrets `KEYSTORE_B64` / `STORE_PASSWORD` / `KEY_PASSWORD`
 - 发版走 CI：推 `v*` tag 自动构建 + 发 Release，日志在 `docs/releases/<tag>.md`（双语）
+- 目录补收 BiliMusic（`licpp/BiliMusic-Desktop` 的大屏包，第 3,584 条）：仓库名是 Desktop，
+  判据是拆开 APK 清单确认 `leanback-launchable-activity` + 遥控器焦点 UI，见 `DECISIONS.md` §11
+- 更新索引改为**大屏变体优先**：同一 Release 里既有手机包又有 TV 包时只取 TV 包，
+  否则 arm64 电视会按 ABI 拿到手机包（包名不同，等于装成另一个应用）
 
 **未做 / 下一轮候选**
-- 3,582 条应用描述仍是英文，中文关键词搜索命中率低 → 需要独立的中文描述层，**不要改上游 catalog.json**
+- 3,583 条应用描述仍是英文，中文关键词搜索命中率低 → 需要独立的中文描述层，**不要改上游 catalog.json**
 - 「下载队列」「收藏」仍是 toast 演示；筛选面板未实现
 - v1.0.0 已下架（旧品牌名）；已装 v1.0.0 / v1.0.1（debug 签名）的机器要装新密钥签的包，
   **必须先卸载** —— 之后再不用卸载

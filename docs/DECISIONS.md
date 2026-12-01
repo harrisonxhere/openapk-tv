@@ -346,3 +346,87 @@ v1.0.6 23:27 发出去，23:32 用户在另一台电视上点「检查更新」�
 - 校验过了：刷新后 `self.tag=v1.0.6`、`apk.size=3430315`（与 Release 附件一致），
   模拟器上那台装 1.0.5 的客户端设置页出现「发现新版本 v1.0.6 · 3.4 MB」，
   电视上装 1.0.6 的那台仍显示「当前 v1.0.6」。
+
+---
+
+## 11. 收录 BiliMusic：一个 Desktop 项目怎么进的 TV 目录（2026-12-01）
+
+用户丢来 `licpp/BiliMusic-Desktop`，问库里有没有。没有 —— 目录是 2026-11-22 的快照，
+而这个仓库 10-26 才建。补收为第 3,584 条（`app.bilimusic.large`）。
+
+### 11.1 判据不看仓库名，只看 APK
+
+仓库名叫「Desktop」，README 首屏也是 macOS / Windows 截图，按名字很容易判掉。
+但 Release 里有 `Android_LargeScreen_universal.apk`，拆开清单：
+
+```
+package: app.bilimusic.large   versionCode 50000   versionName 0.5.0   minSdk 26
+launchable-activity:          app.bilimusic.large.MainActivity
+leanback-launchable-activity: app.bilimusic.large.MainActivity   ← 有 TV 启动入口
+uses-feature-not-required:    android.software.leanback / android.hardware.touchscreen
+native-code: arm64-v8a armeabi-v7a
+```
+
+`leanback-launchable-activity` 存在、`touchscreen` / `leanback` 都是 not-required，说明它既能上
+TV 桌面，也不排斥手机。源码侧还有 `src/large-screen/`（`focus.ts` 焦点导航、`keyboard.tsx` 遥控器键位），
+是真的做过十尺界面，不是把手机布局拉伸。**结论：够格进 TV 商店。**
+
+### 11.2 一个条目只能装一个包，收大屏那个
+
+同一版 Release 的 Android 产物有两个**不同包名**：
+
+| 产物 | 包名 | 体积 |
+|---|---|---|
+| `BiliMusic_0.5.0_build1_Android_LargeScreen_universal.apk` | `app.bilimusic.large` | 37,589,223 |
+| `BiliMusic_0.5.0_build1_Android_arm64.apk` | `app.bilimusic.mobile` | 23,101,534 |
+
+收大屏 universal（含 arm64 + armv7），`abi` 记 `universal`；手机包不入目录 —— 同一款应用出现两条会比
+「只有一条」更让人困惑，而 TV 商店里该装的是前者。字段全部与下载文件对账过：
+`versionCode 50000` / `certSha256 fda2fb92…8756bc2` / 字节数 37,589,223。
+
+### 11.3 素材：横幅用 TV 规范图，截图宁可空着
+
+- 横幅 `assets/android/tv_banner.png`（320×180，Android TV 横幅的规范尺寸，是项目自己给 TV 配的图）；
+- 图标 `src-tauri/icons/icon.png`（512²，183 KB）；`public/app-icon.png` 是同一张的 1024² 版（795 KB），
+  列表里只有几十 dp，不必多传 600 KB；
+- 截图**留空**：仓库里唯一一张 `docs/screenshots/bilimusic-desktop.png` 是桌面版界面（侧栏 + 表格 + 底部播放条），
+  放进 TV 详情页会让人以为电视上长这样。与其放一张错布局的图，不如让详情页退回横幅大图 ——
+  目录里 3,584 款本来也只有 83 款带截图，缺图不是缺陷。
+
+### 11.4 顺手修掉的索引缺陷：大屏变体优先
+
+收录时发现 `tools/fetch_updates.py` 的 `pick_apks()` 只按 ABI 优先级排序：
+
+```
+ABI_ORDER = arm64-v8a → armeabi-v7a → x86_64 → x86 → any
+```
+
+BiliMusic 的手机包名字里带 `arm64`、大屏包是 `universal`（→ `any`），于是**arm64 电视一定先命中手机包**。
+而客户端 `UpdateIndex.effective()` 是拿索引里的 `apks` **整体覆盖** catalog 的，
+
+```kotlin
+apks = if (l.apks.isEmpty()) a.apks else l.apks,
+```
+
+所以用户在详情页点「更新」，下到的是 `app.bilimusic.mobile` —— 装完等于多出一个手机版应用，
+大屏那份还停在旧版。签名校验也拦不住：两个包同一套密钥。
+
+修法：先筛再排。`is_tv_variant()` 认 `large` / `leanback` / `android-tv` / `-tv` / `TV-` / `BitChordTV`
+这几种写法（拆成两条正则：词按小写匹配，驼峰粘连的 `TV` 单独一支），命中的话只保留这些包。
+不是给 BiliMusic 打补丁 —— 实测这**已经坑了三款目录里已有的应用**：
+
+| 应用 | 旧选择（会装错） | 新选择 |
+|---|---|---|
+| BiliMusic | `..._Android_arm64.apk`（mobile） | `..._Android_LargeScreen_universal.apk` |
+| Mangayomi | `...-android-arm64-v8a.apk` | `...-android-tv-arm64-v8a.apk` |
+| VeneraNext | `...-android-arm64-v8a.apk` | `...-android-tv-arm64-v8a.apk` |
+| BitChord | `BitChord-v1.10.1_arm64-v8a.apk` | `BitChordTV-v1.10.1_arm64-v8a.apk` |
+| LocalSend（对照） | 三个 ABI 包 | 不变 |
+
+边界：
+
+- 判据是名字，不是清单。名字里带 `large` 却跟大屏无关的包会被误筛 —— 代价是那一版装不上，
+  而不是装错，属于可接受的错法；
+- 筛完不再回落到手机包：某些 TV 构建只覆盖部分 ABI（比如只有 arm64），x86 盒子上会装不上。
+  这是刻意的 —— 回落必错，装不上至少会在 `Job.Failed` 里说清楚；
+- 索引要等下一轮 `fetch_updates` 才换过来，已生成的 `updates.json` 不改。
