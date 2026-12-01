@@ -461,8 +461,8 @@ private fun BoxScope.TopBar(
 
             /* 导航胶囊：发现 / 分类 / 我的应用 —— 三项等分。
                等分宽度不能靠 weight：胶囊本身是 wrap-content，weight 会把剩下的大半条顶栏分给它。
-               所以先量出三个标签里最宽的一个（SemiBold 是三项里最粗的），
-               再给三项同一个 width，胶囊才会在胶囊里居中、左右对称。
+               所以先量出三个标签里最宽的一个（按最粗的 Bold 量，聚焦/选中就是这一档，
+               量细了字会被裁），再给三项同一个 width，胶囊才会在胶囊里居中、左右对称。
                量出来的宽度跟着语言走，换到长标签的语言（My Apps / Meine Apps）也不会被裁。 */
             val entries = listOf(Tab.Discover, Tab.Categories, Tab.Mine)
             val labels = entries.map { t -> if (t == Tab.Mine) str(R.string.mine_title) else str(t.label) }
@@ -472,7 +472,7 @@ private fun BoxScope.TopBar(
                 val widest = labels.maxOf { s ->
                     measurer.measure(
                         AnnotatedString(s),
-                        TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                        TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
                     ).size.width
                 }
                 with(density) { widest.toDp() } + 40.dp   // 左右各 20dp，随字号放大同步加宽
@@ -578,7 +578,9 @@ private fun NavItem(
             T(
                 text, 15.sp,
                 color = if (f) C.HiFg else if (selected) C.Fg else C.Fg3,
-                weight = if (f || selected) FontWeight.SemiBold else FontWeight.Medium,
+                /* 比正文重一档：顶栏是 3 米外最先要找的「方向标」，
+                   Medium 在胶囊里发虚，静息态也压到 SemiBold，选中/聚焦再上一档 Bold。 */
+                weight = if (f || selected) FontWeight.Bold else FontWeight.SemiBold,
             )
         }
     }
