@@ -10,7 +10,7 @@
 ```kotlin
 @Composable
 fun DesignCanvas(tints: List<Color>? = null, content: @Composable BoxScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().background(if (C.dark) Color(0xFF06080B) else C.Wall)) {
+    Box(Modifier.fillMaxSize().background(C.Wall)) {
         if (tints != null) Wall(tints)                    // 墙纸铺满整屏，含系统栏底下
         val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout)
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(safe), contentAlignment = Alignment.Center) {
@@ -58,30 +58,48 @@ private fun Modifier.at(x: Int, y: Dp): Modifier = offset(x.dp, y)   // 少数�
 
 ## 2. 颜色令牌
 
-全部在 `Ui.kt` 的 `object C` 里，成对定义深/浅：
+全部在 `Ui.kt` 的 `object C` 里，按三套配色定义：
 
 ```kotlin
-private fun c(d: Long, l: Long) = Color(if (dark) d else l)
+enum class Mode { Light, Dark, Warm }
+private fun c(d: Long, l: Long, w: Long) = when (mode) {
+    Mode.Dark -> Color(d); Mode.Light -> Color(l); Mode.Warm -> Color(w)
+}
 ```
 
-| 令牌 | 深色 | 浅色 | 用途 |
-|---|---|---|---|
-| `Fg` | `#F4F7FB` | `#101620` | 主文字 |
-| `Fg2` | `#F4F7FB @75%` | `#101620 @70%` | 次级文字（简介、副标题） |
-| `Fg3` | `#F4F7FB @52%` | `#101620 @50%` | 三级文字（元信息、时间） |
-| `Line` | `#FFFFFF @11%` | `#101620 @10%` | 1dp 分隔线 / 描边 |
-| `Line2` | `#FFFFFF @18%` | `#101620 @18%` | 强调描边 |
-| `RowBg` | `#FFFFFF @5%` | `#FFFFFF @72%` | 行 / 列表底色 |
-| `HiBg` / `HiFg` | 白 / `#0C0F15` | `#101620` / 白 | 焦点反白（选中的胶囊、聚焦的按钮） |
-| `Ring` | 白 | `#101620` | 焦点环颜色 |
-| `Wall` | `#06080B` | `#DCE2EC` | 背景墙；详情页底部渐隐取同一值，别再硬编码 |
-| `Card` | `#0B0E14` | `#F9FAFD` | 卡片实底（浅色**不写纯白**：大屏上纯白等于一块背光板） |
-| `BtnBg` / `BtnFg` | `#F7FAFF @95%` / `#0C0F15` | `#101620` / 白 | 主按钮 |
-| `MeterApp` / `MeterCache` / `MeterFree` / `SwitchOn` | 蓝 / 紫 / 绿 / 绿 | 同 | 存储条与开关，**两主题通用，不参与切换** |
+三套是**同一套明度关系**的三个色温版本：深色（冷调近黑）、暖夜（暖调近黑）、浅色。
+明度阶梯不变，所以同一个色值在三套里承担同一个角色，换主题不需要重新调层级。
+
+| 令牌 | 深色 | 暖夜 | 浅色 | 用途 |
+|---|---|---|---|---|
+| `Fg` | `#F4F7FB` | `#F7F1E6` | `#101620` | 主文字 |
+| `Fg2` | `#F4F7FB @75%` | `#F7F1E6 @75%` | `#101620 @70%` | 次级文字（简介、副标题） |
+| `Fg3` | `#F4F7FB @52%` | `#F7F1E6 @52%` | `#101620 @50%` | 三级文字（元信息、时间） |
+| `Line` | `#FFFFFF @11%` | `#F7F1E6 @12%` | `#101620 @10%` | 1dp 分隔线 / 描边 |
+| `Line2` | `#FFFFFF @18%` | `#F7F1E6 @18%` | `#101620 @18%` | 强调描边 |
+| `RowBg` | `#FFFFFF @5%` | `#F7F1E6 @5%` | `#FFFFFF @72%` | 行 / 列表底色 |
+| `HiBg` / `HiFg` | 白 / `#0C0F15` | `#F7F1E6` / `#17110A` | `#101620` / 白 | 焦点反白（选中的胶囊、聚焦的按钮） |
+| `Ring` | 白 | `#F7F1E6` | `#101620` | 焦点环颜色 |
+| `Wall` | `#06080B` | `#100C08` | `#DCE2EC` | 背景墙；详情页底部渐隐取同一值，别再硬编码 |
+| `Card` | `#0B0E14` | `#17120C` | `#F9FAFD` | 卡片实底（浅色**不写纯白**：大屏上纯白等于一块背光板） |
+| `TileBase` | `#1A1F28` | `#231A11` | `#F5F7FB` | 分类磁贴底（磁贴主色渐变的落点） |
+| `BlurBase` | `#12151C` | `#1A140D` | `#F1F3F8` | 图片未解码时的兜底 / `edgeColors` 兜底 |
+| `NavBg` / `NavPill` / `Glass` | `#0C0F15 @90%` / `#090C12 @46%` / `#090C12 @52%` | 同结构、底色 `#17110A` | `#101620 @95%` / `#101620 @5%` / 白 @90% | 顶栏整条底 / 导航胶囊底 / 顶栏玻璃胶囊 |
+| `BtnBg` / `BtnFg` | `#F7FAFF @95%` / `#0C0F15` | `#F7F1E6 @95%` / `#17110A` | `#101620` / 白 | 主按钮 |
+| `MeterApp` / `MeterCache` / `MeterFree` / `SwitchOn` | 蓝 `#5B8FC9` / 紫 `#8A7BD8` / 绿 `#35C07A` | 蓝 `#6E8CBE` / 紫 `#A084CE` / 绿 `#46BD86` | 同深色 | 存储条与开关。**语义色不参与色温切换**，暖夜只把蓝分量压一点，免得在暖底上单独亮成一块冷色 |
+
+**暖夜存在的理由**：电视绝大多数在暗房间看，冷白字（`#F4F7FB`，蓝分量高）长时间看偏刺眼；
+暖夜把整条色阶换成同明度的暖白，蓝光少、观感更像电视本身的白平衡偏移。它不是「另一个深色」——
+墙从 `#06080B` 到 `#100C08`、卡从 `#0B0E14` 到 `#17120C`，色温差是肉眼能分辨的。
+
+**哪些东西不跟主题走**：压在封面图上的遮罩（主推位四边羽化、热度胶囊底 `#0A0D13`、详情页底部渐隐、
+缩略图描边）保持纯黑 —— 它们叠的是图片，不是页面，浅色主题下也一样。分类语义色（`groupAccent`、
+`streamAccent`）同理，它们是内容标识，不参与色温。
 
 **浅色明度是压过一档的**：墙的原值 `#E9EDF4` 在暗房间看整屏发白（用户反馈「亮色太亮」），
 现在降到 `#DCE2EC`。注意 `Wall()` 里那层「顶部提亮」的白色竖渐变也要同向减弱（35% 白 → 18%），
-不然压暗的墙又被提回去，改了等于没改。
+不然压暗的墙又被提回去，改了等于没改。同理，`Wall()` 的压暗层现在按 `Mode` 分三支：
+暖夜必须是暖黑（`#110B06` → `#100C08`），走深色那支冷黑会让整屏蒙一层偏蓝的灰。
 
 
 **取色规矩**：视图里不写 `Color(0xFFxxxxxx)` 当语义色。确需一次性颜色（如 banner 上的压暗遮罩）

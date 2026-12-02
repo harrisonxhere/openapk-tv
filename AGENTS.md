@@ -2,13 +2,14 @@
 
 > 给任何代码助手（Claude Code / Cursor / Codex / Copilot …）的第一份文件。
 > 读完这一页就能动手改代码，不必翻历史聊天记录。
-> 最后更新：2026-11-30 · 对应版本 1.0.6 (versionCode 17)
+> 最后更新：2026-12-01 · 对应版本 1.0.6 (versionCode 17) + 未发版的界面清理（见 `docs/DECISIONS.md` §11）
 
 ---
 
 ## 1. 这是什么
 
-**OpenAPK TV** 是一个 Android TV 应用商店客户端：从 GitHub 抓好的目录里列出约 2,900 款开源 TV 应用，
+**OpenAPK TV** 是一个 Android TV 应用商店客户端：从 GitHub 抓好的目录里列出 3,584 款开源 TV 应用
+（星标 ≥ 10 的约 1,230 款进浏览，其余只能按完整名字搜到），
 从各项目 Releases 下载 APK 并调用系统 `PackageInstaller` 安装。
 
 - 包名 / namespace：`app.tvhub`；显示名：`OpenAPK TV`
@@ -41,8 +42,9 @@
    代码里出现中文字面量就是 bug。数据（应用描述）来自上游 catalog，是英文，属已知数据层缺口，不要假装已解决。
 3. **设计坐标** 界面按 **1280×720 设计稿**写死 dp，`DesignCanvas` 会用 `LocalDensity` 整体缩放
    （1080p 电视 960×540dp → 缩放 0.75）。位置一律用 `Modifier.at(x, y)`（= `offset(x.dp, y.dp)`），
-   **不要**在视图内部再引入自适应布局；滚动容器只允许出现在两处：`RoomScreen` 的 `LazyVerticalGrid`
-   和搜索结果的 `LazyColumn`，别处加滚动会破坏设计稿的整屏构图。
+   **不要**在视图内部再引入自适应布局；滚动容器只允许出现在四处：首页 `HomeScreen` 的 `LazyColumn`、
+   `RoomScreen` 的 `LazyVerticalGrid`、`MineScreen` 的 `LazyColumn`、搜索结果的 `LazyColumn`，
+   别处加滚动会破坏设计稿的整屏构图。滚动容器顶部要留 12dp `contentPadding` 给聚焦环的 halo。
    画布只吃**安全区**（`WindowInsets.systemBars ∪ displayCutout`），墙纸 `Wall` 仍铺满整块物理屏幕：
    TV 的 insets 恒为 0（不受影响），手机贴高时顶栏/齿轮不再落进状态栏的触摸带。IME 不算进安全区，
    否则软键盘一弹整屏构图会跳。
@@ -74,6 +76,10 @@
    界面就会永久显示「更新」、点一次装一次。版本号只比**公共前缀**（`versionName` 常带 build 号）。
    同理，安装态必须有兜底收尾：`Job.Installing` 只靠 `InstallResultReceiver` 会卡死
    （部分 TV ROM 不回传终态），包安装广播 + `onResume` 对账 + watchdog 三层都要在。
+10. **界面上不放摆设控件**（2026-12-01 清理，见 `docs/DECISIONS.md` §11）任何能聚焦、能按 OK 的元素都必须真的做事。
+    1.0.6 之前设置页有 5 个开关只是页面内的临时 `remember`（不写偏好、不接逻辑、离开就复位），
+    「我的应用」有两行只弹「演示」，搜索页的「最近搜索」配的是写死的时间数组 —— 全部已清掉。
+    新增设置项必须读写 `Prefs`（持久化）并接到逻辑上；做不到的就不上界面。
 
 ---
 
@@ -107,8 +113,8 @@ openapk-tv/
 │   ├── build.gradle.kts
 │   └── src/main/
 │       ├── AndroidManifest.xml
-│       ├── assets/catalog.json        ← 4.3MB 目录快照，3583 款应用 / 19 分类（快照 2026-11-22，末条是自身条目）
-│       ├── java/app/tvhub/            ← 全部源码，7 个文件 5912 行
+│       ├── assets/catalog.json        ← 4.3MB 目录快照，3584 款应用 / 19 分类（快照 2026-11-22，末条是自身条目）
+│       ├── java/app/tvhub/            ← 全部源码，8 个文件约 7,100 行
 │       └── res/values{,-zh-rCN}/strings.xml
 ├── art/                       ← 品牌标识（设计真源）
 │   ├── logo.svg               ← 启动器图标的真源：猫耳电视 + 屏幕内机器人头（1024 画布）
@@ -132,6 +138,7 @@ openapk-tv/
     ├── fetch_updates.py       ← 更新索引采集（REST + 分层调度）
     ├── fetch_summaries.py     ← 多语言简介快照（拉网站 /api/summaries-export → summaries.json.gz）
     ├── bundle_summaries.py    ← 同一接口的中文摘要落成 assets/summaries-zh.json（随 APK 发布，发版前跑）
+    ├── fetch_art.py           ← 从项目源码（docs/、screenshots/、res/drawable）补横幅与截图，写回 catalog
     └── reclassify.py          ← 给 catalog 补 group / sub
 ```
 
@@ -142,12 +149,13 @@ openapk-tv/
 | 文件 | 行数 | 职责 |
 |---|---|---|
 | `MainActivity.kt` | 73 | 唯一 Activity。初始化顺序固定：`Prefs.init` → `L.init` → `Images.init`（顺序错了语言/主题会失效） |
-| `Data.kt` | 997 | `Catalog`（读 assets/catalog.json）、`App`/`Apk` 模型、`pickApk()` ABI 选择、`L`+`str()` 本地化、`Fmt` 格式化、`Images` 内存+磁盘图片缓存、`Device` 已安装列表、`Prefs` 偏好 |
+| `Data.kt` | 1075 | `Catalog`（读 assets/catalog.json，`visible` / `homeFeed` / `recentUpdates()`）、`App`/`Apk` 模型、`pickApk()` ABI 选择、`L`+`str()` 本地化、`Fmt` 格式化、`Images` 内存+磁盘图片缓存、`Warm` 图片预热、`Device` 已安装列表、`Prefs` 偏好（主题 深/暖/浅 / 语言 / 下载源 / 隐藏 IPTV / 搜索历史） |
 | `Ui.kt` | 571 | 设计系统层：`DesignCanvas` 坐标系、`C` 颜色令牌、`Wall` 背景、`T` 字体、`Icons` 24×24 自绘图标、`Focusable`、`Modifier.ring`、`cardShadow`、`RoundBtn`、`GlassPill`、`Ring` |
-| `Screens.kt` | 3658 | 根组合 `TvHub()` + `TopBar` + 8 个视图 + 全部子部件 + 图片渲染工具（`art` / `MaskedArt` / `edgeColors` / `vivid` / `wallTints`） |
-| `Installer.kt` | 317 | 下载 → `PackageInstaller` 会话写入 → 结果 `BroadcastReceiver` → 状态机（`Job`）；`checkSignature()` 的两道预检把结果写成 `Job.Held`，详情页再用 `JobDialog` 解释原因并给「先卸载再装 / 仍然尝试」；`uninstallThenInstall()` 走系统卸载界面（`ACTION_DELETE`）+ 监听 `ACTION_PACKAGE_REMOVED` 续装；`startSelfUpdate()` 是自更新入口，跳过签名比对 |
-| `Mirror.kt` | 67 | 下载源三档（自动 / 直连 / 镜像）+ 系统语言判定：把 `github.com` / `raw.githubusercontent.com` 重写成镜像候选（`gh-proxy.com` → `ghproxy.net` → 原链），自动档只在简中系统走镜像 |
-| `UpdateIndex.kt` | 229 | 更新索引：拉 `updates.json.gz`（ETag/304、缓存 `filesDir/updates`）、按 tag 数字段判定「有新版本」、`effective(app)` 把最新版本与 APK 叠加到 catalog 条目上；`self` 段用于 OpenAPK TV 自更新 |
+| `Screens.kt` | 4142 | 根组合 `TvHub()` + `TopBar`（含更新角标）+ 8 个视图 + 全部子部件 + 图片渲染工具（`art` / `MaskedArt` / `edgeColors` / `vivid` / `wallTints`）；`installedApps()` 是「我的应用」页和顶栏角标共用的取数 |
+| `Installer.kt` | 706 | 下载 → `PackageInstaller` 会话写入 → 结果 `BroadcastReceiver` → 状态机（`Job`）；`checkSignature()` 的两道预检把结果写成 `Job.Held`，详情页再用 `JobDialog` 解释原因并给「先卸载再装 / 仍然尝试」；`uninstallThenInstall()` 走系统卸载界面（`ACTION_DELETE`）+ 监听 `ACTION_PACKAGE_REMOVED` 续装；`startSelfUpdate()` 是自更新入口，跳过签名比对 |
+| `Mirror.kt` | 73 | 下载源三档（自动 / 直连 / 镜像）+ 系统语言判定：把 `github.com` / `raw.githubusercontent.com` 重写成镜像候选（`gh-proxy.com` → `ghproxy.net` → 原链），自动档只在简中系统走镜像 |
+| `UpdateIndex.kt` | 286 | 更新索引：拉 `updates.json.gz`（ETag/304、缓存 `filesDir/updates`）、按 tag 数字段判定「有新版本」、`effective(app)` 把最新版本与 APK 叠加到 catalog 条目上；`self` 段用于 OpenAPK TV 自更新 |
+| `Summaries.kt` | 180 | 多语言简介快照：内置 `assets/summaries-zh.json` 兜底 + 拉网站导出的 `summaries.json.gz`；`Summaries.text(app)` 给详情页、主推位卖点、搜索匹配用 |
 
 **视图清单**（都在 `Screens.kt`，全部 `private`，由 `TvHub()` 分发）
 
@@ -260,7 +268,7 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
 7. **分类磁贴背景字标必须模糊**：做法是取 `art(url, 32)` 的 32px 缩略图再 `Crop` 放大，天然糊。改成清晰图会和前景房间名打架。
 8. **详情页横幅高度**：左列 `fillMaxHeight()`，横幅 `weight(1f)`，`590dp = 720 - 30(下边距) - 70(起始偏移)`。改这两处数字要同步，否则底部留死白或溢出。
 9. **`Fmt.gbNum()` 返回纯数字**，单位在字符串资源里拼。之前用 `gb().substringBefore(" GB")` 依赖英文字面量，切中文就崩。
-10. **热词 / 时段是 `<string-array>`**（`hot_words`、`recent_times`），不是 Kotlin 常量。
+10. **热词是 `<string-array>`**（`hot_words`），不是 Kotlin 常量；搜索历史不是资源，是 `Prefs.recents`（见第 28 条）。
 11. **品牌标识有两份，别搞混**：顶栏/启动页走 `Ui.kt` 的 `logoMark(shell, screen)`（真源 `art/logo-mark.svg`，白电视壳 + 绿渐变笑脸，620×542），是**彩色**向量，必须用 `Brand(dp)` 渲染 —— 用 `Ico()` 上 tint 会把壳和脸染成同一个颜色，直接看不见。另外**颜色随主题**，是两层：深色白壳、屏幕留空；浅色壳 `#363B45` + 屏幕填 `#0B1017`。浅色只换壳色不够 —— 屏幕透出墙色时绿脸浮在浅灰上，整枚像线框图标，压不住 17sp 粗体字标（实拍对比过）。屏幕矩形必须与壳的镂空同形（`LOGO_SCREEN`），差一单位就露白边。启动器图标走另一条链：`art/logo.svg` → Chrome 渲染 `art/source/logo-1024.png` → `python art/generate_icons.py`（带绿圆底的旧徽标）。
     **TV 横幅 / 目录封面跟顶栏走**：脚本里 `icon_banner()` 用的是 `art/logo-mark.svg` 的渲染图 `art/source/logo-mark-1024.png` + 「OpenAPK TV」字标，深蓝渐变底（#1E273A→#131924），排版照顶栏（标左字右、整组居中），产出 `drawable-*/banner.png` 与 `art/source/banner-16x9-lockup.png`。
     封面文件名带 `lockup` 后缀是有意的：App 图片缓存按 URL 做 key，换图必须换名，否则老设备一直用旧图。改封面只改这一个函数，别把 launcher 徽标拖进来。
@@ -298,6 +306,42 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
     很容易一路按回首页还以为是 bug）。
 24. **截图条的焦点环要按图自身明暗补内描边**：`C.Ring` 在浅色主题是近黑、深色主题是白，
     压在深色截图上等于没画（实测完全看不见）。见 `docs/DECISIONS.md` §7。
+25. **设置页只放会生效的开关**：每个开关都必须读写 `Prefs` 并接到逻辑上。做不到的不上界面 ——
+    用户按了没反应只会以为是自己的问题（1.0.6 之前「自动更新 / 开机启动 / 语音搜索」三个摆设控件、
+    以及 2026-12-01 删掉的「仅 Wi-Fi 下载」都是这类）。「仅 Wi-Fi」为什么删：`onUnmetered()` 按
+    transport 判（Wi-Fi / 有线即通过），电视基本永远在这两种网络上，闸门几乎不触发；而连手机热点的
+    Wi-Fi 同样算 Wi-Fi，正好放过唯一该拦的场景。详见 `docs/DECISIONS.md` §12。
+    **反过来的坑**：接线实的开关也可能是废的 —— 「主推位自动轮播」关掉后没有任何别的换图手段
+    （`heroCursor` 只由轮播推进），关闭态等于把功能砍掉而不是静音。判断标准：**关掉之后功能还成立吗？**
+    不成立就别做成开关（§13）。
+26. **首页「最近更新」读的是更新索引**（`Catalog.recentUpdates()`）。不要改回按目录的 `date` 排：
+    那是打包 APK 那天的快照，排出来的永远是快照当天碰巧发版的那几款，下次发版前一直不变。
+    `remember` 的 key 要带 `UpdateIndex.epoch`；`Warm.queue()` 把索引口径和目录口径两种都预热。
+27. **顶栏角标和「我的应用」页共用 `installedApps()`**：「可更新」的判据只有 `needsInstall` 一份，
+    别各写一套。包列表的读取放在 `Dispatchers.Default`（`getInstalledPackages` 是 binder 调用）。
+    `MineScreen` 的列表是 `LazyColumn`，回到这一页要先 `scrollToItem` 把上次聚焦的那款滚进视口，
+    否则它没被组合出来、抢不到焦点。
+28. **搜索**：`matches()` 的范围 = 名称 + 仓库 + 作者 + 分类名 + **`Summaries.text()`** + note / desc，
+    空格分开的词都要命中。简介快照是中文搜索的主要来源，去掉它「弹幕」「投屏」就都搜不到。
+    `remember` 的 key 要带 `L.rev` 和 `Summaries.epoch`。结果列表**不截断**（以前 `take(5)`）。
+    历史 `Prefs.recents` 只在「选了某个词」或「从结果点进详情」时记，逐字母输入的中间态不记。
+29. **小字号下限 12sp**：`Screens.kt` 里 ≤ 11sp 的说明文字已全部抬到 12sp（1080p 画布缩放 0.75，
+    实际约 9sp）。唯一例外是顶栏角标里的数字（11sp）。再加文字不要低于 12sp。
+30. **「整行 → 两格」的焦点方向要显式指**：设置页从整行的「下载源」往下按，Compose 的几何焦点
+    会落到下一行**右**边那格（实测两次都是），所以那一行挂了 `focusProperties { down = streamsReq }`。
+    以后再出现「宽行下面紧跟两列」的布局，照样指一下。
+31. **颜色只能从 `C` 取，且每加一个颜色要同时给三套值**：`C` 是三套配色的查表
+    （深色 / 暖夜 / 浅色，`Mode` 枚举 + `c(d, l, w)`）。视图里写 `Color(0xFFxxxxxx)` 当语义色，
+    换主题时那一处就是一块洗不掉的旧色 —— 这次加暖夜，光靠改 `C` 还不够，`Screens.kt` 里
+    「页面级底色」那一批硬编码（分类磁贴底、图片兜底、顶栏底、导航胶囊底）全部得先收进令牌。
+    例外：**压在封面图上的遮罩**（主推位羽化、热度胶囊、详情页底部渐隐）保持纯黑，它们叠的是图不是页面。
+
+32. **目录里的 `art` 只有三个来源，缺了就补**：fastlane 元数据图（`openapk-web/scripts/fetch-fastlane.mjs`
+    → D1 → 网站）、`res/drawable*/banner.png`、以及 `tools/fetch_art.py` 从 `docs/`、`screenshots/`
+    扫出来的那批。720 款（20%）三样全无，商店里只剩名字卡、详情页没有截图条 —— 但绝大多数项目
+    其实把截图放在 `docs/screenshots/` 里（抽样 10 个，9 个有）。**换 catalog 快照后要重跑
+    `python tools/fetch_art.py`**（缓存按 repo 存，重跑只补新缺的）；判断「有没有配图」看
+    `art.shots`，只有 `icon` 不算。
 
 ---
 
@@ -313,13 +357,25 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
 - 正式发布密钥已生成（`D:/Harrison/keystores/openapk-tv/`，指纹 `b1c54698…b11d7183`），
   本地与 CI 共用；CI 用 Secrets `KEYSTORE_B64` / `STORE_PASSWORD` / `KEY_PASSWORD`
 - 发版走 CI：推 `v*` tag 自动构建 + 发 Release，日志在 `docs/releases/<tag>.md`（双语）
+- 2026-12-01 第三套配色「暖夜」：`C` 改三模式查表（深/暖/浅），新增 `TileBase`/`BlurBase`/`NavBg`/`NavPill`/`Glass`
+  五个令牌把页面级硬编码收进去，设置页外观行三档循环（`DECISIONS.md` §14）
+- 2026-12-01 索引调度补两层：`updates.yml` 每日轮避开整点并跑两趟（UTC 03:17 / 15:43），
+  `fetch_updates.py` 的 hot 轮兼补「逾期超过一个完整周期」的应用；顺带清掉已下架应用的调度状态，
+  `bundle_summaries.py` 不再把 304 当失败（`DECISIONS.md` §15）
+- 2026-12-01 界面清理：设置页只剩会生效的开关（现仅「隐藏 IPTV」，持久化；「仅 Wi-Fi 下载」「主推位自动轮播」当天先后移除），
+  「我的应用」全量可滚、可更新优先，搜索不截断且匹配中文简介、有真实搜索历史，
+  顶栏「我的应用」和齿轮带更新角标，首页「最近更新」读更新索引，说明文字下限 12sp
+- 2026-12-01 详情页截图上限 8 → 5：`Screens.kt` 的 `take(5)`、`fetch_art.py` 的 `MAX_SHOTS=5`
+  一起收口（16:9 从第 4 张起就要横滚，8 张要滚 3.3 屏；`DECISIONS.md` §17）
 
 **未做 / 下一轮候选**
-- 3,582 条应用描述仍是英文，中文关键词搜索命中率低 → 需要独立的中文描述层，**不要改上游 catalog.json**
-- 「下载队列」「收藏」仍是 toast 演示；筛选面板未实现
+- 应用描述仍是英文；中文简介已有一层快照（`Summaries`，覆盖约三分之一），搜索也已匹配它。
+  更高的覆盖率要靠网站侧的 D1（跑 `gen-summary.mjs`），**不要改上游 catalog.json**
+- 下载一旦开始不能取消（要在分片循环里加协作式取消标志，得单独做并上真机测）
+- `Hero.featured()` 仍是空的：首页完全由星标算法决定，「精选位」还没有策划表
+- 「字号」设置项（标准 / 大）未做：`DesignCanvas` 把 fontScale 钉在 1，系统调大字体不生效
 - v1.0.0 已下架（旧品牌名）；已装 v1.0.0 / v1.0.1（debug 签名）的机器要装新密钥签的包，
   **必须先卸载** —— 之后再不用卸载
-- `docs/screenshots/` 里上游旧截图品牌已过时
 
 ---
 

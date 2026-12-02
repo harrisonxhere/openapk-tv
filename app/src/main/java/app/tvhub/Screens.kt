@@ -207,6 +207,8 @@ fun TvHub() {
     val navReq = remember { Tab.entries.associateWith { FocusRequester() } }
     /* 首页货架是可滚动的：状态提到这里，进详情再返回时滚动位置不丢 */
     val homeList = rememberLazyListState()
+    /* 「我的应用」的列表同理 */
+    val mineList = rememberLazyListState()
 
     /* 调试直达：`adb shell am start -n app.tvhub/.MainActivity -e app <id>`
        直接落到某款应用的详情页，方便按 id 截图核对（只在 debug 包里生效）。
@@ -255,6 +257,18 @@ fun TvHub() {
     }
     val tints = if (appTints.isNotEmpty()) appTints else heroTints
 
+    /* 顶栏角标：① 「我的应用」= 已装应用里有几款可更新，判据和「我的应用」页是同一个函数；
+       ② 齿轮 = OpenAPK TV 自己有新版。原来这两件事分别只写在「我的应用」的副标和
+       「设置 › 检查更新」那一行里，不专门走过去就不知道有更新。
+       包列表的读取放 Default 线程：getInstalledPackages 是一次 binder 调用，别占首帧。 */
+    var updateCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Device.tick, UpdateIndex.epoch, Catalog.apps.size) {
+        updateCount = withContext(Dispatchers.Default) {
+            installedApps(ctx).count { (a, i) -> UpdateIndex.needsInstall(a, i) }
+        }
+    }
+    val selfNew = UpdateIndex.selfNewer() && Installer.jobs[Installer.SELF_ID] == null
+
     fun openDetail(id: String) { detail = id; handoff.pending = true }
     fun closeDetail() { detail = null; handoff.pending = true }
     fun openRoom(k: String) { room = k; handoff.pending = true }
@@ -276,7 +290,7 @@ fun TvHub() {
 
     LaunchedEffect(toast) { if (toast != null) { delay(1900); toast = null } }
 
-    /* 主推位轮播：只在首页、无子页、且焦点不在大卡上时才走表。
+    /* 主推位轮播：只在首页、无子页、焦点不在大卡上时才走表。
        焦点在大卡上必须暂停，否则用户盯着 A 按 OK 会打开已经切过去的 B */
     LaunchedEffect(tab, detail, room, heroIdx, heroFocus, hero.size) {
         if (tab != Tab.Discover || detail != null || room != null || heroFocus || hero.size < 2) {
@@ -324,6 +338,8 @@ fun TvHub() {
                         requesters = navReq,
                         onSearch = { tab = Tab.Search; typing = false; handoff.pending = true },
                         onGear = { settingsFrom = tab; tab = Tab.Settings; handoff.pending = true },
+                        updates = updateCount,
+                        selfNew = selfNew,
                         handoff = handoff,
                     )
                     val app = notFound
@@ -375,8 +391,10 @@ fun TvHub() {
                                 onFocusApp = { lastInstalled = it },
                                 openDetail = { openDetail(it) },
                                 openSettings = { settingsFrom = Tab.Mine; tab = Tab.Settings; handoff.pending = true },
+                                onDiscover = { tab = Tab.Discover; handoff.pending = true },
                                 toast = { toast = it },
                                 handoff = handoff,
+                                listState = mineList,
                             )
                             Tab.Search -> SearchScreen(
                                 query = query,
@@ -446,6 +464,10 @@ private fun BoxScope.TopBar(
     requesters: Map<Tab, FocusRequester>,
     onSearch: () -> Unit,
     onGear: () -> Unit,
+    /** 「我的应用」可更新的款数，标在该标签右上角；0 = 不标 */
+    updates: Int = 0,
+    /** OpenAPK TV 自己有新版：标成齿轮右上角的一个点 */
+    selfNew: Boolean = false,
     handoff: FocusHandoff,
 ) {
     Box(Modifier.at(0, 4).width(1152.dp).height(64.dp)) {
@@ -461,8 +483,8 @@ private fun BoxScope.TopBar(
 
             /* 导航胶囊：发现 / 分类 / 我的应用 —— 三项等分。
                等分宽度不能靠 weight：胶囊本身是 wrap-content，weight 会把剩下的大半条顶栏分给它。
-               所以先量出三个标签里最宽的一个（SemiBold 是三项里最粗的），
-               再给三项同一个 width，胶囊才会在胶囊里居中、左右对称。
+               所以先量出三个标签里最宽的一个（按最粗的 Bold 量：聚焦/选中就是这一档，
+               量细了字会被裁），再给三项同一个 width，胶囊才会在胶囊里居中、左右对称。
                量出来的宽度跟着语言走，换到长标签的语言（My Apps / Meine Apps）也不会被裁。 */
             val entries = listOf(Tab.Discover, Tab.Categories, Tab.Mine)
             val labels = entries.map { t -> if (t == Tab.Mine) str(R.string.mine_title) else str(t.label) }
@@ -472,14 +494,14 @@ private fun BoxScope.TopBar(
                 val widest = labels.maxOf { s ->
                     measurer.measure(
                         AnnotatedString(s),
-                        TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                        TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
                     ).size.width
                 }
-                with(density) { widest.toDp() } + 40.dp   // 左右各 20dp，随字号放大同步加宽
+                with(density) { widest.toDp() } + 56.dp   // 左右各 28dp：给「我的应用」右上角的更新角标留位，不压到字上
             }
             Row(
                 Modifier.height(56.dp).clip(CircleShape)
-                    .background(if (C.dark) Color(0x75090C12) else Color(0x0E101620))
+                    .background(C.NavPill)
                     .border(1.dp, C.Line, CircleShape)
                     .padding(5.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -493,6 +515,8 @@ private fun BoxScope.TopBar(
                         enabled = !deep,
                         onClick = { onTab(t) },
                         requester = requesters[t],
+                        /* 正停在「我的应用」上时不标：页头副标已经写了「M 项可更新」 */
+                        badge = if (t == Tab.Mine && tab != Tab.Mine) updates else 0,
                     )
                 }
             }
@@ -513,8 +537,8 @@ private fun BoxScope.TopBar(
             Box(Modifier.width(1.dp).height(28.dp).background(C.Line))
             Spacer(Modifier.width(20.dp))
 
-            /* 设置：最右 */
-            if (!deep) TopIconBtn(Icons.Gear, onGear, enabled = true)
+            /* 设置：最右。有新版本时右上角带一个点 */
+            if (!deep) TopIconBtn(Icons.Gear, onGear, enabled = true, dot = selfNew)
         }
     }
 }
@@ -526,6 +550,8 @@ private fun TopIconBtn(
     onClick: () -> Unit,
     enabled: Boolean = true,
     selected: Boolean = false,
+    /** 右上角的小圆点（齿轮：有新版本可装） */
+    dot: Boolean = false,
 ) {
     Focusable(onClick, Modifier.focusProperties { canFocus = enabled }) { f ->
         Box(
@@ -540,7 +566,15 @@ private fun TopIconBtn(
                 )
                 .border(1.dp, if (f) Color.Transparent else Color.Transparent, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center,
-        ) { Ico(icon, 20.dp, if (f) C.HiFg else if (selected) C.Fg else C.Fg2) }
+        ) {
+            Ico(icon, 20.dp, if (f) C.HiFg else if (selected) C.Fg else C.Fg2)
+            if (dot) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp)
+                        .size(8.dp).background(Color(0xFFE9A03C), CircleShape),
+                )
+            }
+        }
     }
 }
 
@@ -552,6 +586,8 @@ private fun NavItem(
     enabled: Boolean,
     onClick: () -> Unit,
     requester: FocusRequester? = null,
+    /** 右上角的数字角标（可更新款数）；0 = 不画 */
+    badge: Int = 0,
 ) {
     Focusable(onClick, Modifier.focusProperties { canFocus = enabled }, requester) { f ->
         /* 分段控件的外框只有 44dp 高、内边距 4dp：ring() 会向外扩 2(gap)+2(线)+7(光晕)dp，
@@ -578,8 +614,26 @@ private fun NavItem(
             T(
                 text, 15.sp,
                 color = if (f) C.HiFg else if (selected) C.Fg else C.Fg3,
-                weight = if (f || selected) FontWeight.SemiBold else FontWeight.Medium,
+                /* 比正文重一档：顶栏是 3 米外最先要找的「方向标」，
+                   Medium 在胶囊里发虚，静息态也压到 SemiBold，选中/聚焦再上一档 Bold。 */
+                weight = if (f || selected) FontWeight.Bold else FontWeight.SemiBold,
             )
+            /* 更新角标：和「我的应用」行里的「更新」胶囊同一个琥珀色。聚焦时整颗反色，
+               琥珀压在反色底上仍然看得见，所以不用跟着换色 */
+            if (badge > 0) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 8.dp)
+                        .height(17.dp).clip(CircleShape)
+                        .background(Color(0xFFE9A03C))
+                        .padding(horizontal = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    T(
+                        if (badge > 99) "99+" else badge.toString(), 11.sp,
+                        color = Color(0xFF1C1200), weight = FontWeight.Bold, tight = true, maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
@@ -614,8 +668,9 @@ private fun BoxScope.HomeScreen(
     val hot = remember(hero, Prefs.hideStreams) {
         pool.filter { a -> hero.none { it.id == a.id } }.sortedByDescending { it.stars }.take(4)
     }
-    val recent = remember(Prefs.hideStreams) {
-        pool.sortedByDescending { it.date }.take(5)
+    val recent = remember(Prefs.hideStreams, UpdateIndex.epoch) {
+        /* 索引到了（epoch 变）要重算：这一行读的是「比内置目录新的 Release」，见 Catalog.recentUpdates */
+        Catalog.recentUpdates()
     }
     /* 分类分栏：和「分类」页同一套一级分类 —— 分组键是 group 而不是上游 room，
        顺序也照抄 GROUP_KEYS（「其它」压最后），不按数量重排。
@@ -665,7 +720,7 @@ private fun BoxScope.HomeScreen(
                         T(str(R.string.sec_hot), 18.sp, weight = FontWeight.Bold, tight = true)
                         Spacer(Modifier.width(11.dp))
                         T(
-                            str(R.string.sec_sub_short, Fmt.count(Catalog.apps.size)),
+                            str(R.string.sec_sub_short),
                             13.sp, Modifier.padding(bottom = 2.dp), color = C.Fg3,
                         )
                     }
@@ -798,7 +853,7 @@ private fun ViewAllCard(
     val shape = tileShape(122.dp)
     /* 底在深色主题用深灰蓝、浅色主题用近白：渐变从「本栏主色」过渡到同一主色的低混比，
        卡片边缘始终有实体、不会在右下角化进背景。前景色跟着底走，两种主题都保住对比度。 */
-    val base = if (C.dark) Color(0xFF1A1F28) else Color(0xFFF5F7FB)
+    val base = C.TileBase
     val ink = if (C.dark) Color.White else C.Fg
     Focusable(onClick, modifier, requester = requester, onFocus = onFocus) { f ->
         Column(Modifier.fillMaxSize()) {
@@ -823,7 +878,7 @@ private fun ViewAllCard(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     T(
-                        str(R.string.shelf_all), 11.sp,
+                        str(R.string.shelf_all), 12.sp,
                         color = if (f) C.HiFg.copy(alpha = 0.72f) else ink.copy(alpha = 0.55f),
                         weight = FontWeight.SemiBold, maxLines = 1,
                     )
@@ -848,7 +903,7 @@ private fun HotRow(a: App, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     val bmp = remember(raw) { if (blankArt(raw)) null else raw }
     /* 缩略图只有 104×58：先把横幅自带的留白裁掉，否则内置 logo 小得看不清 */
     val thumb = remember(bmp) { bmp?.let { trimIcon(it) } }
-    val edges = remember(bmp) { bmp?.let { edgeColors(it) } ?: (Color(0xFF141821) to Color(0xFF141821)) }
+    val edges = remember(bmp) { bmp?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
     Focusable(onOpen, modifier) { f ->
         Row(
             Modifier.fillMaxSize().ring(f, 16.dp, 1.01f)
@@ -897,7 +952,7 @@ private fun WideCard(
 ) {
     val raw = art(a.art.banner, 480)
     val bmp = remember(raw) { if (blankArt(raw)) null else raw }
-    val edges = remember(bmp) { bmp?.let { edgeColors(it) } ?: (Color(0xFF141821) to Color(0xFF141821)) }
+    val edges = remember(bmp) { bmp?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
     Focusable(onOpen, modifier, requester = requester, onFocus = onFocus) { f ->
         Column(Modifier.fillMaxSize()) {
             /* 不画外包边：满图的卡边界交给投影与图片本身的边缘，加 1dp 灰线只会把图「框住」 */
@@ -922,7 +977,7 @@ private fun WideCard(
                 ) {
                     Ico(Icons.Star, 10.dp, Color(0xFFF5B942))
                     Spacer(Modifier.width(3.dp))
-                    T(Fmt.stars(a.stars), 11.sp, color = Color.White, weight = FontWeight.SemiBold)
+                    T(Fmt.stars(a.stars), 12.sp, color = Color.White, weight = FontWeight.SemiBold)
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -975,7 +1030,7 @@ private fun HeroCarousel(
                     .ring(f, r, 1.007f)
                     .cardShadow(tileShape(344.dp), 24.dp)
                     .clip(tileShape(344.dp))
-                    .background(Color(0xFF12151C))
+                    .background(C.BlurBase)
                     .drawWithContent {
                         drawContent()
                         drawRect(
@@ -1028,7 +1083,7 @@ private fun HeroArt(a: App) {
        白边和图片之间是一条硬缝。用这张 32px 图 Crop 铺满当底，缝两侧都是同一张画的内容；
        32px 放大到 648 天然是糊的，不用 blur（blur 在 Android 9 真机上是空实现） */
     val bleed = art(a.art.banner, 32)
-    val edges = remember(bmp) { bmp?.let { edgeColors(it) } ?: (Color(0xFF12151C) to Color(0xFF12151C)) }
+    val edges = remember(bmp) { bmp?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
 
     /* clipToBounds：ContentScale.Crop 的 Image 会画出自己的 bounds，不裁会盖到压暗层上 */
     Box(Modifier.fillMaxSize().clipToBounds()) {
@@ -1130,7 +1185,10 @@ private fun BoxScope.HeroDots(count: Int, active: Int) {
     }
 }
 
-/** 主推卡卖点：目录里的 note 是英文原文，10-foot 下按当前语言取一句短文案（见 values/hero_note_*） */
+/** 主推卡卖点：先取人工写的短句（只覆盖少数几款，见 values/hero_note_*）；
+ *  没有人工稿的，用简介快照里当前语言的那一句（网站 D1 导出的，中文 ≤ 30 字，正好放进这两行）；
+ *  连简介也没有才退回「房间名 · 开源免费应用」—— 整个商店都是开源免费应用，这句其实没有信息量，
+ *  以前却是 3,500 多款应用的唯一卖点。 */
 private fun heroNote(a: App): String = when (a.id) {
     "localsend-localsend" -> str(R.string.hero_note_localsend)
     "2dust-v2rayng" -> str(R.string.hero_note_v2rayng)
@@ -1142,7 +1200,7 @@ private fun heroNote(a: App): String = when (a.id) {
     "shadowsocks-shadowsocks-android" -> str(R.string.hero_note_shadowsocks)
     "hiddify-hiddify-app" -> str(R.string.hero_note_hiddify)
     "lizongying-my-tv" -> str(R.string.hero_note_mytv)
-    else -> roomName(a.room) + " · " + str(R.string.hero_note_free)
+    else -> Summaries.text(a) ?: roomName(a.room) + " · " + str(R.string.hero_note_free)
 }
 
 @Composable
@@ -1184,8 +1242,23 @@ private fun PosterCard(
                     )
                 } else NameCard(a)
                 JobBar(job)
+                /* 已安装 / 可更新：原来只是左上角一个 6dp 的绿点，10-foot 下基本看不见，也分不出
+                   「装了」和「有更新」。换成和「我的应用」同一套字样的胶囊，压在图上也读得清 */
                 if (installed != null) {
-                    Box(Modifier.padding(7.dp).size(6.dp).background(C.MeterFree, CircleShape).align(Alignment.TopStart))
+                    val upd = UpdateIndex.needsInstall(a, installed)
+                    Box(
+                        Modifier.align(Alignment.TopStart).padding(7.dp).height(22.dp)
+                            .clip(CircleShape)
+                            .background(if (upd) Color(0xC21A1206) else Color(0x990A0D13))
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        T(
+                            str(if (upd) R.string.badge_update else R.string.status_installed), 12.sp,
+                            color = if (upd) Color(0xFFFFC85C) else Color.White,
+                            weight = FontWeight.SemiBold, maxLines = 1,
+                        )
+                    }
                 }
             }
             /* 名称常显（同首页 WideCard：12.5sp / SemiBold，未聚焦 C.Fg2，聚焦 C.Fg）；
@@ -1395,7 +1468,7 @@ private fun GroupTitle(key: String) {
         T(groupName(key), 13.5.sp, color = Color.White, weight = FontWeight.SemiBold, maxLines = 1)
         Spacer(Modifier.height(2.dp))
         T(
-            str(R.string.tile_count, groupTotal(key), appsOfGroup(key).size), 11.sp,
+            str(R.string.tile_count, groupTotal(key), appsOfGroup(key).size), 12.sp,
             color = Color.White.copy(alpha = 0.64f), maxLines = 1,
         )
     }
@@ -1534,7 +1607,7 @@ private fun SubChip(
             )
             Spacer(Modifier.width(6.dp))
             T(
-                Fmt.count(count), 10.5.sp,
+                Fmt.count(count), 12.sp,
                 color = if (f) C.HiFg.copy(alpha = 0.60f) else C.Fg3,
                 maxLines = 1,
             )
@@ -1543,33 +1616,37 @@ private fun SubChip(
 }
 
 /* ---------------- 我的 ---------------- */
+/* 这台电视上装的、目录里有的应用：可更新的排前面（稳定排序，组内保持目录顺序），其余照目录顺序。
+   顶栏角标和「我的应用」页共用这一个函数，两边的「可更新」才是同一个口径。
+   同一个包名在目录里有多条（原项目 + 维护分支）时，优先认签名对得上的那条。 */
+private fun installedApps(ctx: Context): List<Pair<App, Installed>> {
+    val mine = Catalog.apps.groupBy { it.pkg }.mapNotNull { (pkg, list) ->
+        Device.installed(ctx, pkg)?.let { i ->
+            (list.firstOrNull { it.certSha256 != null && it.certSha256 in i.certs }
+                ?: list.firstOrNull { it.forkOf == null } ?: list.first()) to i
+        }
+    }
+    return mine.sortedByDescending { (a, i) -> UpdateIndex.needsInstall(a, i) }
+}
+
 @Composable
 private fun BoxScope.MineScreen(
     last: String?,
     onFocusApp: (String) -> Unit,
     openDetail: (String) -> Unit,
     openSettings: () -> Unit,
+    onDiscover: () -> Unit,
     toast: (String) -> Unit,
     handoff: FocusHandoff,
+    listState: LazyListState,
 ) {
     val ctx = LocalContext.current
     val tick = Device.tick
     /* 索引到达（或换了一轮）后要重算「可更新」：epoch 不进 key 的话，
        启动时先渲染一遍「都是最新」，索引到了界面也不动 */
     val updateEpoch = UpdateIndex.epoch
-    val mine = remember(tick, updateEpoch) {
-        Catalog.apps.groupBy { it.pkg }.mapNotNull { (pkg, list) ->
-            Device.installed(ctx, pkg)?.let { i ->
-                (list.firstOrNull { it.certSha256 != null && it.certSha256 in i.certs }
-                    ?: list.firstOrNull { it.forkOf == null } ?: list.first()) to i
-            }
-        }
-    }
-    /* 判据统一走 UpdateIndex.needsInstall：比的是「已装 vs 目标版本」。
-       以前这里写的是 `i.versionCode < a.versionCode || UpdateIndex.isNewer(a)`，
-       右半个条件在装完索引版之后仍然为真，于是「我的」页会永久挂着「可更新」。 */
-    fun needsUpdate(a: App, i: Installed) = UpdateIndex.needsInstall(a, i)
-    val updatable = mine.filter { (a, i) -> needsUpdate(a, i) }
+    val mine = remember(tick, updateEpoch) { installedApps(ctx) }
+    val updatable = mine.filter { (a, i) -> UpdateIndex.needsInstall(a, i) }
     var others by remember { mutableStateOf<List<LocalApp>?>(null) }
     LaunchedEffect(tick) { others = withContext(Dispatchers.IO) { otherApps(ctx, mine.map { it.first.pkg }.toSet()) } }
     val free = remember(tick) { Device.freeBytes(ctx) }
@@ -1578,34 +1655,62 @@ private fun BoxScope.MineScreen(
     val used = (total - free).coerceAtLeast(0L)
     val appsPart = (used - cache).coerceAtLeast(0L)
 
+    /* 回到这一页先把上次聚焦的那一款滚进视口：可更新的排在前面，上次看的那款可能在很下面，
+       LazyColumn 没把它组合出来就抢不到焦点，最后焦点会落到顶栏上 */
+    val lastIdx = mine.indexOfFirst { it.first.id == last }
+    LaunchedEffect(Unit) {
+        if (lastIdx > 0) runCatching { listState.scrollToItem((lastIdx - 2).coerceAtLeast(0)) }
+    }
 
-    Column(Modifier.at(0, 120).width(592.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val shown = mine.take(5)
-        if (shown.isEmpty()) {
-            T(str(R.string.mine_empty), 12.sp, Modifier.padding(vertical = 8.dp), color = C.Fg3)
+    /* 左栏：已装的目录应用 + 这台电视上的其他应用，整栏可滚动。
+       以前只取前 5 款（其余的应用只显示 2 个），装得多的电视从第 6 款起在这一页就找不到了；
+       有更新的那款若排在后面，更是只能从标题知道「有几项」、不知道是哪一项。 */
+    LazyColumn(
+        state = listState,
+        /* 108 + contentPadding 12：第一行仍在 120 起。多出的 12 是给聚焦环的 halo 留的
+           （环画在行 bounds 之外，LazyColumn 沿滚动方向裁掉越界内容） */
+        modifier = Modifier.at(0, 108).width(592.dp).height(552.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (mine.isEmpty()) {
+            /* 空状态给一个能按的入口：新装机的用户第一次点进来，别只看到一句说明 */
+            item(key = "empty") {
+                Column {
+                    T(str(R.string.mine_empty), 13.sp, Modifier.padding(vertical = 6.dp), color = C.Fg3, line = 1.5f)
+                    Spacer(Modifier.height(14.dp))
+                    DarkBtn(str(R.string.mine_go_discover), requester = handoff.target, onClick = onDiscover)
+                }
+            }
         }
-        shown.forEach { (a, i) ->
+        itemsIndexed(mine, key = { _, p -> p.first.id }) { _, (a, inst) ->
             InstRow(
                 a = a,
-                ver = i.versionName ?: "",
-                updatable = needsUpdate(a, i),
+                ver = inst.versionName ?: "",
+                updatable = UpdateIndex.needsInstall(a, inst),
                 progress = (Installer.jobs[a.id] as? Job.Downloading)?.fraction,
                 onClick = { openDetail(a.id) },
                 onFocus = { onFocusApp(a.id) },
-                requester = if (a.id == (last ?: shown.first().first.id)) handoff.target else null,
+                requester = if (a.id == (last ?: mine.first().first.id)) handoff.target else null,
             )
         }
-        if (others != null && others!!.isNotEmpty()) {
-            T(
-                str(R.string.section_other), 10.5.sp,
-                Modifier.padding(start = 2.dp, top = 6.dp), color = C.Fg3, weight = FontWeight.Medium,
-            )
-            others!!.take(2).forEach { o ->
+        /* 先拷进普通局部变量：委托属性（by remember）每次读都过一遍 getter，不能智能转换 */
+        val othersNow = others
+        if (!othersNow.isNullOrEmpty()) {
+            item(key = "other-head") {
+                T(
+                    str(R.string.section_other), 12.sp,
+                    Modifier.padding(start = 2.dp, top = 8.dp), color = C.Fg3, weight = FontWeight.SemiBold,
+                )
+            }
+            items(othersNow, key = { "other:" + it.pkg }) { o ->
                 OtherRow(o) { launch(ctx, o.pkg) }
             }
         }
     }
 
+    /* 右栏只留真正有用的三样。原来的「下载队列」「收藏」按 OK 只弹一句「演示」：
+       进度已经在左栏每一行上（下载中显示百分比），收藏则一直没有打算做 */
     Column(Modifier.at(728, 120).width(424.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StoreCard(used = used, apps = appsPart, cache = cache, free = free, total = total)
         DarkBtn(
@@ -1615,18 +1720,6 @@ private fun BoxScope.MineScreen(
                 updatable.forEach { (a, _) -> Installer.start(ctx, a) }
                 toast(str(R.string.toast_updated_all, updatable.size))
             },
-        )
-        SmallRow(
-            title = str(R.string.queue_title),
-            sub = str(R.string.queue_sub, Installer.jobs.count { it.value is Job.Downloading }),
-            value = Installer.jobs.size.toString(),
-            onClick = { toast(str(R.string.toast_queue)) },
-        )
-        SmallRow(
-            title = str(R.string.fav_title),
-            sub = str(R.string.fav_sub),
-            value = "0",
-            onClick = { toast(str(R.string.toast_fav)) },
         )
         SmallRow(
             title = str(R.string.settings_title),
@@ -1664,12 +1757,12 @@ private fun InstRow(
             Column(Modifier.weight(1f)) {
                 T(a.name, 13.5.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
                 T(
-                    ver + " · " + roomName(a.room) + " · " + Fmt.mb(pickApk(a).size), 10.5.sp,
+                    ver + " · " + roomName(a.room) + " · " + Fmt.mb(pickApk(a).size), 12.sp,
                     color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.6f), maxLines = 1,
                 )
             }
             if (progress != null) {
-                T("${(progress * 100).toInt()}%", 11.sp, color = if (f) C.HiFg else C.Fg2, weight = FontWeight.Medium)
+                T("${(progress * 100).toInt()}%", 12.sp, color = if (f) C.HiFg else C.Fg2, weight = FontWeight.Medium)
             } else if (updatable) {
                 Box(
                     Modifier.clip(RoundedCornerShape(6.dp))
@@ -1677,13 +1770,13 @@ private fun InstRow(
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                 ) {
                     T(
-                        str(R.string.badge_update), 11.sp,
+                        str(R.string.badge_update), 12.sp,
                         color = if (f) C.HiFg else (if (C.dark) Color(0xFFFFD8A0) else Color(0xFF8A5A12)),
                         weight = FontWeight.Bold,
                     )
                 }
             } else {
-                T(str(R.string.badge_latest), 11.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.62f))
+                T(str(R.string.badge_latest), 12.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.62f))
             }
         }
     }
@@ -1708,11 +1801,11 @@ private fun OtherRow(o: LocalApp, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 T(o.label, 13.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
                 T(
-                    listOfNotNull(o.version, str(R.string.not_in_list)).joinToString(" · "), 10.5.sp,
+                    listOfNotNull(o.version, str(R.string.not_in_list)).joinToString(" · "), 12.sp,
                     color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.6f), maxLines = 1,
                 )
             }
-            T(str(R.string.action_open), 11.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.62f))
+            T(str(R.string.action_open), 12.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.62f))
         }
     }
 }
@@ -1726,10 +1819,10 @@ private fun StoreCard(used: Long, apps: Long, cache: Long, free: Long, total: Lo
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-            T(str(R.string.storage_local), 11.sp, color = C.Fg3, weight = FontWeight.Medium)
+            T(str(R.string.storage_local), 12.sp, color = C.Fg3, weight = FontWeight.Medium)
             Row(verticalAlignment = Alignment.Bottom) {
                 T(Fmt.gbNum(used), 22.sp, weight = FontWeight.Bold, tight = true)
-                T(" / " + Fmt.gb(denom), 11.sp, Modifier.padding(start = 3.dp, bottom = 3.dp), color = C.Fg3)
+                T(" / " + Fmt.gb(denom), 12.sp, Modifier.padding(start = 3.dp, bottom = 3.dp), color = C.Fg3)
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -1754,7 +1847,7 @@ private fun Leg(c: Color, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(6.dp).background(c, RoundedCornerShape(2.dp)))
         Spacer(Modifier.width(5.dp))
-        T(text, 10.sp, color = C.Fg3, maxLines = 1)
+        T(text, 12.sp, color = C.Fg3, maxLines = 1)
     }
 }
 
@@ -1769,9 +1862,9 @@ private fun SmallRow(title: String, sub: String, value: String, onClick: () -> U
         ) {
             Column(Modifier.weight(1f)) {
                 T(title, 13.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
-                T(sub, 10.5.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.58f), maxLines = 1)
+                T(sub, 12.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.58f), maxLines = 1)
             }
-            T(value, 11.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.62f))
+            T(value, 12.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.62f))
         }
     }
 }
@@ -1788,12 +1881,11 @@ private fun BoxScope.SearchScreen(
     handoff: FocusHandoff,
 ) {
     val q = query.trim()
-    val hits = remember(q, Prefs.hideStreams) {
+    /* L.rev 进 key：分类名和简介都跟着界面语言走，换了语言要重算 */
+    val rev = L.rev
+    val hits = remember(q, Prefs.hideStreams, Summaries.epoch, rev) {
         if (q.isEmpty()) emptyList()
-        else Catalog.visible.filter { a ->
-            (a.name + " " + roomName(a.room) + " " + a.maker + " " + a.desc)
-                .lowercase().contains(q.lowercase())
-        }.sortedByDescending { it.stars }
+        else Catalog.visible.filter { matches(it, q) }.sortedByDescending { it.stars }
     }
 
     Focusable(
@@ -1831,18 +1923,29 @@ private fun BoxScope.SearchScreen(
             if (hits.isEmpty()) {
                 item { T(str(R.string.search_none, q), 12.sp, Modifier.padding(top = 8.dp), color = C.Fg3) }
             }
-            items(hits.take(5), key = { it.id }) { a ->
-                SearchRow(a) { openDetail(a.id) }
+            /* 不截断：这个容器本来就能滚。以前 take(5)，按星标排在第 6 名之后的应用永远点不到 */
+            items(hits, key = { it.id }) { a ->
+                SearchRow(a) { Prefs.pushRecent(q); openDetail(a.id) }
             }
         }
     } else {
         Column(Modifier.at(0, 132).width(596.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            hotWords().take(5).forEachIndexed { i, w ->
-                KeywordRow(w, recentTimes().getOrElse(i) { "" }) { onQuery(w) }
+            /* 空输入时左边这一列：有真实的历史就列历史（最后一行清除），没有就列热词。
+               以前这里是固定的 5 个热词配一组写死的「2 分钟前 / 昨天…」，看着像历史、其实不是 */
+            val recents = Prefs.recents
+            if (recents.isEmpty()) {
+                hotWords().take(5).forEach { w ->
+                    KeywordRow(w, str(R.string.search_hot)) { Prefs.pushRecent(w); onQuery(w) }
+                }
+            } else {
+                recents.forEach { w ->
+                    KeywordRow(w, str(R.string.recent_search)) { Prefs.pushRecent(w); onQuery(w) }
+                }
+                KeywordRow(str(R.string.search_clear_history), null, icon = Icons.Trash) { Prefs.clearRecents() }
             }
         }
         T(
-            str(R.string.search_kb_tip), 11.sp,
+            str(R.string.search_kb_tip), 12.sp,
             Modifier.at(0, 472).width(500.dp), color = C.Fg3,
         )
     }
@@ -1866,7 +1969,7 @@ private fun BoxScope.SearchScreen(
     Column(Modifier.at(748, 466).width(404.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         hotWords().take(4).chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { w -> HotChip(w, Modifier.weight(1f)) { onQuery(w) } }
+                pair.forEach { w -> HotChip(w, Modifier.weight(1f)) { Prefs.pushRecent(w); onQuery(w) } }
             }
         }
     }
@@ -1875,6 +1978,21 @@ private fun BoxScope.SearchScreen(
 }
 
 private fun hotWords() = strArray(R.array.hot_words)
+
+/**
+ * 搜索匹配：空格分开的每个词都要命中（「you tube」也能搜到 YouTube），不分大小写。
+ *
+ * 范围 = 应用名 + 仓库 + 作者 + 分类名 + **简介快照（当前语言）** + 目录原文（note / desc）。
+ * 简介快照是中文搜索的主要来源：目录原文几乎全是英文，没有它「弹幕」「投屏」「去广告」一个都搜不到
+ * （1.0.5 起详情页已经在用同一份简介，搜索却还只看英文原文）。
+ */
+private fun matches(a: App, q: String): Boolean {
+    val words = q.lowercase().split(' ').filter { it.isNotEmpty() }
+    if (words.isEmpty()) return false
+    val hay = listOf(a.name, a.repo, a.maker, roomName(a.room), Summaries.text(a).orEmpty(), a.note, a.desc)
+        .joinToString(" ").lowercase()
+    return words.all { it in hay }
+}
 
 @Composable
 private fun BlinkCaret() {
@@ -1895,17 +2013,19 @@ private fun SearchRow(a: App, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 T(a.name, 13.5.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
                 T(
-                    roomName(a.room) + " · " + Fmt.mb(pickApk(a).size) + " · " + a.version, 10.5.sp,
+                    roomName(a.room) + " · " + Fmt.mb(pickApk(a).size) + " · " + a.version, 12.sp,
                     color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.6f), maxLines = 1,
                 )
             }
-            T(Fmt.stars(a.stars) + " ★", 11.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.62f))
+            T(Fmt.stars(a.stars) + " ★", 12.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.62f))
         }
     }
 }
 
+/** 空输入时左侧列表的一行：热词或搜索历史。`sub` 是它下面那行小字（「热门搜索」/「最近搜索」），
+ *  清除历史那一行不传副标、换垃圾桶图标 */
 @Composable
-private fun KeywordRow(word: String, whenText: String, onClick: () -> Unit) {
+private fun KeywordRow(word: String, sub: String?, icon: ImageVector = Icons.Search, onClick: () -> Unit) {
     Focusable(onClick) { f ->
         Row(
             Modifier.fillMaxWidth().height(54.dp).ring(f, 14.dp, 1.01f)
@@ -1915,12 +2035,14 @@ private fun KeywordRow(word: String, whenText: String, onClick: () -> Unit) {
         ) {
             Column(Modifier.weight(1f)) {
                 T(word, 13.5.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
-                T(
-                    str(R.string.recent_search, whenText), 10.5.sp,
-                    color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.6f), maxLines = 1,
-                )
+                if (sub != null) {
+                    T(
+                        sub, 12.sp,
+                        color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.6f), maxLines = 1,
+                    )
+                }
             }
-            Ico(Icons.Search, 14.dp, (if (f) C.HiFg else C.Fg).copy(alpha = 0.5f))
+            Ico(icon, 14.dp, (if (f) C.HiFg else C.Fg).copy(alpha = 0.5f))
         }
     }
 }
@@ -1984,15 +2106,16 @@ private fun BoxScope.DetailScreen(
     /* 详情页大图的三层优先级：官方截图 > featureGraphic（宣传图）> 横幅。
        目录里 3,583 款只有约 250 款带「配图」（83 截图 / 172 宣传图），
        其余只有横幅——不少是把图标拉宽的图，铺满一块大区域几乎没有信息量。
-       截图实测最多 4 张，全部收下（上限 8 只为兜住以后目录扩容）：放不下时横向滚动，
-       OK 点开可看全屏大图，所以这里不再像原来那样只取前 3 张。 */
-    val shots = remember(app.id) { app.art.shots.take(8) }
+       最多 5 张（2026-12-01 定）：截图条可用宽约 692dp、高约 160dp，9:16 竖图 6 张
+       刚好铺满，5 张留一点余量；16:9 从第 4 张起就要横向滚动，5 张已是要滚 2.4 张的距离，
+       再多就是让用户按一串右键去看设置页和关于页。放不下时横向滚动，OK 点开可看全屏大图。 */
+    val shots = remember(app.id) { app.art.shots.take(5) }
     /* 第一张截图的焦点请求器：给顶栏「返回」的 DOWN 键当目标用（见下面那行注释） */
     val shotReq = remember { FocusRequester() }
     /* 纯色 featureGraphic 同样当没有（和横幅那条判断保持一致） */
     val promo = if (shots.isEmpty()) art(app.art.feature, 960)?.takeIf { !blankArt(it) } else null
     val bigArt = promo ?: bmp
-    val edges = remember(bigArt) { bigArt?.let { edgeColors(it) } ?: (Color(0xFF12151C) to Color(0xFF12151C)) }
+    val edges = remember(bigArt) { bigArt?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
     val installed = remember(app.id, tick) { Device.installedAs(ctx, app) }
     /* 索引里有新版时，详情页整页都用「最新那一版」的数据：版本号、下载体积、
        版本脉络、安装按钮都跟着变，但签名仍按 catalog 记录的 certSha256 校验 */
@@ -2080,9 +2203,9 @@ private fun BoxScope.DetailScreen(
             /* 更新脉络：版本号 + 日期 + 间隔，体现维护健康度 */
             Column(Modifier.padding(top = 22.dp).fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    T(str(R.string.detail_history), 10.5.sp, color = C.Fg3, weight = FontWeight.Medium)
+                    T(str(R.string.detail_history), 12.sp, color = C.Fg3, weight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    T(cadence(live.releases), 10.5.sp, color = C.Fg3)
+                    T(cadence(live.releases), 12.sp, color = C.Fg3)
                 }
                 Spacer(Modifier.height(11.dp))
                 rel.forEachIndexed { i, r ->
@@ -2202,7 +2325,8 @@ private fun BoxScope.DetailScreen(
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Ico(Icons.Git, 12.dp, C.Fg3)
                         Spacer(Modifier.width(5.dp))
-                        T(str(R.string.detail_source), 10.5.sp, color = C.Fg3, maxLines = 1)
+                        /* 12sp + 两行：英文这句比中文长一倍，单行会被省略号吃掉后半句 */
+                        T(str(R.string.detail_source), 12.sp, color = C.Fg3, maxLines = 2)
                     }
                 }
             }
@@ -2225,7 +2349,7 @@ private fun BoxScope.DetailScreen(
                     T(
                         if (sameCnt >= 3) str(R.string.detail_same_room, roomName(app.room))
                         else str(R.string.detail_more),
-                        10.5.sp, color = C.Fg3, weight = FontWeight.Medium, maxLines = 1,
+                        12.sp, color = C.Fg3, weight = FontWeight.Medium, maxLines = 1,
                     )
                     Spacer(Modifier.weight(1f))
                     T(
@@ -2233,7 +2357,7 @@ private fun BoxScope.DetailScreen(
                             R.string.detail_count,
                             Fmt.count(if (sameCnt >= 3) roomTotal(app.room) else more.size),
                         ),
-                        10.5.sp, color = C.Fg3, maxLines = 1,
+                        12.sp, color = C.Fg3, maxLines = 1,
                     )
                 }
                 Column(Modifier.fillMaxWidth()) {
@@ -2297,9 +2421,9 @@ private fun BoxScope.PageHead(
                     Modifier.clip(RoundedCornerShape(6.dp)).background(C.RowBg)
                         .border(1.dp, C.Line, RoundedCornerShape(6.dp))
                         .padding(horizontal = 7.dp, vertical = 2.dp),
-                ) { T(hintKey, 10.sp, color = C.Fg2, weight = FontWeight.SemiBold) }
+                ) { T(hintKey, 12.sp, color = C.Fg2, weight = FontWeight.SemiBold) }
                 Spacer(Modifier.width(7.dp))
-                T(hint, 11.sp, color = C.Fg3)
+                T(hint, 12.sp, color = C.Fg3)
             }
         }
     }
@@ -2356,7 +2480,7 @@ private fun DetailTag(text: String, key: Boolean = false, dot: Color? = null) {
             Box(Modifier.size(6.dp).background(dot, CircleShape))
             Spacer(Modifier.width(7.dp))
         }
-        T(text, 11.sp, color = if (key) C.Fg2 else C.Fg2, weight = FontWeight.Medium, maxLines = 1)
+        T(text, 12.sp, color = if (key) C.Fg2 else C.Fg2, weight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -2377,7 +2501,7 @@ private fun TimelineRow(r: Release, now: Boolean, last: Boolean, total: Int) {
             }
             Box(
                 Modifier.align(Alignment.Center).size(11.dp)
-                    .background(if (now) ok else (if (C.dark) Color(0xFF07090D) else Color(0xFFEEF1F6)), CircleShape)
+                    .background(if (now) ok else C.Wall, CircleShape)
                     .border(if (now) 0.dp else 2.dp, if (now) Color.Transparent else C.Fg3, CircleShape),
             )
         }
@@ -2395,14 +2519,14 @@ private fun TimelineRow(r: Release, now: Boolean, last: Boolean, total: Int) {
                 contentAlignment = Alignment.Center,
             ) {
                 T(
-                    str(R.string.detail_now, daysSince(r.date)), 11.sp,
+                    str(R.string.detail_now, daysSince(r.date)), 12.sp,
                     color = ok, weight = FontWeight.SemiBold, maxLines = 1,
                 )
             }
         }
         if (last) {
             Spacer(Modifier.weight(1f))
-            T(str(R.string.detail_total, total), 10.5.sp, color = C.Fg3, maxLines = 1)
+            T(str(R.string.detail_total, total), 12.sp, color = C.Fg3, maxLines = 1)
         }
     }
 }
@@ -2440,7 +2564,7 @@ private fun DetailCta(
 @Composable
 private fun Fact(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier.padding(vertical = 7.dp)) {
-        T(label, 11.sp, color = C.Fg3, maxLines = 1)
+        T(label, 12.sp, color = C.Fg3, maxLines = 1)
         T(value, 14.sp, Modifier.padding(top = 5.dp), weight = FontWeight.SemiBold, maxLines = 1)
     }
 }
@@ -2450,7 +2574,7 @@ private fun Fact(label: String, value: String, modifier: Modifier = Modifier) {
 private fun MoreRow(a: App, onOpen: () -> Unit) {
     val b = art(a.art.banner, 320)
     val thumb = remember(b) { b?.let { trimIcon(it) } }
-    val edges = remember(b) { b?.let { edgeColors(it) } ?: (Color(0xFF141821) to Color(0xFF141821)) }
+    val edges = remember(b) { b?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
     val apk = remember(a.id) { pickApk(a) }
     Focusable(onOpen) { f ->
         Column(Modifier.fillMaxWidth()) {
@@ -2480,7 +2604,7 @@ private fun MoreRow(a: App, onOpen: () -> Unit) {
                     )
                     T(
                         roomName(a.room) + " · " + Fmt.mb(apk.size) + " · " + Fmt.stars(a.stars) + " ★",
-                        10.5.sp, color = if (f) C.HiFg.copy(alpha = 0.58f) else C.Fg3, maxLines = 1,
+                        12.sp, color = if (f) C.HiFg.copy(alpha = 0.58f) else C.Fg3, maxLines = 1,
                     )
                 }
                 Ico(Icons.ChevRight, 15.dp, if (f) C.HiFg else C.Fg3)
@@ -2540,13 +2664,31 @@ private fun BoxScope.SettingsScreen(
     var cacheTick by remember { mutableIntStateOf(0) }
     val cache = remember(cacheTick, tick) { Device.cacheBytes(ctx) }
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
-    var sw by remember { mutableStateOf(mapOf("auto" to true, "wifi" to true, "boot" to false, "voice" to true, "motion" to true)) }
+    /* 「恢复默认」要先确认：它连界面语言一起还原，遥控器上一下误按就得重新找语言设置 */
+    var confirmReset by remember { mutableStateOf(false) }
+    if (confirmReset) JobDialog(
+        title = str(R.string.reset_title),
+        body = str(R.string.reset_body),
+        note = null,
+        primary = str(R.string.reset_yes),
+        onPrimary = {
+            Prefs.useTheme(0); Prefs.useLang(0); Prefs.useSource(Prefs.SOURCE_AUTO)
+            if (!Prefs.hideStreams) Prefs.toggleStreams()
+            confirmReset = false
+            toast(str(R.string.toast_reset))
+        },
+        secondary = str(R.string.held_close),
+        onSecondary = { confirmReset = false },
+        onDismiss = { confirmReset = false },
+    )
 
     /* 语言选择走弹层：语言表见 Langs，加语言只需往表里追加一行。
        langBack 只负责「关闭后把焦点还回这一行」，首次组合时不该抢焦点。 */
     var pickLang by remember { mutableStateOf(false) }
     var langBack by remember { mutableStateOf(false) }
     val langReq = remember { FocusRequester() }
+    /* 「隐藏 IPTV」那一行：给上面整行的「下」指路用（见 set_mirror 那一行） */
+    val streamsReq = remember { FocusRequester() }
     LaunchedEffect(pickLang) {
         if (!pickLang && langBack) { delay(80); runCatching { langReq.requestFocus() } }
     }
@@ -2566,25 +2708,44 @@ private fun BoxScope.SettingsScreen(
     val srcLabels = listOf(
         str(R.string.source_auto), str(R.string.source_github), str(R.string.source_mirror),
     )
-    Column(Modifier.at(0, 96).width(1152.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    /* 行高比原来抬了一档（整行 64 / 半行 68）：原来 10 个条目挤到 660，摘掉两个摆设开关以后
+       多出的纵向空间分给行高，遥控器上焦点更好落，副标也放得下 12sp */
+    Column(Modifier.at(0, 96).width(1152.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SetRow(
             title = str(R.string.set_theme),
             sub = str(R.string.set_theme_sub),
-            height = 58.dp,
+            height = 64.dp,
             requester = handoff.target,
             control = {
+                /* 三档按「深 → 暖 → 浅」的明度顺序排，点一下循环到下一档。
+                   暖夜放在深色右边，是因为它俩是同一个明度体系的两个色温版本，挨着好对比。
+                   「跟随电视」不进分段：电视设置里几乎没人切日夜，露出来只会让三档变四档挤不下。 */
                 Seg(
-                    labels = listOf(str(R.string.seg_dark), str(R.string.seg_light)),
-                    active = if (C.dark) 0 else 1,
+                    labels = listOf(
+                        str(R.string.seg_dark), str(R.string.seg_warm), str(R.string.seg_light),
+                    ),
+                    active = when (C.mode) {
+                        C.Mode.Dark -> 0
+                        C.Mode.Warm -> 1
+                        C.Mode.Light -> 2
+                    },
                     fg = if (it) C.HiFg else C.Fg,
                 )
             },
-            onClick = { Prefs.useTheme(if (C.dark) 1 else 2) },
+            onClick = {
+                Prefs.useTheme(
+                    when (C.mode) {
+                        C.Mode.Dark -> 3
+                        C.Mode.Warm -> 1
+                        C.Mode.Light -> 2
+                    }
+                )
+            },
         )
         SetRow(
             title = str(R.string.set_language),
             sub = str(R.string.set_language_sub),
-            height = 58.dp,
+            height = 64.dp,
             requester = langReq,
             control = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2600,6 +2761,9 @@ private fun BoxScope.SettingsScreen(
         )
         SetRow(
             title = str(R.string.set_mirror),
+            /* 从整行往下按，落到下一行**左**边那一格。几何焦点在「整行 → 两格」这一步会选右边那格
+               （实测两次都是），遥控器用户的预期是先左后右，所以显式指过去 */
+            modifier = Modifier.focusProperties { down = streamsReq },
             sub = when (Prefs.source) {
                 Prefs.SOURCE_GITHUB -> str(R.string.set_source_github_sub)
                 Prefs.SOURCE_MIRROR -> str(R.string.set_source_mirror_sub)
@@ -2608,7 +2772,7 @@ private fun BoxScope.SettingsScreen(
                     str(if (Mirror.usingMirror()) R.string.src_mirror else R.string.src_direct),
                 )
             },
-            height = 58.dp,
+            height = 64.dp,
             control = {
                 Seg(labels = srcLabels, active = Prefs.source, fg = if (it) C.HiFg else C.Fg)
             },
@@ -2618,43 +2782,28 @@ private fun BoxScope.SettingsScreen(
                 toast(str(R.string.toast_source, srcLabels[next]))
             },
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            SetRow(
-                title = str(R.string.set_auto),
-                sub = str(R.string.set_auto_sub),
-                modifier = Modifier.weight(1f),
-                control = { Switch(sw["auto"] == true, f = it) },
-                onClick = { sw = sw + ("auto" to !(sw["auto"] ?: false)) },
-            )
-            SetRow(
-                title = str(R.string.set_wifi),
-                sub = str(R.string.set_wifi_sub),
-                modifier = Modifier.weight(1f),
-                control = { Switch(sw["wifi"] == true, f = it) },
-                onClick = { sw = sw + ("wifi" to !(sw["wifi"] ?: false)) },
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            SetRow(
-                title = str(R.string.set_boot),
-                sub = str(R.string.set_boot_sub),
-                modifier = Modifier.weight(1f),
-                control = { Switch(sw["boot"] == true, f = it) },
-                onClick = { sw = sw + ("boot" to !(sw["boot"] ?: false)) },
-            )
-            SetRow(
-                title = str(R.string.set_voice),
-                sub = str(R.string.set_voice_sub),
-                modifier = Modifier.weight(1f),
-                control = { Switch(sw["voice"] == true, f = it) },
-                onClick = { sw = sw + ("voice" to !(sw["voice"] ?: false)) },
-            )
-        }
+        /* 这一行只放**真的会生效**的开关。「自动更新」「开机启动」「语音搜索」原来也在这里，
+           但只是页面内的临时状态：不写偏好、不接逻辑，离开设置页就复位；Manifest 里没有
+           开机接收器，全工程也没有语音识别。做不到的就不摆出来 —— 用户会以为是自己不会用。
+           「仅 Wi-Fi 下载」2026-12-01 也删了：判据是 transport（Wi-Fi / 有线就算免费），
+           而电视基本永远在这两种网络上，闸门几乎不触发；连手机热点的 Wi-Fi 反而被当成免费放过去。
+           「主推位自动轮播」同日删：关掉之后主推位没有任何别的换图手段（只有轮播会推 heroCursor），
+           等于永久锁死在一张图上 —— 那不是一个开关，是一个残缺状态。而「用户正看着这张要按 OK」
+           这种真需要停下来的场景，已经由「焦点落在大卡上就暂停」覆盖了。 */
+        SetRow(
+            title = str(R.string.set_streams),
+            sub = str(R.string.set_streams_sub),
+            height = 68.dp,
+            requester = streamsReq,
+            control = { Switch(Prefs.hideStreams, f = it) },
+            onClick = { Prefs.toggleStreams() },
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             SetRow(
                 title = str(R.string.set_cache),
                 sub = str(R.string.set_cache_sub, Fmt.mb(cache)),
                 modifier = Modifier.weight(1f),
+                height = 68.dp,
                 control = { Chev() },
                 onClick = { Device.clearCache(ctx); cacheTick++; toast(str(R.string.toast_cleared, Fmt.mb(cache))) },
             )
@@ -2682,6 +2831,7 @@ private fun BoxScope.SettingsScreen(
                     else -> str(R.string.set_check_version, version)
                 },
                 modifier = Modifier.weight(1f),
+                height = 68.dp,
                 control = { Chev() },
                 onClick = {
                     val apk = selfRel?.apk
@@ -2705,31 +2855,19 @@ private fun BoxScope.SettingsScreen(
                 },
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            SetRow(
-                title = str(R.string.set_motion),
-                sub = str(R.string.set_motion_sub),
-                modifier = Modifier.weight(1f),
-                control = { Switch(sw["motion"] == true, f = it) },
-                onClick = { sw = sw + ("motion" to !(sw["motion"] ?: false)) },
-            )
-            SetRow(
-                title = str(R.string.set_about),
-                sub = str(R.string.set_about_sub, version),
-                modifier = Modifier.weight(1f),
-                control = { Chev() },
-                onClick = onAbout,
-            )
-        }
+        SetRow(
+            title = str(R.string.set_about),
+            sub = str(R.string.set_about_sub, version),
+            height = 68.dp,
+            control = { Chev() },
+            onClick = onAbout,
+        )
         SetRow(
             title = str(R.string.set_reset),
             sub = null,
-            height = 54.dp,
-            control = { T(str(R.string.set_reset_sub), 10.5.sp, color = C.Fg3) },
-            onClick = {
-                Prefs.useTheme(0); Prefs.useLang(0); Prefs.useSource(Prefs.SOURCE_AUTO)
-                toast(str(R.string.toast_reset))
-            },
+            height = 56.dp,
+            control = { T(str(R.string.set_reset_sub), 12.sp, color = C.Fg3) },
+            onClick = { confirmReset = true },
         )
     }
 
@@ -2825,8 +2963,8 @@ private fun BoxScope.AboutScreen(toast: (String) -> Unit, onBack: () -> Unit, ha
 
     /* 许可与出处：这是 GPL 衍生版必须留在应用内的声明之一，别因为「小字不好看」删掉 */
     Column(Modifier.at(0, 556).width(1152.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        T(str(R.string.about_help), 10.5.sp, color = C.Fg3, maxLines = 3)
-        T(str(R.string.about_credits), 10.5.sp, color = C.Fg3.copy(alpha = 0.78f), maxLines = 3)
+        T(str(R.string.about_help), 12.sp, color = C.Fg3, maxLines = 3)
+        T(str(R.string.about_credits), 12.sp, color = C.Fg3.copy(alpha = 0.78f), maxLines = 3)
     }
 
     SubHead(
@@ -2860,7 +2998,7 @@ private fun InfoCell(
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 T(
-                    label, 10.5.sp,
+                    label, 12.sp,
                     color = (if (f) C.HiFg else C.Fg3), weight = FontWeight.Medium, maxLines = 1,
                 )
                 T(
@@ -2907,7 +3045,7 @@ private fun LangPickerDialog(current: Int, onDismiss: () -> Unit, onPick: (Int) 
                         Column(Modifier.padding(horizontal = 22.dp)) {
                             T(str(R.string.set_language), 18.sp, weight = FontWeight.Bold, tight = true)
                             Spacer(Modifier.height(4.dp))
-                            T(str(R.string.lang_picker_sub, Langs.all.size), 11.sp, color = C.Fg3)
+                            T(str(R.string.lang_picker_sub, Langs.all.size), 12.sp, color = C.Fg3)
                         }
                         Spacer(Modifier.height(12.dp))
 
@@ -2981,9 +3119,9 @@ private fun SetRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                T(title, 13.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
+                T(title, 14.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
                 if (sub != null) {
-                    T(sub, 10.5.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.58f), maxLines = 1)
+                    T(sub, 12.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.58f), maxLines = 1)
                 }
             }
             Spacer(Modifier.width(10.dp))
@@ -3042,7 +3180,7 @@ private fun MirrorAskDialog(onSwitch: () -> Unit, onKeep: () -> Unit) {
                         Spacer(Modifier.height(10.dp))
                         T(str(R.string.ask_mirror_body), 12.5.sp, color = C.Fg2, line = 1.6f)
                         Spacer(Modifier.height(10.dp))
-                        T(str(R.string.ask_mirror_note), 11.sp, color = C.Fg3, line = 1.5f)
+                        T(str(R.string.ask_mirror_note), 12.sp, color = C.Fg3, line = 1.5f)
                         Spacer(Modifier.height(24.dp))
 
                         val yes = remember { FocusRequester() }
@@ -3106,7 +3244,7 @@ private fun JobDialog(
                         T(body, 12.5.sp, color = C.Fg2, line = 1.65f)
                         if (note != null) {
                             Spacer(Modifier.height(10.dp))
-                            T(note, 11.sp, color = C.Fg3, line = 1.55f)
+                            T(note, 12.sp, color = C.Fg3, line = 1.55f)
                         }
                         Spacer(Modifier.height(24.dp))
 
@@ -3145,7 +3283,7 @@ private fun Seg(labels: List<String>, active: Int, fg: Color) {
                 contentAlignment = Alignment.Center,
             ) {
                 T(
-                    label, 11.sp, color = fg.copy(alpha = if (on) 1f else 0.6f),
+                    label, 12.sp, color = fg.copy(alpha = if (on) 1f else 0.6f),
                     weight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1,
                 )
             }
@@ -3171,10 +3309,19 @@ private fun DarkBtn(
     dot: Boolean = true,
     onClick: () -> Unit,
 ) {
-    Focusable(onClick, modifier, requester) { f ->
+    /* 禁用时不进焦点链、按了也不响应。以前只是把文字调淡，焦点照样能落上来、OK 照样跑 onClick ——
+       「更新全部 · 0 款」点一下就提示「已加入 0 个更新任务」 */
+    Focusable({ if (enabled) onClick() }, modifier.focusProperties { canFocus = enabled }, requester) { f ->
         Row(
             Modifier.fillMaxWidth().height(46.dp).ring(f, 13.dp, 1.01f)
-                .background(if (f) C.BtnBg.copy(alpha = 0.92f) else C.BtnBg, RoundedCornerShape(13.dp))
+                .background(
+                    when {
+                        f -> C.BtnBg.copy(alpha = 0.92f)
+                        enabled -> C.BtnBg
+                        else -> C.BtnBg.copy(alpha = 0.38f)
+                    },
+                    RoundedCornerShape(13.dp),
+                )
                 .padding(horizontal = 14.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
@@ -3233,7 +3380,7 @@ private fun BoxScope.ToastHost(text: String?) {
     ) {
         Box(
             Modifier.padding(bottom = 14.dp).clip(CircleShape)
-                .background(if (C.dark) Color(0xE60C0F15) else Color(0xF2101620))
+                .background(C.NavBg)
                 .border(1.dp, Color(0x24FFFFFF), CircleShape)
                 .padding(horizontal = 16.dp, vertical = 9.dp),
         ) {
@@ -3519,7 +3666,7 @@ private fun ShotViewer(
                         Box(Modifier.padding(horizontal = 10.dp).size(3.dp).background(C.Fg3, CircleShape))
                         T(
                             str(if (urls.size > 1) R.string.shot_view_hint else R.string.shot_view_close),
-                            10.5.sp,
+                            12.sp,
                             color = Color.White.copy(alpha = 0.55f), maxLines = 1,
                         )
                     }
@@ -3883,7 +4030,7 @@ private fun edgeColors(b: ImageBitmap): Pair<Color, Color> = runCatching {
     val bm = b.asAndroidBitmap()
     val w = bm.width
     val h = bm.height
-    if (w < 8 || h < 8) return@runCatching Color(0xFF12151C) to Color(0xFF12151C)
+    if (w < 8 || h < 8) return@runCatching C.BlurBase to C.BlurBase
     val band = (w / 22).coerceAtLeast(1)
     fun avg(x0: Int, x1: Int): Color {
         var r = 0L; var g = 0L; var bl = 0L; var n = 0
@@ -3897,10 +4044,10 @@ private fun edgeColors(b: ImageBitmap): Pair<Color, Color> = runCatching {
             }
             y += 3
         }
-        return if (n == 0) Color(0xFF12151C) else Color((r / n).toInt(), (g / n).toInt(), (bl / n).toInt())
+        return if (n == 0) C.BlurBase else Color((r / n).toInt(), (g / n).toInt(), (bl / n).toInt())
     }
     avg(0, band) to avg(w - band, w)
-}.getOrDefault(Color(0xFF12151C) to Color(0xFF12151C))
+}.getOrDefault(C.BlurBase to C.BlurBase)
 
 @Composable
 private fun wallTints(hero: List<App>): List<Color> {
@@ -3977,5 +4124,3 @@ private fun otherApps(ctx: Context, exclude: Set<String>): List<LocalApp> {
         }
         .sortedBy { it.label.lowercase() }
 }
-
-private fun recentTimes() = strArray(R.array.recent_times)

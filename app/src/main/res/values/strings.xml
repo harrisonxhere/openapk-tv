@@ -25,6 +25,7 @@
     <string name="theme_match">Match TV</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
+    <string name="theme_warm">Warm night</string>
 
     <string name="room_launchers">Launchers</string>
     <string name="room_screensavers">Screensavers</string>
@@ -89,6 +90,7 @@
     <string name="held_try">Try anyway</string>
     <string name="held_close">Close</string>
     <string name="held_uninstall_note">Uninstalling removes this app and its data on this TV, then installs the file again.</string>
+    <!-- 「仅 Wi-Fi 下载」拦下时的说明层：和签名无关，不提卸载 -->
     <string name="action_held">Signature differs</string>
     <string name="failed_title">Install failed</string>
 
@@ -194,6 +196,7 @@
     <string name="streams_on">On · %1$s hidden</string>
     <string name="streams_off">Off</string>
     <string name="set_streams_help">Hides IPTV players, live TV channel apps and debrid, torrent or Stremio streaming clients. They’re open source, but they play streams you bring yourself. Press OK to switch.</string>
+    <string name="set_streams_sub">IPTV players and live TV apps stay out of Browse and Search</string>
     <string name="set_cache">Download cache</string>
     <string name="cache_value">%1$s · Clear</string>
     <string name="set_cache_help">Downloaded APK files are kept here so you can reinstall without downloading again. Press OK to clear them.</string>
@@ -240,10 +243,10 @@
     <!-- v8 玻璃浮层设计 -->
     <string name="hero_kick">Editor\'s pick · this week</string>
     <string name="hero_install">Install</string>
-    <string name="sec_hot">Trending this week</string>
+    <string name="sec_hot">Most starred</string>
     <string name="sec_pick">Picks</string>
     <string name="sec_sub">%1$d apps · %2$s</string>
-    <string name="sec_sub_short">by stars · %1$s in the catalogue</string>
+    <string name="sec_sub_short">Ranked by GitHub stars</string>
     <string name="sec_sort_all">by %1$s · %2$s in the catalogue</string>
     <string name="sort_stars">stars</string>
     <string name="sort_date">last updated</string>
@@ -254,25 +257,24 @@
     <string name="tile_count">%1$d in catalogue · %2$d featured</string>
     <string name="room_sub">%1$d featured · %2$d in catalogue</string>
     <string name="group_sub">%1$d apps · %2$d in catalogue</string>
-    <string name="room_empty">No demo data in this room yet</string>
+    <string name="room_empty">No apps in this category yet</string>
     <string name="mine_title">My apps</string>
     <string name="mine_sub">%1$d installed · %2$d updates</string>
     <string name="badge_update">Update</string>
     <string name="badge_latest">Latest</string>
     <string name="storage_local">Local storage</string>
-    <string name="storage_apps">Apps %1$s</string>
+    <!-- 存储条三段：第一段是「已用减去缓存」，也就是应用之外的其它占用，不是应用本身 -->
+    <string name="storage_apps">Other %1$s</string>
     <string name="storage_cache">Cache %1$s</string>
     <string name="storage_free">Free %1$s</string>
     <string name="update_all_n">Update all · %1$d</string>
-    <string name="queue_title">Download queue</string>
-    <string name="queue_sub">%1$d tasks running</string>
-    <string name="fav_title">Favourites</string>
-    <string name="fav_sub">A private list, sorted by room</string>
     <string name="settings_title">Settings</string>
     <string name="settings_sub">Look / updates / storage</string>
     <string name="search_ph">Search apps, makers, rooms</string>
-    <string name="recent_search">Recent · %1$s</string>
-    <string name="search_kb_tip">Use the d-pad to pick letters and OK to type; a Bluetooth keyboard works too.\nSearch covers app names, makers and rooms.</string>
+    <string name="recent_search">Recent searches</string>
+    <string name="search_hot">Popular searches</string>
+    <string name="search_clear_history">Clear search history</string>
+    <string name="search_kb_tip">Use the d-pad to pick letters and OK to type; a Bluetooth keyboard works too.\nSearch covers app names, makers, categories and descriptions.</string>
     <string name="key_space">SPACE</string>
     <string name="key_del">DEL</string>
     <string name="detail_kick">App details</string>
@@ -302,19 +304,12 @@
     <string name="set_theme">Appearance</string>
     <string name="set_theme_sub">Only affects this TV</string>
     <string name="seg_dark">Dark</string>
+    <string name="seg_warm">Warm</string>
     <string name="seg_light">Light</string>
     <string name="set_language">Language</string>
     <string name="set_language_sub">Follow the system, or pin one</string>
     <string name="lang_system">System</string>
     <string name="lang_picker_sub">%1$d options · OK to pick, back to cancel</string>
-    <string name="set_auto">Auto update</string>
-    <string name="set_auto_sub">Upgrade installed apps on Wi-Fi only</string>
-    <string name="set_wifi">Wi-Fi downloads only</string>
-    <string name="set_wifi_sub">Pause large files on a hotspot</string>
-    <string name="set_boot">Start on boot</string>
-    <string name="set_boot_sub">Launch OpenAPK TV when the TV turns on</string>
-    <string name="set_voice">Voice search</string>
-    <string name="set_voice_sub">Hold the mic key and speak</string>
     <string name="set_cache_sub">%1$s of APKs cached</string>
     <string name="set_check">Check for updates</string>
     <string name="set_check_sub">Version %1$s · checked today</string>
@@ -327,11 +322,13 @@
     <string name="set_check_checking">Checking…</string>
     <string name="set_check_retry">Check failed · Tap to retry</string>
     <string name="toast_uptodate">Already on the latest version (v%1$s)</string>
-    <string name="set_motion">Motion</string>
-    <string name="set_motion_sub">Page and focus transitions</string>
     <string name="set_about_sub">Version %1$s · GPL-3.0</string>
     <string name="set_reset">Restore defaults</string>
     <string name="set_reset_sub">Installed apps are kept</string>
+    <string name="reset_title">Restore defaults?</string>
+    <string name="reset_body">Appearance, language, download source and the switches on this page go back to their defaults. Installed apps are not affected.</string>
+    <string name="reset_yes">Restore</string>
+    <string name="mine_go_discover">Browse Discover</string>
     <string name="toast_sort_stars">Sorted by stars</string>
     <string name="toast_sort_date">Sorted by last updated</string>
     <string name="toast_filter">Filters · next build</string>
@@ -340,8 +337,6 @@
     <string name="toast_checked">Already up to date</string>
     <string name="toast_reset">Defaults restored</string>
     <string name="toast_lang">Language · %1$s</string>
-    <string name="toast_queue">Download queue · demo</string>
-    <string name="toast_fav">Favourites · demo</string>
 
     <!-- 主推卡卖点：目录里的 note 是英文原文，按语言各写一句 -->
     <string name="hero_note_free">Open-source</string>
@@ -363,12 +358,5 @@
         <item>download</item>
         <item>read</item>
         <item>open source</item>
-    </string-array>
-    <string-array name="recent_times">
-        <item>2 minutes ago</item>
-        <item>Yesterday</item>
-        <item>3 days ago</item>
-        <item>Last week</item>
-        <item>Earlier</item>
     </string-array>
 </resources>

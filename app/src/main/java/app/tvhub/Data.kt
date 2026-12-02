@@ -292,6 +292,22 @@ object Catalog {
     val homeFeed: List<App>
         get() = visible.filterNot(isSelf)
 
+    /**
+     * 首页「最近更新」：优先取**更新索引里比内置目录新的 Release**，按发布日期倒序。
+     *
+     * 不能直接按目录自带的 `date` 排：那是打包 APK 那天的快照，排出来的永远是快照当天
+     * 碰巧发版的那几款，下一次发版前一直不变（实测 11-22 快照的 5 款挂了十天）。
+     * 索引每天刷新，这一行才会真的「最近」。索引还没到 / 不足 [n] 条时，用目录日期补齐，
+     * 首装离线时这一行也不会空。
+     */
+    fun recentUpdates(n: Int = 5): List<App> {
+        val pool = homeFeed
+        val fresh = pool.mapNotNull { a -> UpdateIndex.effective(a).takeIf { it !== a } }
+            .sortedByDescending { it.date }
+        val rest = pool.filter { a -> fresh.none { it.id == a.id } }.sortedByDescending { it.date }
+        return (fresh + rest).take(n)
+    }
+
     fun forksOf(a: App): List<App> = forkIndex[a.repo].orEmpty()
 
     fun byRepo(repo: String): App? = repoIndex[repo]
@@ -806,12 +822,39 @@ object Prefs {
     var accent by mutableIntStateOf(0)
         private set
 
-    var hideStreams by mutableStateOf(true)
+    /* 隐藏 IPTV / 串流类应用。默认**关**：它一次藏掉 8.5% 的目录（305 / 3583，
+       其中原 Streaming 那 267 条几乎全灭），默认开等于替用户做了内容取舍，
+       而且界面上没有任何「已隐藏 N 款」的提示 —— 用户只会看到「影视」莫名少了三百款。
+       这是内容偏好，让用户自己在设置里开。 */
+    var hideStreams by mutableStateOf(false)
         private set
 
     fun toggleStreams() {
         hideStreams = !hideStreams
         file.edit().putBoolean("hideStreams", hideStreams).apply()
+    }
+
+    /* ---------- 搜索历史：最近在前，最多 5 条。只在「选了某个词」或「从结果点进详情」时记，
+       逐字母输入的中间态不进历史 ---------- */
+    var recents by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    private const val RECENT_MAX = 5
+    private const val RECENT_SEP = "\u0001"
+
+    fun pushRecent(q: String) {
+        val word = q.trim()
+        if (word.isEmpty()) return
+        val next = (listOf(word) + recents.filter { it != word }).take(RECENT_MAX)
+        if (next == recents) return
+        recents = next
+        file.edit().putString("recents", recents.joinToString(RECENT_SEP)).apply()
+    }
+
+    fun clearRecents() {
+        if (recents.isEmpty()) return
+        recents = emptyList()
+        file.edit().putString("recents", "").apply()
     }
 
     /* ---------- 下载源：0 自动 / 1 直连 GitHub / 2 国内镜像（见 Mirror） ---------- */
@@ -850,7 +893,8 @@ object Prefs {
         if (!wasZh && Mirror.systemIsSimplifiedChinese() && !Mirror.usingMirror()) askMirror = true
     }
 
-    val themes = listOf(R.string.theme_match, R.string.theme_light, R.string.theme_dark)
+    /** 0 跟随电视 / 1 浅色 / 2 深色 / 3 暖夜。新配色追加在末尾，别插在中间 —— 老用户存的是下标 */
+    val themes = listOf(R.string.theme_match, R.string.theme_light, R.string.theme_dark, R.string.theme_warm)
     var theme by mutableIntStateOf(0)
         private set
 
@@ -867,7 +911,9 @@ object Prefs {
     }
 
     var systemDark by mutableStateOf(false)
-    val dark: Boolean get() = when (theme) { 1 -> false; 2 -> true; else -> systemDark }
+
+    /** 深色系：深色和暖夜共用同一套「深色分支」逻辑（图片遮罩、反色聚焦、投影），只有色值不同 */
+    val dark: Boolean get() = theme == 2 || theme == 3 || (theme == 0 && systemDark)
     private lateinit var file: android.content.SharedPreferences
 
     fun init(ctx: Context) {
@@ -875,7 +921,8 @@ object Prefs {
         accent = file.getInt("accent", 0).coerceIn(accents.indices)
         theme = file.getInt("theme", 0).coerceIn(themes.indices)
         lang = file.getInt("lang", 0).coerceIn(Langs.all.indices)
-        hideStreams = file.getBoolean("hideStreams", true)
+        hideStreams = file.getBoolean("hideStreams", false)
+        recents = file.getString("recents", "").orEmpty().split(RECENT_SEP).filter { it.isNotBlank() }.take(RECENT_MAX)
         /* 旧版的 mirrorAuto 布尔迁到三档：当时手动关掉的算「直连」，其余交给「自动」按语言重判 */
         source = when {
             file.contains("source") -> file.getInt("source", SOURCE_AUTO)
@@ -891,7 +938,7 @@ object Prefs {
         file.edit().putInt("theme", theme).apply()
     }
 
-    /** 设置页的分段控件直接指定深浅色（1 = 浅色，2 = 深色） */
+    /** 设置页的分段控件直接指定配色（1 = 浅色，2 = 深色，3 = 暖夜） */
     fun useTheme(i: Int) {
         theme = i.coerceIn(themes.indices)
         file.edit().putInt("theme", theme).apply()
@@ -969,6 +1016,8 @@ object Warm {
         /* 与 HomeShelf 里的 hot / recent 保持同一套排序，否则预热的是另一批 */
         val home = Catalog.homeFeed
         home.filter { it.id !in heroIds }.sortedByDescending { it.stars }.take(4).forEach { tile(it) }
+        /* 「最近更新」两种口径都备着：预热启动时索引缓存可能还没读完，只按索引排会漏掉目录那一批 */
+        Catalog.recentUpdates().forEach { tile(it) }
         home.sortedByDescending { it.date }.take(5).forEach { tile(it) }
 
         /* 分类页：按一级分类预热（other 垫底）。

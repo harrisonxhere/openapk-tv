@@ -26,14 +26,14 @@ Coming from 1.0.1 or earlier? Uninstall the old version first — those builds w
 
 ## What it does
 
-- Lists about 2,900 Android TV apps from GitHub across 18 categories
+- Lists 3,584 Android TV apps from GitHub in 13 categories; about 1,230 with 10 or more stars are browsable, the rest are found by exact name
 - Every app in the list declares TV support in its manifest and ships an APK in its latest release
 - Search by name or by what an app does, like "video player" or "launcher"
 - Picks the APK that matches your TV's CPU
 - Checks the signing key before installing an update, and holds the update if the key changed
 - Downloads straight from GitHub, or through a mirror when GitHub is slow or blocked — chosen automatically from your system language, overridable in Settings
 - My Apps shows what's installed, with updates for apps in the catalog
-- Light and dark themes, and a choice of accent colours
+- Light and dark themes
 - English and Simplified Chinese, following the system or picked by hand
 - IPTV players and debrid or Stremio streaming clients are hidden by default, with a switch in Settings to show them
 - When an app looks abandoned, its page points to a maintained fork if one ships a newer TV build

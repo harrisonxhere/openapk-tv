@@ -26,6 +26,7 @@
     <string name="theme_match">跟随电视</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
+    <string name="theme_warm">暖夜</string>
 
     <!-- 分类名由 Data.kt 的 roomNames 映射到这些键，覆盖 catalog 内全部 18 个分类 -->
     <string name="room_launchers">桌面启动器</string>
@@ -91,6 +92,7 @@
     <string name="held_try">仍然尝试</string>
     <string name="held_close">关闭</string>
     <string name="held_uninstall_note">卸载会移除这台电视上的该应用及其数据，然后重新安装这个文件。</string>
+    <!-- 「仅 Wi-Fi 下载」拦下时的说明层：和签名无关，不提卸载 -->
     <string name="action_held">签名不同</string>
     <string name="failed_title">安装失败</string>
 
@@ -194,6 +196,7 @@
     <string name="streams_on">已开启 · 隐藏 %1$s 款</string>
     <string name="streams_off">已关闭</string>
     <string name="set_streams_help">隐藏 IPTV 播放器、直播频道应用，以及 debrid、torrent、Stremio 类客户端。它们虽是开源项目，但播放内容由你自行提供。按确认键切换。</string>
+    <string name="set_streams_sub">IPTV 播放器与直播类应用不出现在浏览和搜索里</string>
     <string name="set_cache">下载缓存</string>
     <string name="cache_value">%1$s · 清除</string>
     <string name="set_cache_help">已下载的 APK 会保存在这里，重装时无需再次下载。按确认键清除。</string>
@@ -240,10 +243,10 @@
     <!-- v8 玻璃浮层设计 -->
     <string name="hero_kick">编辑精选 · 本周</string>
     <string name="hero_install">安装</string>
-    <string name="sec_hot">本周热门</string>
+    <string name="sec_hot">最多星标</string>
     <string name="sec_pick">精选</string>
     <string name="sec_sub">%1$d 款 · %2$s</string>
-    <string name="sec_sub_short">按星标 · 全站 %1$s 款</string>
+    <string name="sec_sub_short">按 GitHub 星标排序</string>
     <string name="sec_sort_all">按%1$s · 目录共 %2$s 款</string>
     <string name="sort_stars">星标</string>
     <string name="sort_date">更新时间</string>
@@ -254,24 +257,23 @@
     <string name="tile_count">目录 %1$d 款 · 精选 %2$d</string>
     <string name="room_sub">精选 %1$d 款 · 目录 %2$d 款</string>
     <string name="group_sub">%1$d 款 · 全库 %2$d 款</string>
-    <string name="room_empty">该房间暂无演示数据</string>
+    <string name="room_empty">这个分类下暂时没有应用</string>
     <string name="mine_sub">%1$d 款已安装 · %2$d 项可更新</string>
     <string name="badge_update">更新</string>
     <string name="badge_latest">最新</string>
     <string name="storage_local">本地存储</string>
-    <string name="storage_apps">应用 %1$s</string>
+    <!-- 存储条三段：第一段是「已用减去缓存」，也就是应用之外的其它占用，不是应用本身 -->
+    <string name="storage_apps">其他 %1$s</string>
     <string name="storage_cache">缓存 %1$s</string>
     <string name="storage_free">可用 %1$s</string>
     <string name="update_all_n">更新全部 · %1$d 款</string>
-    <string name="queue_title">下载队列</string>
-    <string name="queue_sub">%1$d 个任务进行中</string>
-    <string name="fav_title">收藏</string>
-    <string name="fav_sub">按房间归类的私人清单</string>
     <string name="settings_title">设置</string>
     <string name="settings_sub">外观 / 更新 / 存储</string>
     <string name="search_ph">搜索应用 · 作者 · 房间</string>
-    <string name="recent_search">最近搜索 · %1$s</string>
-    <string name="search_kb_tip">用遥控器方向键逐个选字母，按 OK 输入；接上蓝牙键盘可以直接打字。\n搜索范围覆盖应用名、作者与房间名。</string>
+    <string name="recent_search">最近搜索</string>
+    <string name="search_hot">热门搜索</string>
+    <string name="search_clear_history">清除搜索记录</string>
+    <string name="search_kb_tip">用遥控器方向键逐个选字母，按 OK 输入；接上蓝牙键盘可以直接打字。\n可以搜应用名、作者、分类，也可以直接搜用途。</string>
     <string name="key_space">空格</string>
     <string name="key_del">删 除</string>
     <string name="detail_kick">应用详情</string>
@@ -301,19 +303,12 @@
     <string name="set_theme">外观主题</string>
     <string name="set_theme_sub">只影响这台电视</string>
     <string name="seg_dark">深色</string>
+    <string name="seg_warm">暖夜</string>
     <string name="seg_light">浅色</string>
     <string name="set_language">界面语言</string>
     <string name="set_language_sub">跟随系统，或固定一种</string>
     <string name="lang_system">跟随系统</string>
     <string name="lang_picker_sub">%1$d 个选项 · 按 OK 切换，返回键取消</string>
-    <string name="set_auto">自动更新</string>
-    <string name="set_auto_sub">仅 Wi-Fi 下自动升级已安装应用</string>
-    <string name="set_wifi">仅 Wi-Fi 下载</string>
-    <string name="set_wifi_sub">移动热点下暂停大文件</string>
-    <string name="set_boot">开机自动启动</string>
-    <string name="set_boot_sub">电视开机后直接进入 OpenAPK TV</string>
-    <string name="set_voice">语音搜索</string>
-    <string name="set_voice_sub">按住遥控器语音键直接说话</string>
     <string name="set_cache_sub">已缓存安装包 %1$s</string>
     <string name="set_check">检查更新</string>
     <string name="set_check_sub">当前 v%1$s · 今天已检查</string>
@@ -326,11 +321,13 @@
     <string name="set_check_checking">正在检查…</string>
     <string name="set_check_retry">检查失败 · 点一下重试</string>
     <string name="toast_uptodate">已是最新版本（v%1$s）</string>
-    <string name="set_motion">界面动效</string>
-    <string name="set_motion_sub">页面切换与焦点缩放动画</string>
     <string name="set_about_sub">版本 %1$s · GPL-3.0</string>
     <string name="set_reset">恢复默认设置</string>
     <string name="set_reset_sub">不影响已安装应用</string>
+    <string name="reset_title">恢复默认设置？</string>
+    <string name="reset_body">外观、语言、下载源和这一页的开关都会回到初始状态，已安装的应用不受影响。</string>
+    <string name="reset_yes">恢复默认</string>
+    <string name="mine_go_discover">去发现页看看</string>
     <string name="toast_sort_stars">已按星标排序</string>
     <string name="toast_sort_date">已按更新时间排序</string>
     <string name="toast_filter">筛选面板 · 下一版</string>
@@ -339,8 +336,6 @@
     <string name="toast_checked">已是最新版本</string>
     <string name="toast_reset">已恢复默认设置</string>
     <string name="toast_lang">界面语言 · %1$s</string>
-    <string name="toast_queue">下载队列 · 演示</string>
-    <string name="toast_fav">收藏 · 演示</string>
 
     <!-- 主推卡卖点：目录里的 note 是英文原文，10-foot 下换成中文短句 -->
     <string name="hero_note_free">开源免费应用</string>
@@ -362,12 +357,5 @@
         <item>下载</item>
         <item>阅读</item>
         <item>开源</item>
-    </string-array>
-    <string-array name="recent_times">
-        <item>2 分钟前</item>
-        <item>昨天</item>
-        <item>3 天前</item>
-        <item>上周</item>
-        <item>更早</item>
     </string-array>
 </resources>

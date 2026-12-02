@@ -10,6 +10,8 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- 「仅 Wi-Fi 下载」要读当前网络是 Wi-Fi / 有线还是蜂窝。普通权限，不弹窗 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:label="@string/app_name"

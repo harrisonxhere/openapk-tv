@@ -82,7 +82,7 @@ fun DesignCanvas(tints: List<Color>? = null, content: @Composable BoxScope.() ->
        而且深灰壳的 logo 贴在近黑底上等于没有轮廓（实拍确认）。
        tints 非空时，先在整个物理屏幕（缩放之前）铺一层渐变墙纸——这样手机等非16:9设备上，
        1280×720 画布两侧/上下缩放后留出的空间，看到的是渐变延伸过去的颜色，而不是纯黑/纯色硬边。 */
-    Box(Modifier.fillMaxSize().background(if (C.dark) Color(0xFF06080B) else C.Wall)) {
+    Box(Modifier.fillMaxSize().background(C.Wall)) {
         /* 墙纸铺满整块物理屏幕，包括状态栏/导航栏底下——系统栏是透明的，
            底下必须是色雾而不是一块纯黑，否则顶部会切出一条硬边。 */
         if (tints != null) Wall(tints)
@@ -107,43 +107,77 @@ fun DesignCanvas(tints: List<Color>? = null, content: @Composable BoxScope.() ->
 }
 
 /* ============================================================
-   颜色令牌 —— 与原型 :root / html[data-theme=light] 一一对应
+   颜色令牌 —— 三套配色：浅色 / 深色 / 暖夜
    ============================================================ */
 object C {
-    val dark: Boolean get() = Prefs.dark
-    private fun c(d: Long, l: Long) = Color(if (dark) d else l)
+    /**
+     * 三套配色。深色是原来的冷调近黑（蓝分量高），暖夜是同一套明度关系的暖调黑 ——
+     * 暗房间里白字带一点黄，看久了比纯冷白舒服，这是电视上最常见的光照条件。
+     *
+     * 判定顺序：显式挑过就用挑的那套；没挑（theme = 0）跟系统的日夜走。
+     * 没有单独再做「跟随电视」的界面档位，是因为电视的设置里几乎没有日夜切换，露出来等于常驻深色。
+     */
+    enum class Mode { Light, Dark, Warm }
 
-    val Fg get() = c(0xFFF4F7FB, 0xFF101620)
-    val Fg2 get() = c(0xBFF4F7FB, 0xB3101620)
-    val Fg3 get() = c(0x85F4F7FB, 0x80101620)
+    val mode: Mode
+        get() = when (Prefs.theme) {
+            1 -> Mode.Light
+            3 -> Mode.Warm
+            2 -> Mode.Dark
+            else -> if (Prefs.systemDark) Mode.Dark else Mode.Light
+        }
 
-    val Line get() = c(0x1BFFFFFF, 0x1A101620)
-    val Line2 get() = c(0x2EFFFFFF, 0x2E101620)
-    val RowBg get() = c(0x0EFFFFFF, 0xB8FFFFFF)
+    /** 深色系（深色 + 暖夜）。图片遮罩、反色聚焦、投影这些按「是不是深色」分支，两套共用 */
+    val dark: Boolean get() = mode != Mode.Light
+
+    private fun c(d: Long, l: Long, w: Long) = when (mode) {
+        Mode.Light -> Color(l)
+        Mode.Warm -> Color(w)
+        Mode.Dark -> Color(d)
+    }
+
+    val Fg get() = c(0xFFF4F7FB, 0xFF101620, 0xFFF7F1E6)
+    val Fg2 get() = c(0xBFF4F7FB, 0xB3101620, 0xBFF7F1E6)
+    val Fg3 get() = c(0x85F4F7FB, 0x80101620, 0x85F7F1E6)
+
+    val Line get() = c(0x1BFFFFFF, 0x1A101620, 0x1FF7F1E6)
+    val Line2 get() = c(0x2EFFFFFF, 0x2E101620, 0x2EF7F1E6)
+    val RowBg get() = c(0x0EFFFFFF, 0xB8FFFFFF, 0x0EF7F1E6)
 
     /* 聚焦/选中的反色底：留 12% 透明度 —— 深色主题里不是一块死白补光灯，
        浅色主题里也不是一块死黑。文字/图标仍用实心 HiFg，对比度不受影响。
        压在背景色雾上会有极轻的偏色，这正是「融进画面」要的效果。 */
-    val HiBg get() = c(0xE0FFFFFF, 0xE0101620)
-    val HiFg get() = c(0xFF0C0F15, 0xFFFFFFFF)
+    val HiBg get() = c(0xE0FFFFFF, 0xE0101620, 0xE0F7F1E6)
+    val HiFg get() = c(0xFF0C0F15, 0xFFFFFFFF, 0xFF17110A)
 
-    val Ring get() = c(0xFFFFFFFF, 0xFF101620)
+    val Ring get() = c(0xFFFFFFFF, 0xFF101620, 0xFFF7F1E6)
 
     /** 背景墙：深色是近黑，浅色是**压过一档**的冷灰（原 #E9EDF4 在暗房间整屏发白、刺眼）。
         详情页的底部渐隐也用它，别再硬编码。 */
-    val Wall get() = c(0xFF06080B, 0xFFDCE2EC)
+    val Wall get() = c(0xFF06080B, 0xFFDCE2EC, 0xFF100C08)
 
     /** 卡片面：浅色不用纯白 —— 纯白 + 大屏就是一块背光板，留 2% 灰反而让卡沿更稳。 */
-    val Card get() = c(0xFF0B0E14, 0xFFF9FAFD)
+    val Card get() = c(0xFF0B0E14, 0xFFF9FAFD, 0xFF17120C)
 
-    val BtnBg get() = c(0xF2F7FAFF, 0xFF101620)
-    val BtnFg get() = c(0xFF0C0F15, 0xFFFFFFFF)
+    /** 分类磁贴的底：比 Card 亮一档，给「本栏主色渐变」留出过渡空间 */
+    val TileBase get() = c(0xFF1A1F28, 0xFFF5F7FB, 0xFF231A11)
 
-    /** 存储卡片分段颜色，深浅色通用 */
-    val MeterApp get() = Color(0xFF5B8FC9)
-    val MeterCache get() = Color(0xFF8A7BD8)
-    val MeterFree get() = Color(0xFF35C07A)
-    val SwitchOn get() = Color(0xFF35C07A)
+    /** 图片还没解码完时的兜底色 / 由它派生边缘渐变。必须跟墙同色系，否则会先闪一块冷灰 */
+    val BlurBase get() = c(0xFF12151C, 0xFFF1F3F8, 0xFF1A140D)
+
+    /** 顶栏整条底（毛玻璃）、导航胶囊底（更淡一层）、顶栏玻璃胶囊 */
+    val NavBg get() = c(0xE60C0F15, 0xF2101620, 0xE617110A)
+    val NavPill get() = c(0x75090C12, 0x0E101620, 0x75140E07)
+    val Glass get() = c(0x85090C12, 0xE6FFFFFF, 0x85140E07)
+
+    val BtnBg get() = c(0xF2F7FAFF, 0xFF101620, 0xF2F7F1E6)
+    val BtnFg get() = c(0xFF0C0F15, 0xFFFFFFFF, 0xFF17110A)
+
+    /** 存储卡片分段颜色。暖夜版本压掉一点蓝，免得在暖底上单独亮成一块冷色 */
+    val MeterApp get() = c(0xFF5B8FC9, 0xFF5B8FC9, 0xFF6E8CBE)
+    val MeterCache get() = c(0xFF8A7BD8, 0xFF8A7BD8, 0xFFA084CE)
+    val MeterFree get() = c(0xFF35C07A, 0xFF35C07A, 0xFF46BD86)
+    val SwitchOn get() = c(0xFF35C07A, 0xFF35C07A, 0xFF46BD86)
 }
 
 /**
@@ -179,10 +213,15 @@ fun Wall(tints: List<Color>) {
             blob(0.46f * w, 1.50f * h, 0.72f * w, a2, if (d) 0.34f else 0.13f)
             drawRect(
                 Brush.verticalGradient(
-                    if (d) listOf(Color(0x1F090B10), Color(0xA606080B))
-                    /* 浅色这层是「顶部提亮」的白雾：原来 35% 白会把压暗过的墙面又提回去，
-                       减到 18% 才守得住整体明度，也只留一点柔光的方向感。 */
-                    else listOf(Color(0x2EFFFFFF), Color(0x1AE6ECF5)),
+                    /* 这层是墙面最后的压暗/提亮，必须跟墙同色温：原来只分深浅两支，
+                       暖夜接进来后如果还走深色那支冷黑，整屏会蒙上一层偏蓝的灰。 */
+                    when (C.mode) {
+                        C.Mode.Dark -> listOf(Color(0x1F090B10), Color(0xA606080B))
+                        C.Mode.Warm -> listOf(Color(0x1F110B06), Color(0xA6100C08))
+                        /* 浅色这层是「顶部提亮」的白雾：原来 35% 白会把压暗过的墙面又提回去，
+                           减到 18% 才守得住整体明度，也只留一点柔光的方向感。 */
+                        C.Mode.Light -> listOf(Color(0x2EFFFFFF), Color(0x1AE6ECF5))
+                    },
                 ),
             )
         }
@@ -525,7 +564,7 @@ fun RoundBtn(icon: ImageVector, onClick: () -> Unit, requester: FocusRequester? 
 fun GlassPill(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Row(
         modifier.height(26.dp).clip(CircleShape)
-            .background(if (C.dark) Color(0x85090C12) else Color(0xE6FFFFFF))
+            .background(C.Glass)
             .border(1.dp, C.Line, CircleShape)
             .padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,

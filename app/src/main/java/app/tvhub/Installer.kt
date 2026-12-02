@@ -41,6 +41,7 @@ sealed interface Job {
     data object Checking : Job
     data object Installing : Job
     data class Failed(val message: String) : Job
+    /** 被预检拦下、等用户决定（签名不同）：详情页据此给「先卸载再装 / 仍然尝试」的出口。 */
     data class Held(val message: String) : Job
 }
 
@@ -159,6 +160,9 @@ object Installer {
             .onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     }
 
+    /**
+     * @param force 用户看过「签名不同」的说明、选了「仍然尝试」：跳过签名预检，交给系统拒绝并回显原文
+     */
     fun start(ctx: Context, requested: App, force: Boolean = false) {
         /* 装哪个包以更新索引为准：catalog 里的 apks 是打包那天的，
            索引里才有最新 Release 的下载地址。没配置索引 / 没更新时原样返回。 */

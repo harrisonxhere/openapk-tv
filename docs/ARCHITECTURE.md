@@ -65,7 +65,7 @@ MainActivity.onCreate
 ### 2.2 派生字段
 
 - `App.streams`：在 `name + note + desc + repo + package + topics` 里正则匹配 IPTV / m3u8 / Stremio / 直播源 等词，
-  用于「隐藏直播类应用」开关（`Prefs.hideStreams`，默认 **true**）。
+  用于「隐藏 IPTV 与串流应用」开关（`Prefs.hideStreams`，默认 **false**；命中 305 / 3584 款，约 8.5%）。
 - `Catalog.visible`：`stars >= 10 || parentStars >= 10` 且未被隐藏。**页面一律用 `visible`，不要用 `apps`**（除了算总数）。
 - `App.runsHere`：`minSdk <= Build.VERSION.SDK_INT`，用来决定详情页能否装。
 - `pickApk(app)`：按 `Build.SUPPORTED_ABIS` 顺序找匹配 ABI，找不到退 `universal` → `any` → 第一个。
@@ -281,7 +281,7 @@ adb shell dumpsys power  | grep -A2 "Wake Locks"      # → SCREEN_BRIGHT_WAKE_L
 | 环节 | 落点 |
 |---|---|
 | 采集 | `tools/fetch_updates.py`：REST `releases/latest` 并发抓（8 线程），**0 次 APK 下载** |
-| 调度 | `.github/workflows/updates.yml`：每天一轮 + 每 6 小时一轮，按应用活跃度决定查谁（见下） |
+| 调度 | `.github/workflows/updates.yml`：每天两轮（避开整点）+ 每 6 小时一轮，按应用活跃度决定查谁（见下） |
 | 分发 | `updates.json.gz`（几十 KB）；地址写在 `gradle.properties` 的 `tvhub.updateIndexUrl`，构建期注入 `BuildConfig.UPDATE_INDEX_URL`，**留空 = 功能关闭、不发任何请求** |
 | 客户端 | `UpdateIndex`：先读 `filesDir/updates/updates.json` 缓存（开机即可显示），首帧后 2.5s 再联网，带 `If-None-Match`，304 直接结束 |
 
@@ -310,19 +310,30 @@ REST 的 `releases/latest` 按请求数计费（5000/小时），一个仓库 1 
 - 实际间隔 `iv` 自适应：发现新版 → 立刻回 1；连续没变化 → 翻倍，但不超过 `cap`。
   关键是「封的是**上限**不是**间隔**」——若统一封顶 7 天，高频应用发版后三轮没动静也会掉到 7 天档，
   就变成「所有应用一样慢」了。
-- 两轮分工：`due` 轮（每天）查所有到期的；`hot` 轮（每 6 小时）只查「刚发过版」的热层成员
+- 两轮分工：`due` 轮（每天两趟）查所有到期的；`hot` 轮（每 6 小时）只查「刚发过版」的热层成员
   （`h=true`，查完没变化即退层，单轮上限 400 个）。热层用独立标记而不是 `iv==1`，
   否则 cap=1 的那 1365 个会被 6 小时轮全查一遍。
+- **`due` 轮跑两趟**（UTC 03:17 / 15:43，见 `updates.yml`）：GitHub 的 schedule 在整点最容易被
+  延迟甚至丢弃，2026-12-01 的 03:00 那轮就整轮没跑。间隔都是整天的，第二趟几乎挑不出新到期的
+  （几个请求），却能当天补回来。
+- **`hot` 轮兼补漏**（`is_stale()`）：逾期超过「自身间隔 + 1 天」的应用，即使不在热层也顺手查掉，
+  上限 400 个、最久没查的优先。正常节奏下这条恒为假；新增它以后，即使每日轮被连吞两次，
+  最坏延迟也从 48 小时压到 6 小时。判据完全由已有的 `l` / `iv` 推出，状态文件格式不变。
 
 稳态约 **1900 次请求/天**（全量 3582，省约 47%），发现延迟：高频 ≤24 小时、低频 ≤7 天。
 
 `data/updates-state.json` 记录每个应用的 `{iv, l, t, s, h}`（间隔 / 上次检查 / 上次看到的 tag 哈希 /
 活跃度 / 热层），约 280KB，由 workflow 提交回仓库。**它必须入库**——Actions 每次是干净 checkout，
 丢了状态就会退化成每天全量。tag 只存 6 位哈希，够判断「变没变」。
+每轮会把「已经不在 catalog 里」的条目删掉（2026-12-01 第一次清时攒了 216 条孤儿）：
+它们不产生请求（挑人的循环走 catalog），但会让逾期排查全是噪音。
 
 **索引里没有 `versionCode`**：它必须下载 APK 才能拿到，而判断「有没有新版」只要 tag。
-`UpdateIndex.newer()` 只比 tag 的数字段（`v1.18.2` / `1.18.2` / `1.18.2-beta` 视为同一版，
-`+build` 元数据丢弃），任一边没有数字（`nightly`、`latest`）时**不报更新**——宁可漏报，不要天天误报。
+所以客户端判据是 `UpdateIndex.needsInstall(app, installed)` —— 比的是**已装版本 vs 目标版本**
+（`target(a)` = 索引 tag 优先，否则 catalog 的 version），不是「catalog vs 索引」：
+后者在装完索引那一版之后依然成立，于是「打开」永远显示成「更新」，点进去又下一个同样的包。
+版本号只比**公共前缀**（APK 的 versionName 常带 build 号 `1.2.3.456`，Release tag 只有 `v1.2.3`），
+两边都解析不出数字（`nightly`、`latest`）时退回 `versionCode` 比较 —— 宁可漏报，不要天天误报。
 
 合并走 `UpdateIndex.effective(app)`：命中更新时替换 `version / versionName / date / apks`，
 并把最新一条塞进 `releases`（详情页的版本脉络才不会停在旧版本）。
