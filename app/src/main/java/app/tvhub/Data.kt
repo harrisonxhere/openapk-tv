@@ -1042,8 +1042,6 @@ object Prefs {
         lang = file.getInt("lang", 0).coerceIn(Langs.all.indices)
         hideStreams = file.getBoolean("hideStreams", false)
         recents = file.getString("recents", "").orEmpty().split(RECENT_SEP).filter { it.isNotBlank() }.take(RECENT_MAX)
-
-        hideStreams = file.getBoolean("hideStreams", true)
         showNetTools = file.getBoolean("showNetTools", false)
         /* 旧版的 mirrorAuto 布尔迁到三档：当时手动关掉的算「直连」，其余交给「自动」按语言重判 */
         source = when {
@@ -1135,12 +1133,12 @@ object Warm {
         val hero = Hero.playlist()
         hero.forEach { tile(it) }
         val heroIds = hero.map { it.id }.toSet()
-        /* 与首页的 picks / recent 保持同一套取数，否则预热的是另一批 */
+        /* 首页/分类页实际会显示的几批图都备着：星标前 4（各分类首卡）、
+           「最近更新」两种口径、以及「每日发现」——否则预热的是另一批 */
         val home = Catalog.homeFeed
         home.filter { it.id !in heroIds }.sortedByDescending { it.stars }.take(4).forEach { tile(it) }
-        /* 「最近更新」两种口径都备着：预热启动时索引缓存可能还没读完，只按索引排会漏掉目录那一批 */
+        /* 索引缓存可能还没读完，只按索引排会漏掉目录那一批 */
         Catalog.recentUpdates().forEach { tile(it) }
-
         Catalog.dailyPicks(4, heroIds).forEach { tile(it.app) }
         home.sortedByDescending { it.date }.take(5).forEach { tile(it) }
 
