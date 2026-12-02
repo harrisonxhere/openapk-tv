@@ -946,6 +946,8 @@ private fun HotRow(a: App, modifier: Modifier = Modifier, onOpen: () -> Unit) {
                         thumb ?: bmp, null, Modifier.fillMaxSize().padding(4.dp),
                         contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
                     )
+                } else if (artLoading(a.art.banner, raw)) {
+                    SkeletonTile(Modifier.fillMaxSize())
                 } else NameCard(a)
             }
             Spacer(Modifier.width(16.dp))
@@ -992,6 +994,8 @@ private fun WideCard(
                         bmp, null, Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
                     )
+                } else if (artLoading(a.art.banner, raw)) {
+                    SkeletonTile(Modifier.fillMaxSize())
                 } else NameCard(a)
                 /* 热度胶囊：与「每日发现」行尾同一份 StarChip */
                 StarChip(a.stars, Modifier.align(Alignment.TopEnd).padding(9.dp))
@@ -1164,7 +1168,8 @@ private fun HeroArt(a: App) {
                     )
                 }
             }
-        } else NameCard(a)
+        } else if (!artLoading(a.art.banner, bmp)) NameCard(a)
+        /* 加载中：上面 bleed/edges 的中性底已经铺好，不再盖一张彩色兜底卡 */
     }
 }
 
@@ -1256,6 +1261,8 @@ private fun PosterCard(
                         Modifier.fillMaxSize().graphicsLayer { scaleX = if (f) 1.03f else 1f; scaleY = scaleX },
                         contentScale = ContentScale.Crop, filterQuality = FilterQuality.High,
                     )
+                } else if (artLoading(a.art.banner, raw)) {
+                    SkeletonTile(Modifier.fillMaxSize())
                 } else NameCard(a)
                 JobBar(job)
                 /* 已安装 / 可更新：原来只是左上角一个 6dp 的绿点，10-foot 下基本看不见，也分不出
@@ -2612,6 +2619,8 @@ private fun MoreRow(a: App, onOpen: () -> Unit) {
                             thumb ?: b, null, Modifier.fillMaxSize().padding(2.dp),
                             contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
                         )
+                    } else if (artLoading(a.art.banner, b)) {
+                        SkeletonTile(Modifier.fillMaxSize())
                     } else NameCard(a)
                 }
                 Spacer(Modifier.width(12.dp))
@@ -3446,6 +3455,27 @@ private fun art(url: String?, maxWidth: Int): ImageBitmap? {
     return bmp
 }
 
+/**
+ * 位图是否仍在加载中：有 URL、尚未确认坏图、但还没取到位图。
+ * 要和「确实没图」分开——后者（URL 为空 / 已知坏图）该走彩色兜底卡 [NameCard]，
+ * 只有真正加载中才铺骨架，避免图还没到就先闪一张鲜艳的彩色卡。
+ * 读 Images.epoch 订阅坏图集合：加载失败时要能从骨架切回彩色兜底。
+ */
+@Composable
+private fun artLoading(url: String?, bmp: ImageBitmap?): Boolean {
+    val epoch = Images.epoch
+    return remember(url, bmp, epoch) { url != null && !Images.knownBad(url) && bmp == null }
+}
+
+/**
+ * 图片加载中的骨架底：中性低饱和渐变，三套主题各有令牌，明暗接近不会显色时跳一下。
+ * 特意不用呼吸动画——一屏几十张卡跑 infiniteRepeatable 会持续重组，软渲染电视上代价太高。
+ */
+@Composable
+private fun SkeletonTile(modifier: Modifier = Modifier) {
+    Box(modifier.background(Brush.linearGradient(listOf(C.TileBase, C.BlurBase))))
+}
+
 @Composable
 private fun MaskedArt(bmp: ImageBitmap, maskStart: Float, maskEnd: Float) {
     Box(
@@ -3765,12 +3795,11 @@ private fun tileRadius(shortSide: Dp): Dp = (shortSide * 0.25f).coerceIn(8.dp, 2
 private fun tileShape(shortSide: Dp): RoundedCornerShape = RoundedCornerShape(tileRadius(shortSide))
 
 /**
- * 没有横幅时的兜底卡。
+ * 没有横幅时的兜底卡：从应用图标里取主色相，整块铺成同色系的柔和渐变底，
+ * 让每张「只有图标」的卡片自带一种颜色，而不是统一的灰白块。
  *
- * 图标没到位之前只铺中性骨架色（C.TileBase → C.BlurBase 的微弱渐变），不再先闪一张
- * 高饱和彩色卡 —— 首屏几十张一起取色时那一片鲜艳色块太抢眼。等图标到位，再按主色相
- * 淡入彩色底 + 柔光，让「只有图标」的卡片最终仍自带一种颜色。
- * 确实没有图（absent）的也停在骨架色，只把应用名当主视觉。
+ * 三态分开：[absent]（确实没图）保持彩色渐变 + 应用名；正在加载时先铺中性骨架，
+ * 图到位再淡入彩色。只有"正在加载"这一态用骨架，不能把没图的也刷成灰块。
  */
 @Composable
 private fun NameCard(app: App) {
@@ -3785,18 +3814,17 @@ private fun NameCard(app: App) {
     /* 图到位时淡入，避免硬切；这个 appear 同时驱动骨架色 → 彩色的过渡 */
     val appear by animateFloatAsState(if (icon != null) 1f else 0f, tween(180), label = "iconIn")
 
-    /* 骨架底：中性、低饱和，三套主题各有对应令牌，明暗接近不会在显色时闪一下 */
-    val skeletonTop = C.TileBase
-    val skeletonBottom = C.BlurBase
-    /* 深色：低明度深色块；浅色：高明度淡彩。两端拉开一点，渐变才看得见 */
+    /* 确实没图：彩色渐变 + 应用名。加载中：中性骨架底。到位：淡入彩色 */
     val colorTop = hsv(hue, if (dark) 0.50f else 0.30f, if (dark) 0.38f else 1f)
     val colorBottom = hsv(hue, if (dark) 0.40f else 0.15f, if (dark) 0.20f else 1f)
     /* 图标背后的柔光，避免大面积纯色看起来发平 */
     val glow = hsv(hue, if (dark) 0.72f else 0.60f, if (dark) 0.62f else 1f)
         .copy(alpha = if (dark) 0.26f else 0.26f)
-    /* 加载中（以及确实没图）停在骨架色，图标到位才淡入彩色 */
-    val top = lerp(skeletonTop, colorTop, appear)
-    val bottom = lerp(skeletonBottom, colorBottom, appear)
+    /* 加载中停在骨架色；确实没图(absent)直接彩色；到位随 appear 淡入。
+       absent 优先于 loading——坏图会被 knownBad 标掉，此时两个都是 true，要按彩色兜底算 */
+    val tint = if (absent) 1f else appear
+    val top = lerp(C.TileBase, colorTop, tint)
+    val bottom = lerp(C.BlurBase, colorBottom, tint)
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Brush.linearGradient(listOf(top, bottom))),

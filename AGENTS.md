@@ -265,9 +265,10 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
 4. **顶栏与内容区不能共用一个 `FocusRequester`**（`navReq` 与 `handoff.target` 是两套）。共用会导致进设置页后焦点卡在顶栏、按 OK 无反应。
 5. **浅色主题白卡贴白底**：靠 `Modifier.cardShadow()` 分层，深色下它返回原 Modifier。删掉就一片糊。
 6. **白底 banner 取色会得到炭黑**：`vivid()` 会按色相提纯 + 钳位饱和度/明度（`FALLBACK_HUES = 6f/174f/226f` 红/青/蓝）。不要直接用 `meanColor`。
-   反过来，**图还没加载出来时不要显色**：`NameCard` 在 `icon == null` 阶段只铺 `C.TileBase → C.BlurBase`
-   的中性骨架色，用 `appear` 插值到主色相渐变（2026-12-02，`DECISIONS.md` §25）。别把 `iconHue()` 的兜底
-   色相提前铺上 —— 首屏几十张卡会一起闪出高饱和彩色。
+   注意区分两种"没图"（2026-12-02，`DECISIONS.md` §25）：**确实没图**（`url == null` / `Images.knownBad`）走
+   彩色兜底卡 `NameCard`（`iconHue()` 的兜底色相铺渐变 + 应用名），这是刻意保留的；**只有加载中**
+   （有 URL、位图未到、非坏图）才走 `artLoading()` → `C.TileBase → C.BlurBase` 中性骨架。别把这两种
+   混为一谈：把没图的应用刷成灰块会丢掉"每张卡自带一种颜色"，把加载中的刷成彩色则首屏几十张一起显色。
 7. **分类磁贴背景字标必须模糊**：做法是取 `art(url, 32)` 的 32px 缩略图再 `Crop` 放大，天然糊。改成清晰图会和前景房间名打架。
 8. **详情页横幅高度**：左列 `fillMaxHeight()`，横幅 `weight(1f)`，`590dp = 720 - 30(下边距) - 70(起始偏移)`。改这两处数字要同步，否则底部留死白或溢出。
 9. **`Fmt.gbNum()` 返回纯数字**，单位在字符串资源里拼。之前用 `gb().substringBefore(" GB")` 依赖英文字面量，切中文就崩。
