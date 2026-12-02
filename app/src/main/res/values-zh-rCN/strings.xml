@@ -240,8 +240,8 @@
     <!-- v8 玻璃浮层设计 -->
     <string name="hero_kick">编辑精选 · 本周</string>
     <string name="hero_install">安装</string>
-    <string name="sec_today">今天试试</string>
-    <string name="sec_today_sub">每天换一批</string>
+    <string name="sec_daily">每日发现</string>
+    <string name="sec_daily_sub">四个分类，各挑一款</string>
     <string name="sec_pick">精选</string>
     <string name="sec_sub">%1$d 款 · %2$s</string>
     <string name="sec_sort_all">按%1$s · 目录共 %2$s 款</string>

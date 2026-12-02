@@ -627,7 +627,7 @@ private fun BoxScope.HomeScreen(
             Triple(g, all.sortedByDescending { it.stars }.take(4), all.size)
         }
     }
-    /* 右栏「今天试试」：每天换一批 4 款，各来自不同分类。
+    /* 右栏「每日发现」：每天换一批 4 款，各来自不同分类。
        以前这里是「按星标取前 4」，而那 4 款恰好都是各自分类栏的首卡 ——
        同一屏上同样四个应用出现两次；换成「更新最勤」又和下面「最近更新」撞语义
        （都在说新鲜）。所以这一栏干脆换个目的：让目录里 98% 见不到的应用有机会露面。
@@ -672,10 +672,10 @@ private fun BoxScope.HomeScreen(
                         Modifier.fillMaxWidth().height(24.dp),
                         verticalAlignment = Alignment.Bottom,
                     ) {
-                        T(str(R.string.sec_today), 18.sp, weight = FontWeight.Bold, tight = true)
+                        T(str(R.string.sec_daily), 18.sp, weight = FontWeight.Bold, tight = true)
                         Spacer(Modifier.width(11.dp))
                         T(
-                            str(R.string.sec_today_sub),
+                            str(R.string.sec_daily_sub),
                             13.sp, Modifier.padding(bottom = 2.dp), color = C.Fg3,
                         )
                     }
@@ -868,7 +868,7 @@ private fun StarChip(stars: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** 「今天试试」单行：横幅缩略 + 名称/副标 + 星标胶囊 */
+/** 「每日发现」单行：横幅缩略 + 名称/副标 + 星标胶囊 */
 @Composable
 private fun HotRow(a: App, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     val raw = art(a.art.banner, 480)
@@ -940,7 +940,7 @@ private fun WideCard(
                         contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
                     )
                 } else NameCard(a)
-                /* 热度胶囊：与「今天试试」行尾同一份 StarChip */
+                /* 热度胶囊：与「每日发现」行尾同一份 StarChip */
                 StarChip(a.stars, Modifier.align(Alignment.TopEnd).padding(9.dp))
             }
             Spacer(Modifier.height(8.dp))

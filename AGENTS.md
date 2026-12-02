@@ -319,7 +319,7 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
   否则 arm64 电视会按 ABI 拿到手机包（包名不同，等于装成另一个应用）
 - 新增 `tools/fetch_art.py`：按仓库树补截图（横屏优先、最多 5 张），每仓库 1 次请求；
   匿名 60 次/小时，全量 3,500+ 要带 `--token`。口径见 `DECISIONS.md` §12
-- 首页右栏从「星标前 4」换成每日轮换的「今天试试」（`Catalog.dailyPicks`）：
+- 首页右栏从「星标前 4」换成每日轮换的「每日发现」（`Catalog.dailyPicks`）：
   原来的 4 款恰好都是分类栏首卡，同一屏重复；换成「更新最勤」又和「最近更新」撞语义。
   现在按「日期 + id」稳定哈希每天换 4 款、各来自不同分类，见 `DECISIONS.md` §13
 
