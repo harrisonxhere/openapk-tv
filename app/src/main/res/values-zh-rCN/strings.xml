@@ -243,10 +243,10 @@
     <!-- v8 玻璃浮层设计 -->
     <string name="hero_kick">编辑精选 · 本周</string>
     <string name="hero_install">安装</string>
-    <string name="sec_hot">最多星标</string>
+    <string name="sec_daily">每日发现</string>
+    <string name="sec_daily_sub">四个分类，各挑一款</string>
     <string name="sec_pick">精选</string>
     <string name="sec_sub">%1$d 款 · %2$s</string>
-    <string name="sec_sub_short">按 GitHub 星标排序</string>
     <string name="sec_sort_all">按%1$s · 目录共 %2$s 款</string>
     <string name="sort_stars">星标</string>
     <string name="sort_date">更新时间</string>
@@ -309,6 +309,10 @@
     <string name="set_language_sub">跟随系统，或固定一种</string>
     <string name="lang_system">跟随系统</string>
     <string name="lang_picker_sub">%1$d 个选项 · 按 OK 切换，返回键取消</string>
+    <string name="set_nettools">显示 VPN 与网络工具</string>
+    <string name="set_nettools_sub">关闭时目录里隐藏这 %1$d 款，首页、分类、搜索都不出现</string>
+    <string name="toast_nettools_shown">已显示 %1$d 款网络工具 · 分类 › 系统</string>
+    <string name="toast_nettools_hidden">已隐藏 %1$d 款网络工具</string>
     <string name="set_cache_sub">已缓存安装包 %1$s</string>
     <string name="set_check">检查更新</string>
     <string name="set_check_sub">当前 v%1$s · 今天已检查</string>

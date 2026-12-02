@@ -69,6 +69,21 @@ HOT_LIMIT = 400        # 单次 hot 轮上限。首次部署时 catalog 落后�
                        # 会有一大批同时判为「发现新版」而挤进热层，这里兜一下
 SWEEP_LIMIT = 400      # 单次 hot 轮「补漏」上限，见 is_stale()
 
+# 大屏变体：同一个仓库既发手机包、又发 TV / 车机包时，电视上要装的是后者。
+# 两者的包名往往不同（如 BiliMusic：手机 app.bilimusic.mobile / 大屏 app.bilimusic.large），
+# 只按 ABI 挑会拿到手机包 —— 用户点「更新」装出来的是另一个应用，预览图还是手机版布局。
+# 判据只认名字里的分隔边界，避免 `activetv`、`smartviewtv` 这类词段误命中：
+#   `android-tv` / `-tv` / `_tv` / `TV-` / `BitChordTV` / `large` / `LargeScreen` / `leanback`
+# 词按小写匹配（`LargeScreen`、`ANDROID-TV` 都算），驼峰粘连的 `BitChordTV` 另用
+# 大写一支兜住 —— 这一支不能开 ignorecase，否则 `activetv` 又会被算成大屏包。
+TV_WORD = re.compile(r"large|leanback|android[-_ ]?tv|(?:^|[^a-z])tv(?:[^a-z]|$)")
+TV_CAMEL = re.compile(r"TV(?![a-z])")
+
+
+def is_tv_variant(name):
+    n = name or ""
+    return bool(TV_WORD.search(n.lower()) or TV_CAMEL.search(n))
+
 
 def abi_of(name):
     n = name.lower()
@@ -114,7 +129,12 @@ def compare(remote, local):
 
 
 def pick_apks(assets):
-    """只留 .apk，按 ABI 优先级排序，最多 3 个（一个应用给电视装的包不会更多）"""
+    """只留 .apk，按 ABI 优先级排序，最多 3 个（一个应用给电视装的包不会更多）。
+
+    同一个 Release 里既有大屏包、也有手机包时，**先筛成大屏包再排 ABI** ——
+    否则 arm64 电视一定会拿到手机包（ABI 优先级把手机包排在前面），
+    客户端还会信它：`UpdateIndex.effective()` 直接用索引里的 apk 覆盖 catalog 的，
+    结果「更新」装出另一个包名的应用。"""
     apks = []
     for a in assets or []:
         name = a.get("name") or ""
@@ -128,6 +148,9 @@ def pick_apks(assets):
                 "size": a.get("size") or 0,
             }
         )
+    tv = [a for a in apks if is_tv_variant(a["name"])]
+    if tv:
+        apks = tv
     apks.sort(key=lambda x: ABI_ORDER.index(x["abi"]) if x["abi"] in ABI_ORDER else 99)
     return apks[:3]
 

@@ -275,7 +275,39 @@ object Catalog {
 
     private val STREAMS = Regex("iptv|\\bm3u8?\\b|xtream|debrid|torbox|torrserv|stremio|cloudstream|live ?tv\\b|电视直播|直播源|tvbox", RegexOption.IGNORE_CASE)
 
-    fun shown(a: App) = !(Prefs.hideStreams && a.streams)
+    /** 上游房间名：VPN 类工具全在这一个房间里，隐藏时按它整批摘掉（见 [Prefs.showNetTools]） */
+    const val ROOM_VPN = "VPN & network"
+
+    /**
+     * 名字/包名里直接写着 VPN、代理协议的那些。
+     *
+     * 房间判定漏得掉两类：SkiVPN 被上游标成 `Other`，v2rayV 被标成 `Launchers`。
+     * 只看房间的话，开关关了它们在搜索结果里还照常出现，看起来就像开关没生效。
+     * 只看名字又会漏掉 Lantern / Karing / FClash 这些不带关键词的，所以两个条件取并集。
+     * 不拿 desc 匹配：RemovedDPI 的说明是「不用 VPN 也能绕过 DPI 封锁」，那反而会误伤。
+     */
+    private val NET_TOOL_NAME = Regex(
+        "vpn|clash|mihomo|v2ray|xray|shadowsocks|sing-?box|hiddify|wireguard|trojan|\\bproxy\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isNetTool(a: App) = a.room == ROOM_VPN || NET_TOOL_NAME.containsMatchIn(a.name + " " + a.pkg)
+
+    /**
+     * 会被 [Prefs.showNetTools] 摘掉的条数。
+     *
+     * 不是房间里全部 233 条：目录门禁（[MIN_STARS]）与 [Prefs.hideStreams] 本来就在挡一批，
+     * 实际能看到的只有 149（另两条名字带 vpn 但房间标错，一起算上）。设置页的副标写这个数，
+     * 才与分类页「VPN 与网络」胶囊上的一致；写成 233 会让人以为点开能数到 233 款。
+     */
+    val netToolCount: Int
+        get() = apps.count {
+            isNetTool(it) && !(Prefs.hideStreams && it.streams) &&
+                (isSelf(it) || it.stars >= MIN_STARS || it.parentStars >= MIN_STARS)
+        }
+
+    fun shown(a: App) =
+        !(Prefs.hideStreams && a.streams) && (Prefs.showNetTools || !isNetTool(a))
 
     /* 目录末条是本应用自己（跑分只有几颗星），星标门槛对它不成立：
        卡在 MIN_STARS 下面会让「全站 N 款」与实际能翻到的条目差一条，
@@ -306,6 +338,69 @@ object Catalog {
             .sortedByDescending { it.date }
         val rest = pool.filter { a -> fresh.none { it.id == a.id } }.sortedByDescending { it.date }
         return (fresh + rest).take(n)
+    }
+
+    /* ---------------- 首页「每日发现」 ----------------
+
+       每天换一批 4 款，给目录里翻不到的条目一个露面的机会。
+       首页总共只放得下 ~65 个位置（主推 8 + 右栏 4 + 最近更新 5 + 12 栏 × 4），
+       分母 3,584，中位星标是 2 —— 长尾原本永远见不到。
+
+       所以它刻意跟别处反过来挑：**星标不高**（50–2,000）、近期还在更新、有横幅、
+       本机装得上。排法不用随机数（每次重组都会跳），而是「日期 + id」的稳定哈希：
+       同一天内顺序固定，跨天整批换人。
+
+       两个刻意的取舍：
+       - 不依赖更新索引：离线 / 索引没拉到时，这一栏照样每天换（日期是本地算的）；
+       - 一组只取一个：4 张卡来自 4 个不同分类，看起来像人挑的，不像按分数筛的。 */
+    const val PICK_MIN_STARS = 50
+    const val PICK_MAX_STARS = 2_000
+    const val PICK_DAYS = 90L
+
+    data class Pick(val app: App, val last: String)
+
+    fun dailyPicks(limit: Int = 4, exclude: Set<String> = emptySet(),
+                   day: String = LocalDate.now().toString()): List<Pick> {
+        val pool = homeFeed.filter {
+            !it.archived && it.id !in exclude && it.runsHere && it.art.banner != null
+        }
+        if (pool.isEmpty()) return emptyList()
+
+        /* 近 PICK_DAYS 天有过发布：死项目不进「试试」，否则点进去是两年前的版本。
+           窗口以数据里最新的发布日为准，不是 System 当前时间：索引没拉到 / 离线时
+           目录是死快照，用今天当锚，越久这栏越空，半年后就只剩空气。 */
+        var ref = generated.ifEmpty { "0000-00-00" }
+        for (a in pool) {
+            if (a.date > ref) ref = a.date
+            for (r in a.releases) if (r.date > ref) ref = r.date
+        }
+        val cut = runCatching {
+            LocalDate.parse(ref.take(10)).minusDays(PICK_DAYS).toString()
+        }.getOrDefault("")
+
+        val seed = day.hashCode()
+        val scored = pool.mapNotNull { a ->
+            val last = a.releases.firstOrNull()?.date?.takeIf { it > a.date } ?: a.date
+            if (last < cut) return@mapNotNull null
+            /* 拆位混合：单纯 hashCode 相加会让同一作者 / 同一前缀的 id 挤在一起 */
+            val h = (a.id.hashCode() * 0x9E3779B1.toInt()) xor (seed * 0x85EBCA6B.toInt())
+            Triple(h ushr 1, last, a)
+        }.sortedBy { it.first }
+
+        /* 两轮：先只从星标区间内挑（这才是「中小项目」的定义），
+           一轮下来凑不满 4 个不同分类，才放开区间补齐 —— 别让栏位空着。
+           两轮都按同一个哈希序走，所以放宽时挑的仍是「今天的」那批，不会退化成按目录顺序取。 */
+        val out = ArrayList<Pick>(limit)
+        val groups = HashSet<String>(limit)
+        for (pass in 0..1) {
+            for ((_, last, a) in scored) {
+                val inRange = a.stars in PICK_MIN_STARS..PICK_MAX_STARS
+                if (inRange != (pass == 0)) continue
+                if (groups.add(a.group)) out += Pick(a, last)
+                if (out.size >= limit) return out
+            }
+        }
+        return out
     }
 
     fun forksOf(a: App): List<App> = forkIndex[a.repo].orEmpty()
@@ -857,6 +952,30 @@ object Prefs {
         file.edit().putString("recents", "").apply()
     }
 
+    /* ---------- VPN 与网络工具 ----------
+
+       目录里有 233 款 VPN / 代理客户端（全部落在上游 room = `VPN & network`）。
+       电视装在客厅，家里多半不是只给一个人用：开机就是首页，主推和「每日发现」里
+       混进一张代理工具的卡，对多数人是噪声。所以默认**不露出**这一类，
+       要装的人去设置里把开关打开，分类 › 系统 › VPN 与网络 就回来了。
+
+       只摘这一类，不动 Tools / Files & downloads：那两组是正经工具，与网络无关。 */
+    var showNetTools by mutableStateOf(false)
+        private set
+
+    fun toggleNetTools() {
+        showNetTools = !showNetTools
+        file.edit().putBoolean("showNetTools", showNetTools).apply()
+    }
+
+    /**
+     * 过滤条件的合并键，给 UI 的 `remember(...)` 用。
+     *
+     * 目录过滤挂在 [Catalog.shown] 上，而 `Catalog.visible` 不是 State —— 单靠它
+     * 不会触发重组。组合期间读这两个 State 就能建立订阅，key 变化时各处重算。
+     */
+    val filterKey: Int get() = (if (hideStreams) 1 else 0) or (if (showNetTools) 2 else 0)
+
     /* ---------- 下载源：0 自动 / 1 直连 GitHub / 2 国内镜像（见 Mirror） ---------- */
     const val SOURCE_AUTO = 0
     const val SOURCE_GITHUB = 1
@@ -923,6 +1042,9 @@ object Prefs {
         lang = file.getInt("lang", 0).coerceIn(Langs.all.indices)
         hideStreams = file.getBoolean("hideStreams", false)
         recents = file.getString("recents", "").orEmpty().split(RECENT_SEP).filter { it.isNotBlank() }.take(RECENT_MAX)
+
+        hideStreams = file.getBoolean("hideStreams", true)
+        showNetTools = file.getBoolean("showNetTools", false)
         /* 旧版的 mirrorAuto 布尔迁到三档：当时手动关掉的算「直连」，其余交给「自动」按语言重判 */
         source = when {
             file.contains("source") -> file.getInt("source", SOURCE_AUTO)
@@ -1013,11 +1135,13 @@ object Warm {
         val hero = Hero.playlist()
         hero.forEach { tile(it) }
         val heroIds = hero.map { it.id }.toSet()
-        /* 与 HomeShelf 里的 hot / recent 保持同一套排序，否则预热的是另一批 */
+        /* 与首页的 picks / recent 保持同一套取数，否则预热的是另一批 */
         val home = Catalog.homeFeed
         home.filter { it.id !in heroIds }.sortedByDescending { it.stars }.take(4).forEach { tile(it) }
         /* 「最近更新」两种口径都备着：预热启动时索引缓存可能还没读完，只按索引排会漏掉目录那一批 */
         Catalog.recentUpdates().forEach { tile(it) }
+
+        Catalog.dailyPicks(4, heroIds).forEach { tile(it.app) }
         home.sortedByDescending { it.date }.take(5).forEach { tile(it) }
 
         /* 分类页：按一级分类预热（other 垫底）。

@@ -242,7 +242,7 @@ fun TvHub() {
 
     // 必须等目录加载完再算：否则 remember 会把「空列表」缓存下来，首屏永远是空的
     // Images.epoch 也进 key：某张横幅被判定取不到时要能把这一项从主推位换掉
-    val hero = remember(Catalog.apps.size, Prefs.hideStreams, Images.epoch) { Hero.playlist() }
+    val hero = remember(Catalog.apps.size, Prefs.filterKey, Images.epoch) { Hero.playlist() }
     // 只跟数量绑定：坏图被替换时列表内容会变，但游标不该跟着跳回起点
     var heroIdx by remember(hero.size) { mutableIntStateOf(Hero.start(hero.size)) }
     var heroFocus by remember { mutableStateOf(false) }
@@ -664,11 +664,8 @@ private fun BoxScope.HomeScreen(
 ) {
     if (hero.isEmpty()) return
 
-    val pool = remember(Prefs.hideStreams) { Catalog.homeFeed }
-    val hot = remember(hero, Prefs.hideStreams) {
-        pool.filter { a -> hero.none { it.id == a.id } }.sortedByDescending { it.stars }.take(4)
-    }
-    val recent = remember(Prefs.hideStreams, UpdateIndex.epoch) {
+    val pool = remember(Prefs.filterKey) { Catalog.homeFeed }
+    val recent = remember(Prefs.filterKey, UpdateIndex.epoch) {
         /* 索引到了（epoch 变）要重算：这一行读的是「比内置目录新的 Release」，见 Catalog.recentUpdates */
         Catalog.recentUpdates()
     }
@@ -676,12 +673,23 @@ private fun BoxScope.HomeScreen(
        顺序也照抄 GROUP_KEYS（「其它」压最后），不按数量重排。
        这样首页看到的 12 栏、名字、先后，与分类页的 12 个磁贴一一对应。
        每栏星标前 4，附带该分类的可见总数（副标用）。 */
-    val shelves = remember(Prefs.hideStreams) {
+    val shelves = remember(Prefs.filterKey) {
         val byGroup = pool.groupBy { it.group }
         (GROUP_KEYS + GROUP_OTHER).mapNotNull { g ->
             val all = byGroup[g] ?: return@mapNotNull null
             Triple(g, all.sortedByDescending { it.stars }.take(4), all.size)
         }
+    }
+    /* 右栏「每日发现」：每天换一批 4 款，各来自不同分类。
+       以前这里是「按星标取前 4」，而那 4 款恰好都是各自分类栏的首卡 ——
+       同一屏上同样四个应用出现两次；换成「更新最勤」又和下面「最近更新」撞语义
+       （都在说新鲜）。所以这一栏干脆换个目的：让目录里 98% 见不到的应用有机会露面。
+       同一天内顺序固定（按 日期+id 的哈希），跨天整批换人。 */
+    val picks = remember(hero, recent, shelves, Prefs.filterKey) {
+        val seen = hero.mapTo(HashSet()) { it.id }
+        recent.mapTo(seen) { it.id }
+        shelves.mapTo(seen) { it.second.first().id }
+        Catalog.dailyPicks(4, seen)
     }
 
     /* 焦点换行时把整行对齐到视口顶部。LazyColumn 自带的 bringIntoView 只保证
@@ -717,19 +725,19 @@ private fun BoxScope.HomeScreen(
                         Modifier.fillMaxWidth().height(24.dp),
                         verticalAlignment = Alignment.Bottom,
                     ) {
-                        T(str(R.string.sec_hot), 18.sp, weight = FontWeight.Bold, tight = true)
+                        T(str(R.string.sec_daily), 18.sp, weight = FontWeight.Bold, tight = true)
                         Spacer(Modifier.width(11.dp))
                         T(
-                            str(R.string.sec_sub_short),
+                            str(R.string.sec_daily_sub),
                             13.sp, Modifier.padding(bottom = 2.dp), color = C.Fg3,
                         )
                     }
-                    hot.forEachIndexed { i, a ->
+                    picks.forEachIndexed { i, p ->
                         HotRow(
-                            a = a,
+                            a = p.app,
                             modifier = Modifier.offset(x = 0.dp, y = (38 + i * 78).dp)
                                 .fillMaxWidth().height(72.dp),
-                        ) { openDetail(a.id) }
+                        ) { openDetail(p.app.id) }
                     }
                 }
             }
@@ -896,7 +904,24 @@ private fun ViewAllCard(
     }
 }
 
-/** 本周热门单行：横幅缩略 + 名称/副标 + 热度 */
+/** 星标胶囊：金色星形 + 深色圆角底 + 白色数字。
+    右栏行尾与最近更新卡片右上角共用这一份 —— 之前行尾是裸数字，同一屏里
+    两个「星标」一个带星形一个不带，看着像两种东西。深色底是刻意的：
+    它要能压在任意封面图上（最近更新），行尾也照抄同一块，才叫同一个组件。 */
+@Composable
+private fun StarChip(stars: Int, modifier: Modifier = Modifier) {
+    Row(
+        modifier.height(21.dp).clip(CircleShape).background(Color(0x990A0D13))
+            .padding(horizontal = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Ico(Icons.Star, 10.dp, Color(0xFFF5B942))
+        Spacer(Modifier.width(3.dp))
+        T(Fmt.stars(stars), 11.sp, color = Color.White, weight = FontWeight.SemiBold)
+    }
+}
+
+/** 「每日发现」单行：横幅缩略 + 名称/副标 + 星标胶囊 */
 @Composable
 private fun HotRow(a: App, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     val raw = art(a.art.banner, 480)
@@ -936,7 +961,7 @@ private fun HotRow(a: App, modifier: Modifier = Modifier, onOpen: () -> Unit) {
                 )
             }
             Spacer(Modifier.width(12.dp))
-            T(Fmt.stars(a.stars), 13.sp, color = if (f) C.HiFg else C.Fg2)
+            StarChip(a.stars)
         }
     }
 }
@@ -968,17 +993,8 @@ private fun WideCard(
                         contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
                     )
                 } else NameCard(a)
-                /* 热度胶囊 */
-                Row(
-                    Modifier.align(Alignment.TopEnd).padding(9.dp).height(21.dp)
-                        .clip(CircleShape).background(Color(0x990A0D13))
-                        .padding(horizontal = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Ico(Icons.Star, 10.dp, Color(0xFFF5B942))
-                    Spacer(Modifier.width(3.dp))
-                    T(Fmt.stars(a.stars), 12.sp, color = Color.White, weight = FontWeight.SemiBold)
-                }
+                /* 热度胶囊：与「每日发现」行尾同一份 StarChip */
+                StarChip(a.stars, Modifier.align(Alignment.TopEnd).padding(9.dp))
             }
             Spacer(Modifier.height(8.dp))
             T(
@@ -1306,8 +1322,8 @@ private fun BoxScope.CatsScreen(openRoom: (String) -> Unit, handoff: FocusHandof
        「其它」是第 13 个入口，塞进 4 列会单独占一行、右边空三格，
        所以压成一张通栏矮卡（92 高，574..666）：卡片语言与上面 12 格完全一致，
        只是宽高比不同 —— 图标胶囊、标题、数量、取色渐变、圆角、聚焦环全部同一套。 */
-    val groups = remember(Prefs.hideStreams) { GROUP_KEYS.map { it to appsOfGroup(it).size } }
-    val otherCount = remember(Prefs.hideStreams) { appsOfGroup(GROUP_OTHER).size }
+    val groups = remember(Prefs.filterKey) { GROUP_KEYS.map { it to appsOfGroup(it).size } }
+    val otherCount = remember(Prefs.filterKey) { appsOfGroup(GROUP_OTHER).size }
     val gap = 18.dp
     /* 一级页：顶栏在 4..52，页头 72..114，正文 130 起（与首页同一套纵向节奏） */
     Column(Modifier.at(0, 130).width(1152.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -1372,7 +1388,7 @@ private fun RoomTile(
     requester: FocusRequester? = null,
     wide: Boolean = false,
 ) {
-    val top = remember(key, Prefs.hideStreams) { appsOfGroup(key).firstOrNull() }
+    val top = remember(key, Prefs.filterKey) { appsOfGroup(key).firstOrNull() }
     val bmp = art(top?.art?.banner, 32)
     /* 头号应用的横幅经常是深色图，取均值接近纯黑 → 磁贴整块发黑。
        亮度不够时换成该分类的主色，保证 12 个格子各有各的色相 */
@@ -1486,7 +1502,7 @@ private fun BoxScope.RoomScreen(
 ) {
     val ctx = LocalContext.current
     val tick = Device.tick
-    val apps = remember(room, Prefs.hideStreams) { appsOfGroup(room) }
+    val apps = remember(room, Prefs.filterKey) { appsOfGroup(room) }
 
     /* 二级分类（数据层的 `sub`，默认等于上游 room）：影视 = 在线视频 / 视频播放器，
        系统 = 工具 / VPN 与网络 / 文件与下载……只有一个 sub 的组没有细分价值，不挂 chips。
@@ -1883,7 +1899,7 @@ private fun BoxScope.SearchScreen(
     val q = query.trim()
     /* L.rev 进 key：分类名和简介都跟着界面语言走，换了语言要重算 */
     val rev = L.rev
-    val hits = remember(q, Prefs.hideStreams, Summaries.epoch, rev) {
+    val hits = remember(q, Prefs.filterKey, Summaries.epoch, rev) {
         if (q.isEmpty()) emptyList()
         else Catalog.visible.filter { matches(it, q) }.sortedByDescending { it.stars }
     }
@@ -2335,7 +2351,9 @@ private fun BoxScope.DetailScreen(
             /* 推荐：细线列表，聚焦时才浮出胶囊。
                区块撑满基线以下的高度（与左栏横幅等长）：标题贴顶、列表贴底，
                多出来的空间自动落在标题与第一行之间，上下两端都跟横幅对齐 */
-            val sameCnt = Catalog.apps.count { it.room == app.room && it.id != app.id }
+            /* 与 [moreOf] 同一口径（visible）：隐藏网络工具后，从这里点进来的 VPN 应用
+               不该显示「同房间 232 款」而下面一条都没有 */
+            val sameCnt = Catalog.visible.count { it.room == app.room && it.id != app.id }
             val more = moreOf(app)
             Column(
                 Modifier.fillMaxWidth().weight(1f),
@@ -2674,6 +2692,8 @@ private fun BoxScope.SettingsScreen(
         onPrimary = {
             Prefs.useTheme(0); Prefs.useLang(0); Prefs.useSource(Prefs.SOURCE_AUTO)
             if (!Prefs.hideStreams) Prefs.toggleStreams()
+            /* 恢复默认也要把「显示 VPN 与网络工具」一起复位，否则点完发现 VPN 还在 */
+            if (Prefs.showNetTools) Prefs.toggleNetTools()
             confirmReset = false
             toast(str(R.string.toast_reset))
         },
@@ -2759,6 +2779,11 @@ private fun BoxScope.SettingsScreen(
             },
             onClick = { langBack = true; pickLang = true },
         )
+        /* 两列行有个坑：从满宽行按 DOWN 时，左右两列的中心到它等距，Compose 的焦点搜索
+           一路走右列 —— 左列（「显示 VPN 与网络工具」「清理缓存」「关于」）等于按不到，
+           用户遥控器上就是「这行打不开」。这里把从「下载源」下来的第一脚改到左列；
+           左列纵向是对齐的，进了左列就能一路走到底（想切右边按 RIGHT）。 */
+        val vpnReq = remember { FocusRequester() }
         SetRow(
             title = str(R.string.set_mirror),
             /* 从整行往下按，落到下一行**左**边那一格。几何焦点在「整行 → 两格」这一步会选右边那格
@@ -2790,14 +2815,35 @@ private fun BoxScope.SettingsScreen(
            「主推位自动轮播」同日删：关掉之后主推位没有任何别的换图手段（只有轮播会推 heroCursor），
            等于永久锁死在一张图上 —— 那不是一个开关，是一个残缺状态。而「用户正看着这张要按 OK」
            这种真需要停下来的场景，已经由「焦点落在大卡上就暂停」覆盖了。 */
-        SetRow(
-            title = str(R.string.set_streams),
-            sub = str(R.string.set_streams_sub),
-            height = 68.dp,
-            requester = streamsReq,
-            control = { Switch(Prefs.hideStreams, f = it) },
-            onClick = { Prefs.toggleStreams() },
-        )
+        val vpnCount = remember { Catalog.netToolCount }
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            SetRow(
+                title = str(R.string.set_streams),
+                sub = str(R.string.set_streams_sub),
+                modifier = Modifier.weight(1f),
+                height = 68.dp,
+                requester = streamsReq,
+                control = { Switch(Prefs.hideStreams, f = it) },
+                onClick = { Prefs.toggleStreams() },
+            )
+            /* VPN 与网络工具默认不露出（见 Prefs.showNetTools）。判断放在设置页而不是分类页：
+               它改的是「目录里有什么」，首页、分类、搜索同一个口径。 */
+            SetRow(
+                title = str(R.string.set_nettools),
+                sub = str(R.string.set_nettools_sub, vpnCount),
+                modifier = Modifier.weight(1f),
+                height = 68.dp,
+                requester = vpnReq,
+                control = { Switch(Prefs.showNetTools, f = it) },
+                onClick = {
+                    Prefs.toggleNetTools()
+                    toast(
+                        if (Prefs.showNetTools) str(R.string.toast_nettools_shown, vpnCount)
+                        else str(R.string.toast_nettools_hidden, vpnCount)
+                    )
+                },
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             SetRow(
                 title = str(R.string.set_cache),

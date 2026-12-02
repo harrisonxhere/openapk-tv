@@ -362,11 +362,29 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
 - 2026-12-01 索引调度补两层：`updates.yml` 每日轮避开整点并跑两趟（UTC 03:17 / 15:43），
   `fetch_updates.py` 的 hot 轮兼补「逾期超过一个完整周期」的应用；顺带清掉已下架应用的调度状态，
   `bundle_summaries.py` 不再把 304 当失败（`DECISIONS.md` §15）
-- 2026-12-01 界面清理：设置页只剩会生效的开关（现仅「隐藏 IPTV」，持久化；「仅 Wi-Fi 下载」「主推位自动轮播」当天先后移除），
+- 2026-12-01 界面清理：设置页只剩会生效的开关（「隐藏 IPTV」「显示 VPN 与网络工具」，均写 Prefs；「仅 Wi-Fi 下载」「主推位自动轮播」当天先后移除），
   「我的应用」全量可滚、可更新优先，搜索不截断且匹配中文简介、有真实搜索历史，
   顶栏「我的应用」和齿轮带更新角标，首页「最近更新」读更新索引，说明文字下限 12sp
 - 2026-12-01 详情页截图上限 8 → 5：`Screens.kt` 的 `take(5)`、`fetch_art.py` 的 `MAX_SHOTS=5`
   一起收口（16:9 从第 4 张起就要横滚，8 张要滚 3.3 屏；`DECISIONS.md` §17）
+
+- 目录补收 BiliMusic（`licpp/BiliMusic-Desktop` 的大屏包，第 3,584 条）：仓库名是 Desktop，
+  判据是拆开 APK 清单确认 `leanback-launchable-activity` + 遥控器焦点 UI，见 `DECISIONS.md` §18
+- 更新索引改为**大屏变体优先**：同一 Release 里既有手机包又有 TV 包时只取 TV 包，
+  否则 arm64 电视会按 ABI 拿到手机包（包名不同，等于装成另一个应用），见 `DECISIONS.md` §18.5
+- 新增 `tools/fetch_art.py`：按仓库树补截图（横屏优先、最多 5 张），每仓库 1 次请求；
+  匿名 60 次/小时，全量 3,500+ 要带 `--token`。口径见 `DECISIONS.md` §19
+- 二级标签 `room` 与一级分类 `group` 要一致：音乐组里曾有 47 条 `room=Streaming/Video players`，
+  详情页与行尾把它们写成「在线视频」（`DECISIONS.md` §21.1）；改分类时两个字段都要看
+- 首页右栏从「星标前 4」换成每日轮换的「每日发现」（`Catalog.dailyPicks`）：
+  原来的 4 款恰好都是分类栏首卡，同一屏重复；换成「更新最勤」又和「最近更新」撞语义。
+  现在按「日期 + id」稳定哈希每天换 4 款、各来自不同分类，见 `DECISIONS.md` §20
+- 设置页新增「显示 VPN 与网络工具」，**默认关**：151 条 VPN / 代理类从首页、分类、搜索一并摘掉。
+  判定是「房间 `VPN & network` ∪ 名字关键词」——只按房间会漏掉被上游标成 `Other` / `Launchers` 的
+  SkiVPN、v2rayV；「我的应用」走全量目录，不受影响（自己装的仍能卸载 / 升级）。见 `DECISIONS.md` §22
+- `GeorgeXie2333/usque-app`（Usque，WARP MASQUE 客户端，277★）本来就在目录里（4 个 ABI + tv_banner），
+  补了 5 张截图；它只有手机竖屏素材，`ShotStrip` 按真实比例排版所以不裁不拉伸。它在 `VPN & network`，
+  默认被上面那个开关藏住 —— **「搜不到」先看开关，别当成漏收**。见 `DECISIONS.md` §23
 
 **未做 / 下一轮候选**
 - 应用描述仍是英文；中文简介已有一层快照（`Summaries`，覆盖约三分之一），搜索也已匹配它。

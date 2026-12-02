@@ -243,10 +243,10 @@
     <!-- v8 玻璃浮层设计 -->
     <string name="hero_kick">Editor\'s pick · this week</string>
     <string name="hero_install">Install</string>
-    <string name="sec_hot">Most starred</string>
+    <string name="sec_daily">Discover daily</string>
+    <string name="sec_daily_sub">one from each of four categories</string>
     <string name="sec_pick">Picks</string>
     <string name="sec_sub">%1$d apps · %2$s</string>
-    <string name="sec_sub_short">Ranked by GitHub stars</string>
     <string name="sec_sort_all">by %1$s · %2$s in the catalogue</string>
     <string name="sort_stars">stars</string>
     <string name="sort_date">last updated</string>
@@ -310,6 +310,10 @@
     <string name="set_language_sub">Follow the system, or pin one</string>
     <string name="lang_system">System</string>
     <string name="lang_picker_sub">%1$d options · OK to pick, back to cancel</string>
+    <string name="set_nettools">Show VPN &amp; network tools</string>
+    <string name="set_nettools_sub">Hides %1$d apps from home, categories and search while off</string>
+    <string name="toast_nettools_shown">Showing %1$d network tools · Categories › System</string>
+    <string name="toast_nettools_hidden">Hid %1$d network tools</string>
     <string name="set_cache_sub">%1$s of APKs cached</string>
     <string name="set_check">Check for updates</string>
     <string name="set_check_sub">Version %1$s · checked today</string>
