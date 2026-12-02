@@ -23,14 +23,18 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "app.tvhub"
+        /* 1.0.8 起换成 `app.openapk`：品牌与包名对齐。这是一次**换包**，不是普通升级 ——
+           系统视为另一个应用，老版本（≤1.0.7）无法原地覆盖，必须手动卸载再装。
+           为什么不是裸 `openapk`：AAPT 要求 applicationId 至少两段（含一个点），
+           单段名直接构建失败。namespace / 源码包仍是 `app.tvhub`，两者不必一致。 */
+        applicationId = "app.openapk"
         minSdk = 28
         targetSdk = 36
         /* 版本号：versionName 按 semver 走（首个公开版本 1.0.0），versionCode 每次发版 +1。
            versionCode 只增不减：真机装过上游 0.6.0（vc10），比它小的包无法覆盖安装，
            所以起点是 11，而不是从公式（major*10000+…）推出来的数。 */
-        versionCode = 18
-        versionName = "1.0.7"
+        versionCode = 19
+        versionName = "1.0.8"
         buildConfigField("String", "UPDATE_INDEX_URL", "\"$updateIndexUrl\"")
         buildConfigField("String", "SUMMARY_INDEX_URL", "\"$summaryIndexUrl\"")
         buildConfigField("int", "LANE_OVERRIDE", "$laneOverride")

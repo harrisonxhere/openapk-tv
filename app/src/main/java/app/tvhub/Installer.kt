@@ -266,8 +266,11 @@ object Installer {
      *  而同一条线路走国内 CDN 是 15 MB/s —— 瓶颈是「一个 TCP 连接能跑多快」，不是用户带宽。
      *  所以这里按 Range 分片并发拉，是唯一有效的提速手段。
      *
-     *  4 MB 以下不分片：多开连接只会让每条都变慢，还多一份预分配和合并的开销。 */
-    private const val PARALLEL_MIN = 4L * 1024 * 1024
+     *  **门槛是 1 MB，不是 4 MB。** 原来写 4 MB 是怕「小包多开连接反而更慢」，但那是按
+     *  10 MB/s 的链路估的：镜像一旦掉到 5 KB/s 量级（2026-12-02 实测 gh-proxy 就这个速度），
+     *  3.4 MB 的自更新包走单流要 11 分钟，4 路能砍到 3 分钟以内 —— 这时候多开连接的开销
+     *  完全不值一提。分片数由 [Plan.chunkOf] 兜底（片小按 1 MB 起，小包自然只有 3–4 片）。 */
+    private const val PARALLEL_MIN = 1L * 1024 * 1024
 
     /** 路数按体积分档。没有无脑拉满：公共镜像会按 IP 风控并发，电视台式机也扛不住十几条
      *  TCP 抢同一个信道。
@@ -431,13 +434,16 @@ object Installer {
 
         coroutineScope {
             /* 进度由一个 ticker 统一上报：几条连接各自回调会打成一团，
-               而且每条都往主线程 post 一次，进度条会来回抖 */
+               而且每条都往主线程 post 一次，进度条会来回抖。
+               **按时间节流，不按字节门槛**：原来要求「比上次多 256 KB 才报」，
+               慢链路上（镜像 4 KB/s 时 256 KB 要一分钟）用户会盯着 0% 很久，
+               以为下载没开始。现在只要有变化就每 250 ms 报一次，慢也不会卡在 0%。 */
             val ticker = launch {
-                var shown = 0L
+                var shown = -1L
                 while (isActive) {
                     delay(250)
                     val now = done.get()
-                    if (now - shown >= 256 * 1024) {
+                    if (now != shown) {
                         shown = now
                         withContext(Dispatchers.Main) { progress(now, total) }
                     }
@@ -537,7 +543,8 @@ object Installer {
             if (code !in 200..299) throw IOException(str(R.string.err_download_http, code))
             val total = expectedSize
             var done = if (resumed) resumeFrom else 0L
-            var lastShown = 0L
+            var lastShown = if (resumed) resumeFrom else 0L
+            var lastAt = System.currentTimeMillis()
             conn.inputStream.use { input ->
                 FileOutputStream(part, resumed).use { out ->
                     val buf = ByteArray(64 * 1024)
@@ -546,8 +553,12 @@ object Installer {
                         if (n < 0) break
                         out.write(buf, 0, n)
                         done += n
-                        if (done - lastShown > 256 * 1024) {
+                        /* 和分片那条路同一个口径：按时间节流（200 ms），不设字节门槛。
+                           原来要求 256 KB 才报一次，慢链路上首包就要一分钟，界面一直是 0%。 */
+                        val now = System.currentTimeMillis()
+                        if (done != lastShown && now - lastAt >= 200) {
                             lastShown = done
+                            lastAt = now
                             val d = done
                             withContext(Dispatchers.Main) { progress(d, total) }
                         }

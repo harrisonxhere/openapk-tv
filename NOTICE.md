@@ -20,8 +20,10 @@
   名称 "Open Shelf"，以标明本作品的出处（§5(a)）
 - **2026-11-24：品牌再更名为 `OpenAPK TV`**（应用显示名 / `android:label` / 界面文案 /
   横幅），并换上自制标识 `art/logo.svg`：猫耳电视轮廓 + 屏幕内的机器人头，
-  启动器图标与 TV 横幅随之重绘，不再使用上游图形素材。`applicationId` 仍为 `app.tvhub`，
-  包名未变，已装版本可直接覆盖升级
+  启动器图标与 TV 横幅随之重绘，不再使用上游图形素材。
+- **2026-12-02：`applicationId` 由 `app.tvhub` 改为 `app.openapk`**，与品牌对齐。
+  这是一次换包：系统视作另一个应用，≤1.0.7 的已装版本不能覆盖升级，需先卸载旧版。
+  签名密钥未变；`namespace` 与 Kotlin 源码包仍为 `app.tvhub`（两者不必一致）。
 - **`applicationId` / `namespace` / Kotlin package 由 `io.github.wingedpanther.openshelf`
   改为 `app.tvhub`**；主 Composable 由 `OpenShelf()` 改为 `TvHub()`；`rootProject.name`
   改为 `tv-hub`

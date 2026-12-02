@@ -316,6 +316,7 @@
     <string name="set_check_new">Version %1$s available</string>
     <string name="set_check_new_sub">Tap to update · %1$s</string>
     <string name="set_check_dl">Downloading %1$d%%</string>
+    <string name="set_check_dl_unknown">Downloading…</string>
     <string name="set_check_install">Installing…</string>
     <string name="set_check_failed">Update failed · %1$s</string>
     <string name="set_check_checking">Checking…</string>

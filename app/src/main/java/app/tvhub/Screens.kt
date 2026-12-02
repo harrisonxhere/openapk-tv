@@ -2865,7 +2865,11 @@ private fun BoxScope.SettingsScreen(
                 },
                 sub = when {
                     UpdateIndex.checking -> str(R.string.set_check_checking)
-                    selfJob is Job.Downloading -> str(R.string.set_check_dl, (selfJob.fraction * 100).toInt())
+                    selfJob is Job.Downloading ->
+                        /* 索引缺 size 时 total=0，fraction 恒为 0：这时候别写「0%」，
+                           那读起来像「没开始下载」，其实正在下。只报状态不报百分比。 */
+                        if (selfJob.total > 0) str(R.string.set_check_dl, (selfJob.fraction * 100).toInt())
+                        else str(R.string.set_check_dl_unknown)
                     selfJob == Job.Installing -> str(R.string.set_check_install)
                     selfJob is Job.Failed -> str(R.string.set_check_failed, selfJob.message)
                     selfHasNew -> str(R.string.set_check_new_sub, Fmt.mb(selfRel.apk?.size ?: 0L))

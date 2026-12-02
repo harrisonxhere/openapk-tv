@@ -315,6 +315,7 @@
     <string name="set_check_new">发现新版本 %1$s</string>
     <string name="set_check_new_sub">点一下更新 · %1$s</string>
     <string name="set_check_dl">下载中 %1$d%%</string>
+    <string name="set_check_dl_unknown">正在下载…</string>
     <string name="set_check_install">正在安装…</string>
     <string name="set_check_failed">更新失败 · %1$s</string>
     <string name="set_check_checking">正在检查…</string>
