@@ -221,6 +221,20 @@ object Installer {
         scope.launch {
             try {
                 download(appCtx, apk, file) { d, t -> put(SELF_ID, Job.Downloading(d, t)) }
+                /* 换过包名的新版本装不进来：安装会话是按**当前**包名开的，而 APK 里写的是
+                   新包名，系统会在 commit 之后异步回 INSTALL_FAILED_INVALID_APK
+                   「specified package app.xxx does not match…」，用户只看到一串原文。
+                   下载完先读一眼 APK 的包名，不一致就直接交给系统安装器按「另一个应用」装 ——
+                   这是唯一可行的路径（覆盖安装跨包名本来就不允许）。 */
+                val declared = withContext(Dispatchers.IO) { declaredPackage(appCtx, file) }
+                if (declared != null && declared != appCtx.packageName) {
+                    val note = str(R.string.self_pkg_changed, declared)
+                    put(SELF_ID, Job.Failed(note))
+                    if (!handOff(appCtx, SELF_ID, file, keepState = true)) {
+                        put(SELF_ID, Job.Failed(str(R.string.self_pkg_changed_manual, declared)))
+                    }
+                    return@launch
+                }
                 /* 自更新也登记包名：装完一样可能收不到 InstallResultReceiver 的终态 */
                 installingPkg[SELF_ID] = appCtx.packageName
                 put(SELF_ID, Job.Installing)
@@ -624,14 +638,21 @@ object Installer {
         }
     }
 
-    fun handOff(ctx: Context, id: String, file: File): Boolean = runCatching {
+    /** @param keepState 交出去之后保留行上的提示（换包时要在安装器上面留一句话，不能被清掉） */
+    fun handOff(ctx: Context, id: String, file: File, keepState: Boolean = false): Boolean = runCatching {
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.apks", file)
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         ctx.startActivity(intent)
-        put(id, null)
+        if (!keepState) put(id, null)
     }.isSuccess
+
+    /** APK 里声明的包名。读不出来就返回 null —— 那种情况交给系统去拒绝，不在这里编造结论。 */
+    private fun declaredPackage(ctx: Context, file: File): String? = runCatching {
+        @Suppress("DEPRECATION")
+        ctx.packageManager.getPackageArchiveInfo(file.path, 0)?.packageName
+    }.getOrNull()
 
     fun finished(id: String) {
         put(id, null)
@@ -710,7 +731,19 @@ class InstallResultReceiver : BroadcastReceiver() {
                 Installer.failed(id, str(R.string.err_conflict))
             PackageInstaller.STATUS_FAILURE_STORAGE -> Installer.failed(id, str(R.string.err_storage))
             PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> Installer.failed(id, str(R.string.err_incompatible))
-            else -> Installer.failed(id, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: str(R.string.err_generic))
+            else -> {
+                val raw = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                /* 「specified package app.xxx」= 安装会话是按 A 包名开的、APK 里是 B 包名。
+                   换过包名之后必然这样，回显原文（INSTALL_FAILED_INVALID_APK: /data/app/…）
+                   对用户没有任何意义。先给一句人话；顺手把 APK 交给系统安装器，按新应用装。 */
+                if (raw != null && raw.contains("specified package", ignoreCase = true)) {
+                    val apk = intent.getStringExtra("apk")?.let(::File)
+                    Installer.failed(id, str(R.string.err_pkg_changed))
+                    if (apk != null) Installer.handOff(ctx, id, apk, keepState = true)
+                } else {
+                    Installer.failed(id, raw ?: str(R.string.err_generic))
+                }
+            }
         }
     }
 }

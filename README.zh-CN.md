@@ -12,15 +12,25 @@ Google Play 上的电视应用，只有愿意上架的那些。很多好用的�
 
 ## 下载
 
-最新版本：[**v1.0.5**](https://github.com/harrisonxhere/openapk-tv/releases/latest) — 3.2 MB，最低 Android 9（API 28），支持 armeabi-v7a / arm64-v8a / x86。
+最新版本：[**v1.0.9**](https://github.com/harrisonxhere/openapk-tv/releases/latest) — 3.3 MB，最低 Android 9（API 28），支持 armeabi-v7a / arm64-v8a / x86。
 
 ```bash
-adb install -r openapk-tv-1.0.5.apk
+adb install -r openapk-tv-1.0.9.apk
 ```
 
 包里不带 `testOnly`，电视上用 U 盘或文件管理器直接装即可。每个 Release 页都附 SHA256 供校验。
 
-从 1.0.1 或更早版本升级的，请先卸载旧版：那几版是用 CI 的临时 debug 密钥签的，系统会以签名不符拒绝覆盖安装。1.0.2 起所有版本共用同一把正式密钥，可以正常互相覆盖。
+**从 1.0.7 或更早版本升级：必须先卸载。** 那几版的包名是 `app.tvhub`，1.0.8 起改成了
+`app.openapk`，系统会当成另一个应用而拒绝覆盖安装（报 `INSTALL_FAILED_INVALID_APK`）。
+偏好与缓存会重新开始。
+
+```bash
+adb uninstall app.tvhub
+adb install openapk-tv-1.0.9.apk
+```
+
+1.0.1 及更早版本同样要重装 —— 那些包是用 CI 的临时 debug 密钥签的。1.0.2 起所有版本共用
+同一把正式密钥，1.0.8 起包名也统一了，所以 1.0.8 之后可以正常互相覆盖。
 
 ## 它做什么
 
@@ -33,7 +43,6 @@ adb install -r openapk-tv-1.0.5.apk
 - 「我的应用」列出已装的，目录内的应用有新版本会标出来
 - 深浅双主题
 - 英文与简体中文，跟随系统或手动切换
-- IPTV 播放器、debrid / Stremio 类串流客户端默认隐藏，设置里有开关
 - 应用看起来已经弃更时，详情页会指向仍在维护、且带更新 TV 构建的 fork
 
 ## 界面

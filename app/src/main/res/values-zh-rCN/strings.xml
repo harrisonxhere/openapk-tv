@@ -84,6 +84,9 @@
     <string name="err_conflict">已安装的版本由其他签名者签发。请先卸载，再从这里安装。</string>
     <string name="err_storage">这台电视存储空间不足。</string>
     <string name="err_incompatible">此安装包无法在这台电视上运行。</string>
+    <string name="err_pkg_changed">包名不同，无法覆盖升级。请先卸载旧版，再重新安装。</string>
+    <string name="self_pkg_changed">包名已变为 %1$s，已交给系统安装器安装；装好后请卸载旧版。</string>
+    <string name="self_pkg_changed_manual">包名已变为 %1$s，无法覆盖升级。请卸载本应用后再安装已下载的 APK。</string>
     <string name="held_key_changed">此文件的签名密钥与 OpenAPK TV 为 %1$s 记录的不一致，已暂停更新等待确认。</string>
     <string name="held_sibling">这台电视上的 %1$s 是 %2$s 构建版本。请先卸载，再安装此版本。</string>
     <string name="held_other_build">这台电视上的 %1$s 来自其他人的构建版本，Android 不会用此文件更新它。</string>

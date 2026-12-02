@@ -14,15 +14,26 @@ Google Play on TV only carries apps that publish there. Plenty of good TV apps o
 
 ## Download
 
-Latest: [**v1.0.5**](https://github.com/harrisonxhere/openapk-tv/releases/latest) — 3.2 MB, Android 9 (API 28) or newer, armeabi-v7a / arm64-v8a / x86.
+Latest: [**v1.0.9**](https://github.com/harrisonxhere/openapk-tv/releases/latest) — 3.3 MB, Android 9 (API 28) or newer, armeabi-v7a / arm64-v8a / x86.
 
 ```bash
-adb install -r openapk-tv-1.0.5.apk
+adb install -r openapk-tv-1.0.9.apk
 ```
 
 The package is not marked `testOnly`, so a USB stick or a file manager on the TV installs it as is. Every release page carries the SHA256.
 
-Coming from 1.0.1 or earlier? Uninstall the old version first — those builds were signed with a throwaway CI debug key, so Android refuses the update with a signature mismatch. From 1.0.2 on, releases share one fixed signing key and overwrite each other normally.
+**Coming from 1.0.7 or earlier: uninstall first.** Those builds were `app.tvhub`; 1.0.8 moved the
+package to `app.openapk`, so Android sees a different app and refuses the update
+(`INSTALL_FAILED_INVALID_APK`). Preferences and cache start fresh either way.
+
+```bash
+adb uninstall app.tvhub
+adb install openapk-tv-1.0.9.apk
+```
+
+1.0.1 and earlier also need a reinstall — they were signed with a throwaway CI debug key. From
+1.0.2 on every release shares one fixed signing key, and from 1.0.8 one package name, so 1.0.8 and
+later overwrite each other normally.
 
 ## What it does
 
@@ -35,7 +46,6 @@ Coming from 1.0.1 or earlier? Uninstall the old version first — those builds w
 - My Apps shows what's installed, with updates for apps in the catalog
 - Light and dark themes
 - English and Simplified Chinese, following the system or picked by hand
-- IPTV players and debrid or Stremio streaming clients are hidden by default, with a switch in Settings to show them
 - When an app looks abandoned, its page points to a maintained fork if one ships a newer TV build
 
 ## Screenshots

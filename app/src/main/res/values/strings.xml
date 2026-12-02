@@ -82,6 +82,9 @@
     <string name="err_conflict">The installed copy was signed by someone else. Uninstall it first, then install from here.</string>
     <string name="err_storage">Not enough space on this TV.</string>
     <string name="err_incompatible">This build doesn\'t run on this TV.</string>
+    <string name="err_pkg_changed">Different package name — Android won\'t update in place. Uninstall the old version, then install again.</string>
+    <string name="self_pkg_changed">Package changed to %1$s — opening the system installer; uninstall the old app afterwards.</string>
+    <string name="self_pkg_changed_manual">Package changed to %1$s — uninstall this app, then install the downloaded APK again.</string>
     <string name="held_key_changed">This file is signed with a different key than the one OpenAPK TV recorded for %1$s. Held for review.</string>
     <string name="held_sibling">The %1$s on this TV is the %2$s build. Uninstall it first, then install this one.</string>
     <string name="held_other_build">The %1$s on this TV came from someone else\'s build. Android won\'t update it with this file.</string>

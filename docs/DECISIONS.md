@@ -1209,3 +1209,28 @@ ENTER → 开关翻转 + toast「已显示 151 款网络工具 · 分类 › 系
 阈值取 6 秒而不是更短：每路 1 KB/s 的慢链路在 6 秒里也有约 24 KB，不会误判成「不支持」。
 实测（2026-12-02 23:18，模拟器）：前两个候选源（gh-proxy / ghproxy.net）各在 6 秒时触发，
 第三个候选（直连 GitHub）单流跑起来，约 11 KB/s，进度正常上涨。
+
+### 26.4 换包后的第一次更新：先认包名，再决定走哪条安装路径（2026-12-02 深夜）
+
+用户实测反馈：设备上是 1.0.6（`app.tvhub`），点「检查更新」看到 v1.0.9，点下去报
+
+```
+更新失败 · INSTALL_FAILED_INVALID_APK: /data/app/vmdl498475717.tmp/base.apk specified package app.tvhu…
+```
+
+这**不是 1.0.9 的缺陷**，是换包的必然结果：自更新的安装会话是按**当前应用**的包名
+（`setAppPackageName(ctx.packageName)`）开的，而 APK 里声明的是 `app.openapk`，
+两边对不上，系统在 commit 之后异步回 `INSTALL_FAILED_INVALID_APK`。旧版（≤1.0.7）
+只能卸载重装，代码层面无从补救。
+
+能做的是别让**下一次**再落到这串原文上。现在分三层处理：
+
+1. **下载完先读包名**（`declaredPackage`，`getPackageArchiveInfo`）。与当前应用不一致就
+   不进安装会话，直接把 APK 交给系统安装器（`ACTION_VIEW` + FileProvider）按「另一个应用」
+   装 —— 跨包名覆盖本来就不允许，这是唯一可行的路径。
+2. **行上留一句话**（`self_pkg_changed`）：`handOff` 原本装出去就把状态清空，这里加了
+   `keepState`，让「包名已变为 app.openapk…」的提示留在安装器下面。
+3. **兜底改文案**：`InstallResultReceiver` 收到含 `specified package` 的失败时，
+   不再回显 `INSTALL_FAILED_INVALID_APK: /data/app/…`，改说「包名不同，无法覆盖升级」。
+
+顺带把 README 两版的下载段改对了：还写着 v1.0.5，且没提换包要卸载 —— 那是用户最先看的地方。
