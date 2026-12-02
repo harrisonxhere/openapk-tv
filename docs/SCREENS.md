@@ -253,7 +253,7 @@ Box(Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 30.dp)) {
 卡下不写标题（文字已在卡里），只留 24dp 空档让卡底与邻卡封面底边齐平。
 聚焦整体反色成 `C.HiBg` / `C.HiFg`。
 点开的是分类页磁贴进去的同一个页面（`RoomScreen` 同样按 `group` 取数）。
-总数口径 = 当前可见池里的 `group` 计数（关掉「隐藏串流」会实时变少），与栏内精选 4 款同源。
+总数口径 = 当前可见池里的 `group` 计数（IPTV / 串流应用全部计入，只有「显示 VPN 与网络工具」会改变可见池），与栏内精选 4 款同源。
 别改回「按 `room` 分组 / 按数量降序」：那会让首页出现 18 栏、名字对不上磁贴（Streaming vs 影视），用户记不住位置。
 
 **滚动与焦点**：
@@ -469,12 +469,12 @@ Box(Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 30.dp)) {
 
 ```
 (0,0)   SubHead：左上「‹ 返回」+「设置」+ 副标（右上无按键提示）
-(0,96)  Column，间距 14，宽 1152（重排：摘掉摆设开关、加入「显示 VPN 与网络工具」后，
-       多出的纵向空间分给行高；2026-12-02 把 VPN 开关并进「隐藏 IPTV」那一行）
+(0,96)  Column，间距 14，宽 1152（重排：摘掉摆设开关、移除「隐藏 IPTV」后，
+       多出的纵向空间分给行高；2026-12-02 起 VPN 开关独占一行）
         ├─ 外观主题   64dp  分段：深色 / 暖夜 / 浅色（点一下循环到下一档）
         ├─ 界面语言   64dp  右侧当前语言 + ›，按 OK 开选择弹层
         ├─ 下载源     64dp  分段：自动 / GitHub / 国内镜像，副标写「当前实际走哪条」
-        ├─ 隐藏 IPTV 与串流应用 ・ 显示 VPN 与网络工具  双栏 68dp（左侧真开关，均写 Prefs）
+        ├─ 显示 VPN 与网络工具  68dp 整行（真开关，写 Prefs）
         ├─ 下载缓存   ・ 检查更新                 双栏 68dp（chevron）
         ├─ 关于       68dp 整行（进独立页，副标「版本 x · GPL-3.0」）
         └─ 恢复默认设置  56dp（按 OK 先弹确认）
@@ -491,22 +491,22 @@ Box(Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 30.dp)) {
   `onUnmetered()` 按 transport 判（Wi-Fi / 有线即通过），而电视基本永远在这两种网络上，闸门几乎不触发；
   反过来「连手机热点的 Wi-Fi」同样算 Wi-Fi，正好把唯一该拦的场景放过去。整个 `network` 标志、
   `anyNetwork` 参数、四条文案一并移除。
-- **隐藏 IPTV 与串流应用**（`Prefs.hideStreams`，**默认关**）：正则命中 305 / 3584 款（8.5%），
-  其中原 Streaming 分类 267 条几乎全灭。这个数字是 2026-12-01 把默认值从「开」改成「关」的直接原因：
-  默认藏掉 8.5% 的目录、界面上又没有任何「已隐藏 N 款」的提示，用户只会觉得分类里的数字对不上。
-  关掉/打开后首页 / 分类 / 搜索即时重算（它们的 `remember` 都以 `Prefs.filterKey` 为 key）。
+- **~~隐藏 IPTV 与串流应用~~（2026-12-02 删除）**：原本按正则命中 305 / 3584 款（8.5%），
+  其中原 Streaming 分类 267 条几乎全灭。12-01 先把默认值由「开」改「关」，
+  12-02 按用户要求连开关一起删掉，IPTV / 串流资源从此始终显示（见 `DECISIONS.md` §24）。
 - **显示 VPN 与网络工具**（`Prefs.showNetTools`，**默认关**，见 `DECISIONS.md` §22）：
-  副标 `关闭时目录里隐藏这 151 款…` 的数字必须走 `Catalog.netToolCount`（同一套星标门槛现算），
-  写死房间总数 233 会与分类页胶囊上的 149 对不上。开启后 toast 提示可以去「分类 › 系统」找。
+  副标 `关闭时目录里隐藏这 154 款…` 的数字必须走 `Catalog.netToolCount`（同一套星标门槛现算），
+  写死房间总数 233 会与分类页胶囊上的 152 对不上。开启后 toast 提示可以去「分类 › 系统」找。
 - **~~主推位自动轮播~~（2026-12-01 删除）**：`Prefs.heroRotate` 确实接在首页 `LaunchedEffect` 上，
   但**关掉之后主推位没有任何别的换图手段** —— `heroCursor` 只由轮播这一处推进，关掉等于永久锁死
   在一张图上（还带跨天持久化，第二天开机还是那张）。而真正需要「别动，我要按 OK」的场景，
   已经被「焦点落在大卡上就暂停」覆盖了。留个只能把界面变残的开关，不如删掉。
 - **恢复默认**：按 OK 弹 `JobDialog` 确认（会把界面语言一起还原，一下误按就得重新找语言设置）；
-  确认后主题 / 语言 / 下载源 / 隐藏 IPTV / 显示网络工具全部回默认，已装应用不动。
+  确认后主题 / 语言 / 下载源 / 显示网络工具全部回默认，已装应用不动。
 - **「整行 → 两列」的焦点方向**：从整行的「下载源」往下按，默认会落到下一行靠右的位置，
-  所以那一行挂了 `focusProperties { down = streamsReq }`，指到正下方的「隐藏 IPTV」左列；
-  进左列后再按 RIGHT 才能到「显示 VPN 与网络工具」（`DECISIONS.md` §22.6）。
+  所以「下载源」挂 `focusProperties { down = vpnReq }` 指到「显示 VPN 与网络工具」整行，
+  该行再挂 `down = cacheReq` 指到「下载缓存」左列；进了左列就能一路走到底，
+  想切右边按 RIGHT（`DECISIONS.md` §22.6、§24）。
 
 `SetRow`：左标题 14sp + 副标题 12sp，右侧 `control: @Composable (focused: Boolean) -> Unit`。
 **control 必须用 `focused` 切前景色**（`fg = if (it) C.HiFg else C.Fg`），否则浅色主题下整行反白时看不见。
@@ -566,7 +566,7 @@ Box(Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 30.dp)) {
   并排除 `com.android.tv.frameworkpackagestubs`（AOSP TV 固件里的 `BrowserStub` 也会响应
   VIEW https，但打开只会说「您没有可执行此操作的应用」）。没有浏览器时用自家 toast
   「设备上没有可用的浏览器」，不要让系统弹那句生硬的话。
-- 数字口径：目录总数 `Catalog.apps.size`（含被「隐藏串流」过滤掉的，与分类页磁贴一致），
+- 数字口径：目录总数 `Catalog.apps.size`（含全部 IPTV / 串流条目，与分类页磁贴一致），
   分类数 = 全部应用 `group` 去重，与 `GROUP_KEYS + other` 对齐。
 - 许可声明（`about_help`）必须留在这个页面里：GPL 要求修改版携带「已修改 + 日期 + 许可」的提示。
   **应用内不提上游项目名**（用户要求），完整归属声明只在仓库的 `NOTICE.md` / `README.md` 里，

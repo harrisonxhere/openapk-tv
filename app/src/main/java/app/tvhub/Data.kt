@@ -273,6 +273,8 @@ object Catalog {
 
     const val MIN_STARS = 10
 
+    /* 保留 streams 派生字段只为兼容 BinCache 的序列化格式；2026-12-02 起不再用于过滤，
+       目录里所有 IPTV / 串流应用始终显示（见 DECISIONS.md §24）。 */
     private val STREAMS = Regex("iptv|\\bm3u8?\\b|xtream|debrid|torbox|torrserv|stremio|cloudstream|live ?tv\\b|电视直播|直播源|tvbox", RegexOption.IGNORE_CASE)
 
     /** 上游房间名：VPN 类工具全在这一个房间里，隐藏时按它整批摘掉（见 [Prefs.showNetTools]） */
@@ -296,18 +298,16 @@ object Catalog {
     /**
      * 会被 [Prefs.showNetTools] 摘掉的条数。
      *
-     * 不是房间里全部 233 条：目录门禁（[MIN_STARS]）与 [Prefs.hideStreams] 本来就在挡一批，
-     * 实际能看到的只有 149（另两条名字带 vpn 但房间标错，一起算上）。设置页的副标写这个数，
+     * 不是房间里全部 233 条：目录门禁（[MIN_STARS]）本来就在挡一批，
+     * 实际能看到的只有 154（另两条名字带 vpn 但房间标错，一起算上）。设置页的副标写这个数，
      * 才与分类页「VPN 与网络」胶囊上的一致；写成 233 会让人以为点开能数到 233 款。
      */
     val netToolCount: Int
         get() = apps.count {
-            isNetTool(it) && !(Prefs.hideStreams && it.streams) &&
-                (isSelf(it) || it.stars >= MIN_STARS || it.parentStars >= MIN_STARS)
+            isNetTool(it) && (isSelf(it) || it.stars >= MIN_STARS || it.parentStars >= MIN_STARS)
         }
 
-    fun shown(a: App) =
-        !(Prefs.hideStreams && a.streams) && (Prefs.showNetTools || !isNetTool(a))
+    fun shown(a: App) = Prefs.showNetTools || !isNetTool(a)
 
     /* 目录末条是本应用自己（跑分只有几颗星），星标门槛对它不成立：
        卡在 MIN_STARS 下面会让「全站 N 款」与实际能翻到的条目差一条，
@@ -917,18 +917,6 @@ object Prefs {
     var accent by mutableIntStateOf(0)
         private set
 
-    /* 隐藏 IPTV / 串流类应用。默认**关**：它一次藏掉 8.5% 的目录（305 / 3583，
-       其中原 Streaming 那 267 条几乎全灭），默认开等于替用户做了内容取舍，
-       而且界面上没有任何「已隐藏 N 款」的提示 —— 用户只会看到「影视」莫名少了三百款。
-       这是内容偏好，让用户自己在设置里开。 */
-    var hideStreams by mutableStateOf(false)
-        private set
-
-    fun toggleStreams() {
-        hideStreams = !hideStreams
-        file.edit().putBoolean("hideStreams", hideStreams).apply()
-    }
-
     /* ---------- 搜索历史：最近在前，最多 5 条。只在「选了某个词」或「从结果点进详情」时记，
        逐字母输入的中间态不进历史 ---------- */
     var recents by mutableStateOf<List<String>>(emptyList())
@@ -972,9 +960,9 @@ object Prefs {
      * 过滤条件的合并键，给 UI 的 `remember(...)` 用。
      *
      * 目录过滤挂在 [Catalog.shown] 上，而 `Catalog.visible` 不是 State —— 单靠它
-     * 不会触发重组。组合期间读这两个 State 就能建立订阅，key 变化时各处重算。
+     * 不会触发重组。组合期间读这个 State 就能建立订阅，key 变化时各处重算。
      */
-    val filterKey: Int get() = (if (hideStreams) 1 else 0) or (if (showNetTools) 2 else 0)
+    val filterKey: Int get() = if (showNetTools) 1 else 0
 
     /* ---------- 下载源：0 自动 / 1 直连 GitHub / 2 国内镜像（见 Mirror） ---------- */
     const val SOURCE_AUTO = 0
@@ -1040,7 +1028,6 @@ object Prefs {
         accent = file.getInt("accent", 0).coerceIn(accents.indices)
         theme = file.getInt("theme", 0).coerceIn(themes.indices)
         lang = file.getInt("lang", 0).coerceIn(Langs.all.indices)
-        hideStreams = file.getBoolean("hideStreams", false)
         recents = file.getString("recents", "").orEmpty().split(RECENT_SEP).filter { it.isNotBlank() }.take(RECENT_MAX)
         showNetTools = file.getBoolean("showNetTools", false)
         /* 旧版的 mirrorAuto 布尔迁到三档：当时手动关掉的算「直连」，其余交给「自动」按语言重判 */

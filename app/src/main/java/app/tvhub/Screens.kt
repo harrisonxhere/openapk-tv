@@ -2691,7 +2691,6 @@ private fun BoxScope.SettingsScreen(
         primary = str(R.string.reset_yes),
         onPrimary = {
             Prefs.useTheme(0); Prefs.useLang(0); Prefs.useSource(Prefs.SOURCE_AUTO)
-            if (!Prefs.hideStreams) Prefs.toggleStreams()
             /* 恢复默认也要把「显示 VPN 与网络工具」一起复位，否则点完发现 VPN 还在 */
             if (Prefs.showNetTools) Prefs.toggleNetTools()
             confirmReset = false
@@ -2707,8 +2706,6 @@ private fun BoxScope.SettingsScreen(
     var pickLang by remember { mutableStateOf(false) }
     var langBack by remember { mutableStateOf(false) }
     val langReq = remember { FocusRequester() }
-    /* 「隐藏 IPTV」那一行：给上面整行的「下」指路用（见 set_mirror 那一行） */
-    val streamsReq = remember { FocusRequester() }
     LaunchedEffect(pickLang) {
         if (!pickLang && langBack) { delay(80); runCatching { langReq.requestFocus() } }
     }
@@ -2780,15 +2777,16 @@ private fun BoxScope.SettingsScreen(
             onClick = { langBack = true; pickLang = true },
         )
         /* 两列行有个坑：从满宽行按 DOWN 时，左右两列的中心到它等距，Compose 的焦点搜索
-           一路走右列 —— 左列（「显示 VPN 与网络工具」「清理缓存」「关于」）等于按不到，
-           用户遥控器上就是「这行打不开」。这里把从「下载源」下来的第一脚改到左列；
+           一路走右列 —— 左列（「清理缓存」「关于」）等于按不到，用户遥控器上就是「这行打不开」。
+           这里显式把「下载源」→「显示 VPN 与网络工具」→「清理缓存」的第一脚都指到左列；
            左列纵向是对齐的，进了左列就能一路走到底（想切右边按 RIGHT）。 */
         val vpnReq = remember { FocusRequester() }
+        val cacheReq = remember { FocusRequester() }
         SetRow(
             title = str(R.string.set_mirror),
-            /* 从整行往下按，落到下一行**左**边那一格。几何焦点在「整行 → 两格」这一步会选右边那格
-               （实测两次都是），遥控器用户的预期是先左后右，所以显式指过去 */
-            modifier = Modifier.focusProperties { down = streamsReq },
+            /* 从整行往下按，落到下一行。几何焦点在「整行 → 两格」这一步会选右边那格，
+               遥控器用户的预期是先左后右，所以显式指过去 */
+            modifier = Modifier.focusProperties { down = vpnReq },
             sub = when (Prefs.source) {
                 Prefs.SOURCE_GITHUB -> str(R.string.set_source_github_sub)
                 Prefs.SOURCE_MIRROR -> str(R.string.set_source_mirror_sub)
@@ -2814,42 +2812,34 @@ private fun BoxScope.SettingsScreen(
            而电视基本永远在这两种网络上，闸门几乎不触发；连手机热点的 Wi-Fi 反而被当成免费放过去。
            「主推位自动轮播」同日删：关掉之后主推位没有任何别的换图手段（只有轮播会推 heroCursor），
            等于永久锁死在一张图上 —— 那不是一个开关，是一个残缺状态。而「用户正看着这张要按 OK」
-           这种真需要停下来的场景，已经由「焦点落在大卡上就暂停」覆盖了。 */
+           这种真需要停下来的场景，已经由「焦点落在大卡上就暂停」覆盖了。
+           「隐藏 IPTV 与串流应用」2026-12-02 也删了：用户要求目录资源全部显示，
+           不再提供这类内容偏好开关（DECISIONS.md §24）。 */
         val vpnCount = remember { Catalog.netToolCount }
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            SetRow(
-                title = str(R.string.set_streams),
-                sub = str(R.string.set_streams_sub),
-                modifier = Modifier.weight(1f),
-                height = 68.dp,
-                requester = streamsReq,
-                control = { Switch(Prefs.hideStreams, f = it) },
-                onClick = { Prefs.toggleStreams() },
-            )
-            /* VPN 与网络工具默认不露出（见 Prefs.showNetTools）。判断放在设置页而不是分类页：
-               它改的是「目录里有什么」，首页、分类、搜索同一个口径。 */
-            SetRow(
-                title = str(R.string.set_nettools),
-                sub = str(R.string.set_nettools_sub, vpnCount),
-                modifier = Modifier.weight(1f),
-                height = 68.dp,
-                requester = vpnReq,
-                control = { Switch(Prefs.showNetTools, f = it) },
-                onClick = {
-                    Prefs.toggleNetTools()
-                    toast(
-                        if (Prefs.showNetTools) str(R.string.toast_nettools_shown, vpnCount)
-                        else str(R.string.toast_nettools_hidden, vpnCount)
-                    )
-                },
-            )
-        }
+        /* VPN 与网络工具默认不露出（见 Prefs.showNetTools）。判断放在设置页而不是分类页：
+           它改的是「目录里有什么」，首页、分类、搜索同一个口径。 */
+        SetRow(
+            title = str(R.string.set_nettools),
+            sub = str(R.string.set_nettools_sub, vpnCount),
+            modifier = Modifier.focusProperties { down = cacheReq },
+            height = 68.dp,
+            requester = vpnReq,
+            control = { Switch(Prefs.showNetTools, f = it) },
+            onClick = {
+                Prefs.toggleNetTools()
+                toast(
+                    if (Prefs.showNetTools) str(R.string.toast_nettools_shown, vpnCount)
+                    else str(R.string.toast_nettools_hidden, vpnCount)
+                )
+            },
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             SetRow(
                 title = str(R.string.set_cache),
                 sub = str(R.string.set_cache_sub, Fmt.mb(cache)),
                 modifier = Modifier.weight(1f),
                 height = 68.dp,
+                requester = cacheReq,
                 control = { Chev() },
                 onClick = { Device.clearCache(ctx); cacheTick++; toast(str(R.string.toast_cleared, Fmt.mb(cache))) },
             )

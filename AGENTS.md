@@ -149,7 +149,7 @@ openapk-tv/
 | 文件 | 行数 | 职责 |
 |---|---|---|
 | `MainActivity.kt` | 73 | 唯一 Activity。初始化顺序固定：`Prefs.init` → `L.init` → `Images.init`（顺序错了语言/主题会失效） |
-| `Data.kt` | 1075 | `Catalog`（读 assets/catalog.json，`visible` / `homeFeed` / `recentUpdates()`）、`App`/`Apk` 模型、`pickApk()` ABI 选择、`L`+`str()` 本地化、`Fmt` 格式化、`Images` 内存+磁盘图片缓存、`Warm` 图片预热、`Device` 已安装列表、`Prefs` 偏好（主题 深/暖/浅 / 语言 / 下载源 / 隐藏 IPTV / 搜索历史） |
+| `Data.kt` | 1075 | `Catalog`（读 assets/catalog.json，`visible` / `homeFeed` / `recentUpdates()`）、`App`/`Apk` 模型、`pickApk()` ABI 选择、`L`+`str()` 本地化、`Fmt` 格式化、`Images` 内存+磁盘图片缓存、`Warm` 图片预热、`Device` 已安装列表、`Prefs` 偏好（主题 深/暖/浅 / 语言 / 下载源 / 显示网络工具 / 搜索历史） |
 | `Ui.kt` | 571 | 设计系统层：`DesignCanvas` 坐标系、`C` 颜色令牌、`Wall` 背景、`T` 字体、`Icons` 24×24 自绘图标、`Focusable`、`Modifier.ring`、`cardShadow`、`RoundBtn`、`GlassPill`、`Ring` |
 | `Screens.kt` | 4142 | 根组合 `TvHub()` + `TopBar`（含更新角标）+ 8 个视图 + 全部子部件 + 图片渲染工具（`art` / `MaskedArt` / `edgeColors` / `vivid` / `wallTints`）；`installedApps()` 是「我的应用」页和顶栏角标共用的取数 |
 | `Installer.kt` | 706 | 下载 → `PackageInstaller` 会话写入 → 结果 `BroadcastReceiver` → 状态机（`Job`）；`checkSignature()` 的两道预检把结果写成 `Job.Held`，详情页再用 `JobDialog` 解释原因并给「先卸载再装 / 仍然尝试」；`uninstallThenInstall()` 走系统卸载界面（`ACTION_DELETE`）+ 监听 `ACTION_PACKAGE_REMOVED` 续装；`startSelfUpdate()` 是自更新入口，跳过签名比对 |
@@ -328,8 +328,8 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
 29. **小字号下限 12sp**：`Screens.kt` 里 ≤ 11sp 的说明文字已全部抬到 12sp（1080p 画布缩放 0.75，
     实际约 9sp）。唯一例外是顶栏角标里的数字（11sp）。再加文字不要低于 12sp。
 30. **「整行 → 两格」的焦点方向要显式指**：设置页从整行的「下载源」往下按，Compose 的几何焦点
-    会落到下一行**右**边那格（实测两次都是），所以那一行挂了 `focusProperties { down = streamsReq }`。
-    以后再出现「宽行下面紧跟两列」的布局，照样指一下。
+    会落到下一行**右**边那格（实测两次都是），所以现在挂 `focusProperties { down = vpnReq }`，
+    VPN 整行再挂 `down = cacheReq` 指到「下载缓存」左列。以后再出现「宽行下面紧跟两列」的布局，照样指一下。
 31. **颜色只能从 `C` 取，且每加一个颜色要同时给三套值**：`C` 是三套配色的查表
     （深色 / 暖夜 / 浅色，`Mode` 枚举 + `c(d, l, w)`）。视图里写 `Color(0xFFxxxxxx)` 当语义色，
     换主题时那一处就是一块洗不掉的旧色 —— 这次加暖夜，光靠改 `C` 还不够，`Screens.kt` 里
@@ -362,7 +362,8 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
 - 2026-12-01 索引调度补两层：`updates.yml` 每日轮避开整点并跑两趟（UTC 03:17 / 15:43），
   `fetch_updates.py` 的 hot 轮兼补「逾期超过一个完整周期」的应用；顺带清掉已下架应用的调度状态，
   `bundle_summaries.py` 不再把 304 当失败（`DECISIONS.md` §15）
-- 2026-12-01 界面清理：设置页只剩会生效的开关（「隐藏 IPTV」「显示 VPN 与网络工具」，均写 Prefs；「仅 Wi-Fi 下载」「主推位自动轮播」当天先后移除），
+- 2026-12-01 界面清理：设置页只剩会生效的开关（「显示 VPN 与网络工具」写 Prefs；「仅 Wi-Fi 下载」「主推位自动轮播」当天先后移除），
+  2026-12-02 又按用户要求移除「隐藏 IPTV」开关，目录资源一律显示（`DECISIONS.md` §24），
   「我的应用」全量可滚、可更新优先，搜索不截断且匹配中文简介、有真实搜索历史，
   顶栏「我的应用」和齿轮带更新角标，首页「最近更新」读更新索引，说明文字下限 12sp
 - 2026-12-01 详情页截图上限 8 → 5：`Screens.kt` 的 `take(5)`、`fetch_art.py` 的 `MAX_SHOTS=5`

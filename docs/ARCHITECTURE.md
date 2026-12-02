@@ -65,7 +65,8 @@ MainActivity.onCreate
 ### 2.2 派生字段
 
 - `App.streams`：在 `name + note + desc + repo + package + topics` 里正则匹配 IPTV / m3u8 / Stremio / 直播源 等词，
-  用于「隐藏 IPTV 与串流应用」开关（`Prefs.hideStreams`，默认 **false**；命中 305 / 3584 款，约 8.5%）。
+  命中 305 / 3584 款（约 8.5%）。**2026-12-02 起只作为保留字段兼容 `BinCache` 格式，不再用于过滤**：
+  用户要求目录资源全部显示，IPTV / 串流类应用始终出现在首页、分类与搜索里（`DECISIONS.md` §24）。
 - `Catalog.visible`：`stars >= 10 || parentStars >= 10` 且未被隐藏。**页面一律用 `visible`，不要用 `apps`**（除了算总数）。
 - `App.runsHere`：`minSdk <= Build.VERSION.SDK_INT`，用来决定详情页能否装。
 - `pickApk(app)`：按 `Build.SUPPORTED_ABIS` 顺序找匹配 ABI，找不到退 `universal` → `any` → 第一个。
@@ -75,9 +76,10 @@ MainActivity.onCreate
 
 - `Device`：用 `PackageManager` 拿已安装应用的 `versionCode` / `versionName` / 签名集合，
   以及 `StatFs` 的存储占用。没有持久化，每次组合时查。
-- `Prefs`：`SharedPreferences("prefs")`，键 —— `accent`、`theme`、`lang`、`hideStreams`、`source`、
+- `Prefs`：`SharedPreferences("prefs")`，键 —— `accent`、`theme`、`lang`、`showNetTools`、`source`、
   `sysLang`、`heroCursor` / `heroDay`。全部用 `mutableStateOf` 暴露，改值即重绘。
-  旧版的 `mirrorAuto`（布尔）在 `init` 里一次性迁到 `source` 三档，之后不再读写。
+  旧版的 `mirrorAuto`（布尔）在 `init` 里一次性迁到 `source` 三档，之后不再读写；
+  `hideStreams` 键 2026-12-02 随开关一起停用，残留的旧值不再读取。
 
 ### 2.4 下载源（自动 / 直连 / 国内镜像）
 

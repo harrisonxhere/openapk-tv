@@ -192,11 +192,6 @@
     <string name="catalog_help">Every Android TV app on GitHub that publishes an APK and has had a release in the last 3 years. Checked on %1$s. This version carries the list inside the app.</string>
     <string name="set_stars">Hide apps with fewer stars than</string>
     <string name="set_stars_help">Keeps very new or little-used apps out of Discover. %1$s apps are hidden. Search still finds them by their exact name.</string>
-    <string name="set_streams">Hide IPTV and stream apps</string>
-    <string name="streams_on">On · %1$s hidden</string>
-    <string name="streams_off">Off</string>
-    <string name="set_streams_help">Hides IPTV players, live TV channel apps and debrid, torrent or Stremio streaming clients. They’re open source, but they play streams you bring yourself. Press OK to switch.</string>
-    <string name="set_streams_sub">IPTV players and live TV apps stay out of Browse and Search</string>
     <string name="set_cache">Download cache</string>
     <string name="cache_value">%1$s · Clear</string>
     <string name="set_cache_help">Downloaded APK files are kept here so you can reinstall without downloading again. Press OK to clear them.</string>

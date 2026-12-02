@@ -192,11 +192,6 @@
     <string name="catalog_help">收录 GitHub 上所有提供 APK、且近三年内发布过版本的 Android TV 应用。核对日期 %1$s。此版本将目录内置在应用中。</string>
     <string name="set_stars">隐藏星标数低于</string>
     <string name="set_stars_help">让太新或太少人用的应用不出现在「发现」中。当前隐藏 %1$s 款。搜索仍可按准确名称找到它们。</string>
-    <string name="set_streams">隐藏 IPTV 与串流应用</string>
-    <string name="streams_on">已开启 · 隐藏 %1$s 款</string>
-    <string name="streams_off">已关闭</string>
-    <string name="set_streams_help">隐藏 IPTV 播放器、直播频道应用，以及 debrid、torrent、Stremio 类客户端。它们虽是开源项目，但播放内容由你自行提供。按确认键切换。</string>
-    <string name="set_streams_sub">IPTV 播放器与直播类应用不出现在浏览和搜索里</string>
     <string name="set_cache">下载缓存</string>
     <string name="cache_value">%1$s · 清除</string>
     <string name="set_cache_help">已下载的 APK 会保存在这里，重装时无需再次下载。按确认键清除。</string>
