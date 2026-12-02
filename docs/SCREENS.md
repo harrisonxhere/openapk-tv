@@ -454,6 +454,10 @@ Box(Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 30.dp)) {
 副标 `关闭时目录里隐藏这 151 款…` 的数字必须走 `Catalog.netToolCount`（同一套星标门槛现算），
 写死房间总数 233 会与分类页胶囊上的 149 对不上。开启后 toast 提示可以去「分类 › 系统」找。
 
+**两列行的焦点陷阱**（`DECISIONS.md` 15.6）：满宽行的中心到左右两列等距，Compose 会一路走右列，
+左列按不到。所以「下载源」行用 `onPreviewKeyEvent` 把 `DirectionDown` 改到左列首项；
+改设置页布局时这一脚要跟着挪，否则新放进左列的项就又按不到了。
+
 `SetRow`：左标题 13sp + 副标题 10.5sp，右侧 `control: @Composable (focused: Boolean) -> Unit`。
 **control 必须用 `focused` 切前景色**（`fg = if (it) C.HiFg else C.Fg`），否则浅色主题下整行反白时看不见。
 

@@ -2620,6 +2620,11 @@ private fun BoxScope.SettingsScreen(
             },
             onClick = { langBack = true; pickLang = true },
         )
+        /* 两列行有个坑：从满宽行按 DOWN 时，左右两列的中心到它等距，Compose 的焦点搜索
+           一路走右列 —— 左列（「显示 VPN 与网络工具」「清理缓存」「关于」）等于按不到，
+           用户遥控器上就是「这行打不开」。这里把从「下载源」下来的第一脚改到左列；
+           左列纵向是对齐的，进了左列就能一路走到底（想切右边按 RIGHT）。 */
+        val vpnReq = remember { FocusRequester() }
         SetRow(
             title = str(R.string.set_mirror),
             sub = when (Prefs.source) {
@@ -2631,6 +2636,11 @@ private fun BoxScope.SettingsScreen(
                 )
             },
             height = 58.dp,
+            modifier = Modifier.onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
+                    runCatching { vpnReq.requestFocus() }.isSuccess
+                } else false
+            },
             control = {
                 Seg(labels = srcLabels, active = Prefs.source, fg = if (it) C.HiFg else C.Fg)
             },
@@ -2648,6 +2658,7 @@ private fun BoxScope.SettingsScreen(
                 title = str(R.string.set_nettools),
                 sub = str(R.string.set_nettools_sub, vpnCount),
                 modifier = Modifier.weight(1f),
+                requester = vpnReq,
                 control = { Switch(Prefs.showNetTools, f = it) },
                 onClick = {
                     Prefs.toggleNetTools()
