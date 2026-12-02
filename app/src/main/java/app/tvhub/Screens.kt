@@ -3765,8 +3765,12 @@ private fun tileRadius(shortSide: Dp): Dp = (shortSide * 0.25f).coerceIn(8.dp, 2
 private fun tileShape(shortSide: Dp): RoundedCornerShape = RoundedCornerShape(tileRadius(shortSide))
 
 /**
- * 没有横幅时的兜底卡：从应用图标里取主色相，整块铺成同色系的柔和渐变底，
- * 让每张「只有图标」的卡片自带一种颜色，而不是统一的灰白块。
+ * 没有横幅时的兜底卡。
+ *
+ * 图标没到位之前只铺中性骨架色（C.TileBase → C.BlurBase 的微弱渐变），不再先闪一张
+ * 高饱和彩色卡 —— 首屏几十张一起取色时那一片鲜艳色块太抢眼。等图标到位，再按主色相
+ * 淡入彩色底 + 柔光，让「只有图标」的卡片最终仍自带一种颜色。
+ * 确实没有图（absent）的也停在骨架色，只把应用名当主视觉。
  */
 @Composable
 private fun NameCard(app: App) {
@@ -3778,15 +3782,21 @@ private fun NameCard(app: App) {
     val icon = remember(raw) { raw?.let { trimIcon(it) } }
     val hue = remember(icon, app.id) { iconHue(icon, app.id) }
     val dark = C.dark
-    /* 图到位时淡入，避免硬切 */
+    /* 图到位时淡入，避免硬切；这个 appear 同时驱动骨架色 → 彩色的过渡 */
     val appear by animateFloatAsState(if (icon != null) 1f else 0f, tween(180), label = "iconIn")
 
+    /* 骨架底：中性、低饱和，三套主题各有对应令牌，明暗接近不会在显色时闪一下 */
+    val skeletonTop = C.TileBase
+    val skeletonBottom = C.BlurBase
     /* 深色：低明度深色块；浅色：高明度淡彩。两端拉开一点，渐变才看得见 */
-    val top = hsv(hue, if (dark) 0.50f else 0.30f, if (dark) 0.38f else 1f)
-    val bottom = hsv(hue, if (dark) 0.40f else 0.15f, if (dark) 0.20f else 1f)
+    val colorTop = hsv(hue, if (dark) 0.50f else 0.30f, if (dark) 0.38f else 1f)
+    val colorBottom = hsv(hue, if (dark) 0.40f else 0.15f, if (dark) 0.20f else 1f)
     /* 图标背后的柔光，避免大面积纯色看起来发平 */
     val glow = hsv(hue, if (dark) 0.72f else 0.60f, if (dark) 0.62f else 1f)
         .copy(alpha = if (dark) 0.26f else 0.26f)
+    /* 加载中（以及确实没图）停在骨架色，图标到位才淡入彩色 */
+    val top = lerp(skeletonTop, colorTop, appear)
+    val bottom = lerp(skeletonBottom, colorBottom, appear)
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Brush.linearGradient(listOf(top, bottom))),
