@@ -23,18 +23,19 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        /* 1.0.8 起换成 `app.openapk`：品牌与包名对齐。这是一次**换包**，不是普通升级 ——
-           系统视为另一个应用，老版本（≤1.0.7）无法原地覆盖，必须手动卸载再装。
-           为什么不是裸 `openapk`：AAPT 要求 applicationId 至少两段（含一个点），
-           单段名直接构建失败。namespace / 源码包仍是 `app.tvhub`，两者不必一致。 */
-        applicationId = "app.openapk"
+        /* 包名固定 `app.tvhub`。2026-12-02 一度改成 `app.openapk`（就是那天发的 1.0.8 / 1.0.9），
+           当天回退：换包让所有老设备失去「设置里直接更新」的能力，而包名对用户完全不可见，
+           这笔交换不划算。回退后 1.0.8 重发，versionCode 接着 1.0.7 的 18 用 19。
+           教训：applicationId 发过版就别动，改一次等于让全部老用户卸载重装。
+           namespace / 源码包也一直是 `app.tvhub`，两者保持同名，别再造出差异。 */
+        applicationId = "app.tvhub"
         minSdk = 28
         targetSdk = 36
         /* 版本号：versionName 按 semver 走（首个公开版本 1.0.0），versionCode 每次发版 +1。
            versionCode 只增不减：真机装过上游 0.6.0（vc10），比它小的包无法覆盖安装，
            所以起点是 11，而不是从公式（major*10000+…）推出来的数。 */
-        versionCode = 20
-        versionName = "1.0.9"
+        versionCode = 19
+        versionName = "1.0.8"
         buildConfigField("String", "UPDATE_INDEX_URL", "\"$updateIndexUrl\"")
         buildConfigField("String", "SUMMARY_INDEX_URL", "\"$summaryIndexUrl\"")
         buildConfigField("int", "LANE_OVERRIDE", "$laneOverride")

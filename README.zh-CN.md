@@ -12,25 +12,17 @@ Google Play 上的电视应用，只有愿意上架的那些。很多好用的�
 
 ## 下载
 
-最新版本：[**v1.0.9**](https://github.com/harrisonxhere/openapk-tv/releases/latest) — 3.3 MB，最低 Android 9（API 28），支持 armeabi-v7a / arm64-v8a / x86。
+最新版本：[**v1.0.8**](https://github.com/harrisonxhere/openapk-tv/releases/latest) — 3.3 MB，最低 Android 9（API 28），支持 armeabi-v7a / arm64-v8a / x86。
 
 ```bash
-adb install -r openapk-tv-1.0.9.apk
+adb install -r openapk-tv-1.0.8.apk
 ```
 
 包里不带 `testOnly`，电视上用 U 盘或文件管理器直接装即可。每个 Release 页都附 SHA256 供校验。
+从 1.0.7 及更早版本可以**直接覆盖更新**：包名仍是 `app.tvhub`，签名也没变。
 
-**从 1.0.7 或更早版本升级：必须先卸载。** 那几版的包名是 `app.tvhub`，1.0.8 起改成了
-`app.openapk`，系统会当成另一个应用而拒绝覆盖安装（报 `INSTALL_FAILED_INVALID_APK`）。
-偏好与缓存会重新开始。
-
-```bash
-adb uninstall app.tvhub
-adb install openapk-tv-1.0.9.apk
-```
-
-1.0.1 及更早版本同样要重装 —— 那些包是用 CI 的临时 debug 密钥签的。1.0.2 起所有版本共用
-同一把正式密钥，1.0.8 起包名也统一了，所以 1.0.8 之后可以正常互相覆盖。
+两个例外：1.0.1 及更早版本是用 CI 的临时 debug 密钥签的，要先卸载；另外若你装过 2026-12-02
+短暂放出的 `app.openapk` 版本，也需卸载一次 —— 那次换包当天已回退。
 
 ## 它做什么
 

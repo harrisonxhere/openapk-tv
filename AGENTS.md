@@ -12,7 +12,8 @@
 （星标 ≥ 10 的约 1,230 款进浏览，其余只能按完整名字搜到），
 从各项目 Releases 下载 APK 并调用系统 `PackageInstaller` 安装。
 
-- `applicationId`：`app.openapk`（1.0.8 起，换包）；`namespace` / Kotlin 包：`app.tvhub`；显示名：`OpenAPK TV`
+- `applicationId` / `namespace` / Kotlin 包：`app.tvhub`；显示名：`OpenAPK TV`。三者同名，
+  adb 可以直接写 `-n app.tvhub/.MainActivity`
 - 上游：[wingedpanther/openshelf](https://github.com/wingedpanther/openshelf) commit `1e18709`，**GPL-3.0-only**
 - 本项目是**非官方衍生版**，首次修改 2026-11-14。相对上游的实质改动：
   1. 全量简体中文化（`values-zh-rCN`）
@@ -188,7 +189,7 @@ app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 
 # 重启应用（改完必做，首次冷启动读 catalog.json 要 ~20s）
-adb shell am force-stop app.openapk && adb shell am start -n app.openapk/app.tvhub.MainActivity
+adb shell am force-stop app.tvhub && adb shell am start -n app.tvhub/.MainActivity
 ```
 
 `local.properties` 里的 `sdk.dir` 是本机绝对路径，**不纳入版本库**（已在 `.gitignore`）；
@@ -278,13 +279,14 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
     封面文件名带 `lockup` 后缀是有意的：App 图片缓存按 URL 做 key，换图必须换名，否则老设备一直用旧图。改封面只改这一个函数，别把 launcher 徽标拖进来。
     **手机/Android TV 启动器实际用的是自适应图标**（`mipmap-anydpi-v26/ic_launcher(.round).xml`，背景 `#FFFFFF`）：前景图由官网 `openapk-web/public/logo.svg` 经 Chrome 渲染成 `art/source/logo-web.png`，再跑 `python art/generate_adaptive_icon.py` 出 5 档前景 + 单色剪影。只想调图形大小就改脚本里的 `WIDTH_DP`（当前 48dp，可见区 72dp 的 67%）。
 12. **应用首次冷启动要 ~20s** 读 4.1MB catalog（模拟器 x86 无加速更慢）。截图前 sleep 不够会拍到 Splash。
-13. **`applicationId` 只在换包时改，改之前先想清楚**：现在固定 `app.openapk`（1.0.8 起）。
-    它必须**至少两段**（AAPT 拒绝单段的 `openapk`）。包名 = 应用身份，改一次所有已装用户
-    就得卸载重装，偏好 / 缓存 / 已装列表全丢；老版本的自更新也会失败（它 commit 时用的是
-    旧包名），所以换包要单独发一版并写进 release notes。
-    **改包名时必须同步两处**：`app/src/main/assets/catalog.json` 里自己那条的 `"package"`
-    （否则 `isSelf` 失效，首页会给自己打广告 —— 见第 17 条），以及 `self` 段之外的
-    文档 adb 命令。`namespace` 不必跟着改，`${applicationId}.apks` 自动跟随。
+13. **`applicationId` 固定 `app.tvhub`，永远别再改**。2026-12-02 曾改成 `app.openapk` 并发了
+    1.0.8 / 1.0.9 两版，当天回退并删掉了那两个 release —— 因为换包让所有老设备**失去应用内更新**
+    （安装会话按旧包名开、APK 是新包名，系统必然回 `INSTALL_FAILED_INVALID_APK`），而包名对用户
+    不可见，收益为零。包名 = 应用身份，改一次全部已装用户都得卸载重装，偏好/缓存/已装列表全丢。
+    如果哪天真的必须改：**必须同步** `app/src/main/assets/catalog.json` 里自己那条的 `"package"`
+    （否则 `isSelf` 失效，首页给自己打广告 —— 见第 17 条），并单发一版、在 release notes 里写明
+    「先卸载旧版」。`${applicationId}.apks`（FileProvider）自动跟随，`namespace` 不必跟着改，
+    但一旦两者不同名，adb 启动组件就得写全类名 `-n <applicationId>/<namespace>.MainActivity`。
 14. **自更新看的是 `versionName`，不是 `versionCode`**：索引里的 `self.tag` 只带版本号，`selfNewer()` 比数字段。发版时**两个都要改** —— 只 bump `versionCode` 的话，用户永远看不到「发现新版本」。
 15. **`self` 段不跟着应用调度走**：`fetch_updates.py` 在「无到期应用」时会单独走 `refresh_self()`。如果把它塞回主流程的 `if not picked: return` 后面，自更新就要等某个应用到期才生效（踩过）。
 16. **改了 App/AppArt/Apk/Release 字段必须 BinCache.FORMAT +1**：二进制缓存格式升级时，必须把 `BinCache.FORMAT` 常量加 1，否则已缓存的旧格式文件会被误读，导致数据错乱或崩溃。
@@ -309,7 +311,7 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
     客户端的读取顺序是 磁盘快照 → 内置快照 → `desc` → `note`，内置那份只在没有磁盘快照时才解析。
     不跑只是内容旧（联网一次就被快照覆盖），不会出错；但别把它塞进 `catalog.json`——
     那要动解析路径并让 `BinCache.FORMAT` +1，且每次发版往 git 里加一个 4.3 MB 的 blob。
-23. **debug 包可以按 id 直达详情页**：`adb shell am start -n app.openapk/app.tvhub.MainActivity -e app <app id>`
+23. **debug 包可以按 id 直达详情页**：`adb shell am start -n app.tvhub/.MainActivity -e app <app id>`
     （`-e app anilbeesetti-nextplayer`）。只在 `BuildConfig.DEBUG` 下生效，靠 `Catalog.apps.size` 触发
     —— 目录是流式异步解析的，`LaunchedEffect(Unit)` 时 `Catalog.byId()` 还是空的。核对详情页的
     截图 / 配图时用它，别再一路 D-pad 从首页摸过去（搜索页、我的应用的焦点顺序都不稳定，

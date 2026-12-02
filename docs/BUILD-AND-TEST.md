@@ -35,9 +35,8 @@
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 ```
 
-改过 `applicationId` 的话新旧包不覆盖，会并存或冲突 —— 1.0.8 起固定为 `app.openapk`（`namespace`
-仍是 `app.tvhub`，所以启动组件要写全类名：`app.openapk/app.tvhub.MainActivity`，
-`-n app.openapk/.MainActivity` 会解析到不存在的 `app.openapk.MainActivity`）。
+改过 `applicationId` 的话新旧包不覆盖，会并存或冲突 —— 现在固定 `app.tvhub`（与 `namespace` 同名）。
+2026-12-02 那次改成 `app.openapk` 的尝试已回退：它让老设备彻底失去应用内更新，而包名用户看不见。
 
 ---
 
@@ -67,8 +66,8 @@ adb -s emulator-5556 emu kill
 
 ```bash
 # 首次冷启动读 3.3MB catalog.json 约 20 秒；截图前要等够，否则拍到 Splash
-adb -s emulator-5556 shell am force-stop app.openapk
-adb -s emulator-5556 shell am start -n app.openapk/app.tvhub.MainActivity
+adb -s emulator-5556 shell am force-stop app.tvhub
+adb -s emulator-5556 shell am start -n app.tvhub/.MainActivity
 sleep 22
 
 # 截图
@@ -91,20 +90,20 @@ adb -s emulator-5556 exec-out screencap -p > docs/screenshots/current/xxx.png
 
 ```bash
 A=$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe
-$A -s emulator-5556 shell am force-stop app.openapk
+$A -s emulator-5556 shell am force-stop app.tvhub
 
 # theme: 0 跟随系统 / 1 浅色 / 2 深色      lang: 0 跟随系统 / 1 简中 / 2 English
 printf '%s\n' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>" "<map>" \
   '    <int name="theme" value="2" />' '    <int name="lang" value="1" />' "</map>" \
-| MSYS_NO_PATHCONV=1 $A -s emulator-5556 shell "run-as app.openapk sh -c 'cat > /data/data/app.openapk/shared_prefs/prefs.xml'"
+| MSYS_NO_PATHCONV=1 $A -s emulator-5556 shell "run-as app.tvhub sh -c 'cat > /data/data/app.tvhub/shared_prefs/prefs.xml'"
 
-$A -s emulator-5556 shell am start -n app.openapk/app.tvhub.MainActivity
+$A -s emulator-5556 shell am start -n app.tvhub/.MainActivity
 ```
 
 - **必须 `MSYS_NO_PATHCONV=1`**，否则 Git Bash 把 `/data/...` 翻译成 `D:/Program Files/...`。
 - **路径用单斜杠**，`//data/...` 会 `Permission denied`。
 - 只想改系统给本应用的语言（不动上面那份偏好）：
-  `adb shell cmd locale set-app-locales app.openapk --locales zh-CN`（注意是复数 `locales`）。
+  `adb shell cmd locale set-app-locales app.tvhub --locales zh-CN`（注意是复数 `locales`）。
 
 ---
 
