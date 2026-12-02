@@ -733,3 +733,29 @@ VPN 还在，看起来像没恢复。
 验证（emulator-5556，DPAD 而非 tap）：DOWN×3 → 焦点落左列「显示 VPN 与网络工具」；
 ENTER → 开关翻转 + toast「已显示 151 款网络工具 · 分类 › 系统」+ `prefs.xml` 里
 `showNetTools` 同步 false/true；再 DOWN → 左列「仅 Wi-Fi 下载」，说明左列整条纵向可达。
+
+## 16. 只有竖屏截图的仓库怎么补图（2026-12-02）
+
+### 16.1 先确认它已经在目录里
+
+`GeorgeXie2333/usque-app`（Usque，Cloudflare WARP 的 MASQUE 客户端）早在全量抓取时就收进来了：
+`georgexie2333-usque-app`、`v0.3.5` / 2026-11-17、277★、MIT、minSdk 26，4 个 ABI 的包齐全，
+`banner` 还直接指向仓库里的 `res/drawable-xxxhdpi/tv_banner.png`，README 也写明支持 Android TV。
+**「没有」的错觉来自 §15 的开关**：它在 `VPN & network`，默认被摘掉，搜索也不出 —— 要先打开
+「显示 VPN 与网络工具」。
+
+### 16.2 竖屏就竖屏，不裁不凑
+
+这个仓库的截图全是手机竖屏（585×1266，`assets/screenshots/` 十张，深浅各半），没有一张横屏。
+`ShotStrip` 是按每张图的真实宽高比排版（`ratios` 取 bmp 宽高），不是固定 16:9 裁切，
+所以竖图进来是窄条、不会被裁掉内容，也不拉伸。实测 5 张并排在详情页左下，内容（连接状态、
+链路代理、Metalink 质量）可辨，接受。
+
+因此规矩不改：`fetch_art.py` 仍按「横屏优先、最多 5 张」，横屏不足时才用竖屏；
+**但不要为了凑横屏去拿 featureGraphic 充数** —— 它是 1024×500 的宣传图，已经在 `art.feature`，
+重复进 `shots` 只会让详情页出现两张一样的横幅。
+
+### 16.3 顺带记一个读数陷阱
+
+搜索结果行的体积是 `pickApk(a).size`，即当前 ABI 的包体（x86_64 模拟器上显示 20.1 MB），
+不是 universal 的 53.8 MB，也不是四个包之和。核对目录时别拿 universal 的数字对不上就以为错了。

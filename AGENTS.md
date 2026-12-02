@@ -327,6 +327,9 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
 - 设置页新增「显示 VPN 与网络工具」，**默认关**：151 条 VPN / 代理类从首页、分类、搜索一并摘掉。
   判定是「房间 `VPN & network` ∪ 名字关键词」——只按房间会漏掉被上游标成 `Other` / `Launchers` 的
   SkiVPN、v2rayV；「我的应用」走全量目录，不受影响（自己装的仍能卸载 / 升级）。见 `DECISIONS.md` §15
+- `GeorgeXie2333/usque-app`（Usque，WARP MASQUE 客户端，277★）本来就在目录里（4 个 ABI + tv_banner），
+  补了 5 张截图；它只有手机竖屏素材，`ShotStrip` 按真实比例排版所以不裁不拉伸。它在 `VPN & network`，
+  默认被上面那个开关藏住 —— **「搜不到」先看开关，别当成漏收**。见 `DECISIONS.md` §16
 
 **未做 / 下一轮候选**
 - 3,583 条应用描述仍是英文，中文关键词搜索命中率低 → 需要独立的中文描述层，**不要改上游 catalog.json**
