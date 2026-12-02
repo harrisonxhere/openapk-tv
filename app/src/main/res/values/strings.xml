@@ -315,6 +315,10 @@
     <string name="set_boot_sub">Launch OpenAPK TV when the TV turns on</string>
     <string name="set_voice">Voice search</string>
     <string name="set_voice_sub">Hold the mic key and speak</string>
+    <string name="set_nettools">Show VPN &amp; network tools</string>
+    <string name="set_nettools_sub">Hides %1$d apps from home, categories and search while off</string>
+    <string name="toast_nettools_shown">Showing %1$d network tools · Categories › System</string>
+    <string name="toast_nettools_hidden">Hid %1$d network tools</string>
     <string name="set_cache_sub">%1$s of APKs cached</string>
     <string name="set_check">Check for updates</string>
     <string name="set_check_sub">Version %1$s · checked today</string>

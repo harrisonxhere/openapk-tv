@@ -314,6 +314,10 @@
     <string name="set_boot_sub">电视开机后直接进入 OpenAPK TV</string>
     <string name="set_voice">语音搜索</string>
     <string name="set_voice_sub">按住遥控器语音键直接说话</string>
+    <string name="set_nettools">显示 VPN 与网络工具</string>
+    <string name="set_nettools_sub">关闭时目录里隐藏这 %1$d 款，首页、分类、搜索都不出现</string>
+    <string name="toast_nettools_shown">已显示 %1$d 款网络工具 · 分类 › 系统</string>
+    <string name="toast_nettools_hidden">已隐藏 %1$d 款网络工具</string>
     <string name="set_cache_sub">已缓存安装包 %1$s</string>
     <string name="set_check">检查更新</string>
     <string name="set_check_sub">当前 v%1$s · 今天已检查</string>

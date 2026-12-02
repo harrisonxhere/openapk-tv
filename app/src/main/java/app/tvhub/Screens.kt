@@ -240,7 +240,7 @@ fun TvHub() {
 
     // 必须等目录加载完再算：否则 remember 会把「空列表」缓存下来，首屏永远是空的
     // Images.epoch 也进 key：某张横幅被判定取不到时要能把这一项从主推位换掉
-    val hero = remember(Catalog.apps.size, Prefs.hideStreams, Images.epoch) { Hero.playlist() }
+    val hero = remember(Catalog.apps.size, Prefs.filterKey, Images.epoch) { Hero.playlist() }
     // 只跟数量绑定：坏图被替换时列表内容会变，但游标不该跟着跳回起点
     var heroIdx by remember(hero.size) { mutableIntStateOf(Hero.start(hero.size)) }
     var heroFocus by remember { mutableStateOf(false) }
@@ -612,15 +612,15 @@ private fun BoxScope.HomeScreen(
 ) {
     if (hero.isEmpty()) return
 
-    val pool = remember(Prefs.hideStreams) { Catalog.homeFeed }
-    val recent = remember(Prefs.hideStreams) {
+    val pool = remember(Prefs.filterKey) { Catalog.homeFeed }
+    val recent = remember(Prefs.filterKey) {
         pool.sortedByDescending { it.date }.take(5)
     }
     /* 分类分栏：和「分类」页同一套一级分类 —— 分组键是 group 而不是上游 room，
        顺序也照抄 GROUP_KEYS（「其它」压最后），不按数量重排。
        这样首页看到的 12 栏、名字、先后，与分类页的 12 个磁贴一一对应。
        每栏星标前 4，附带该分类的可见总数（副标用）。 */
-    val shelves = remember(Prefs.hideStreams) {
+    val shelves = remember(Prefs.filterKey) {
         val byGroup = pool.groupBy { it.group }
         (GROUP_KEYS + GROUP_OTHER).mapNotNull { g ->
             val all = byGroup[g] ?: return@mapNotNull null
@@ -632,7 +632,7 @@ private fun BoxScope.HomeScreen(
        同一屏上同样四个应用出现两次；换成「更新最勤」又和下面「最近更新」撞语义
        （都在说新鲜）。所以这一栏干脆换个目的：让目录里 98% 见不到的应用有机会露面。
        同一天内顺序固定（按 日期+id 的哈希），跨天整批换人。 */
-    val picks = remember(hero, recent, shelves, Prefs.hideStreams) {
+    val picks = remember(hero, recent, shelves, Prefs.filterKey) {
         val seen = hero.mapTo(HashSet()) { it.id }
         recent.mapTo(seen) { it.id }
         shelves.mapTo(seen) { it.second.first().id }
@@ -1251,8 +1251,8 @@ private fun BoxScope.CatsScreen(openRoom: (String) -> Unit, handoff: FocusHandof
        「其它」是第 13 个入口，塞进 4 列会单独占一行、右边空三格，
        所以压成一张通栏矮卡（92 高，574..666）：卡片语言与上面 12 格完全一致，
        只是宽高比不同 —— 图标胶囊、标题、数量、取色渐变、圆角、聚焦环全部同一套。 */
-    val groups = remember(Prefs.hideStreams) { GROUP_KEYS.map { it to appsOfGroup(it).size } }
-    val otherCount = remember(Prefs.hideStreams) { appsOfGroup(GROUP_OTHER).size }
+    val groups = remember(Prefs.filterKey) { GROUP_KEYS.map { it to appsOfGroup(it).size } }
+    val otherCount = remember(Prefs.filterKey) { appsOfGroup(GROUP_OTHER).size }
     val gap = 18.dp
     /* 一级页：顶栏在 4..52，页头 72..114，正文 130 起（与首页同一套纵向节奏） */
     Column(Modifier.at(0, 130).width(1152.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -1317,7 +1317,7 @@ private fun RoomTile(
     requester: FocusRequester? = null,
     wide: Boolean = false,
 ) {
-    val top = remember(key, Prefs.hideStreams) { appsOfGroup(key).firstOrNull() }
+    val top = remember(key, Prefs.filterKey) { appsOfGroup(key).firstOrNull() }
     val bmp = art(top?.art?.banner, 32)
     /* 头号应用的横幅经常是深色图，取均值接近纯黑 → 磁贴整块发黑。
        亮度不够时换成该分类的主色，保证 12 个格子各有各的色相 */
@@ -1431,7 +1431,7 @@ private fun BoxScope.RoomScreen(
 ) {
     val ctx = LocalContext.current
     val tick = Device.tick
-    val apps = remember(room, Prefs.hideStreams) { appsOfGroup(room) }
+    val apps = remember(room, Prefs.filterKey) { appsOfGroup(room) }
 
     /* 二级分类（数据层的 `sub`，默认等于上游 room）：影视 = 在线视频 / 视频播放器，
        系统 = 工具 / VPN 与网络 / 文件与下载……只有一个 sub 的组没有细分价值，不挂 chips。
@@ -1806,7 +1806,7 @@ private fun BoxScope.SearchScreen(
     handoff: FocusHandoff,
 ) {
     val q = query.trim()
-    val hits = remember(q, Prefs.hideStreams) {
+    val hits = remember(q, Prefs.filterKey) {
         if (q.isEmpty()) emptyList()
         else Catalog.visible.filter { a ->
             (a.name + " " + roomName(a.room) + " " + a.maker + " " + a.desc)
@@ -2231,7 +2231,9 @@ private fun BoxScope.DetailScreen(
             /* 推荐：细线列表，聚焦时才浮出胶囊。
                区块撑满基线以下的高度（与左栏横幅等长）：标题贴顶、列表贴底，
                多出来的空间自动落在标题与第一行之间，上下两端都跟横幅对齐 */
-            val sameCnt = Catalog.apps.count { it.room == app.room && it.id != app.id }
+            /* 与 [moreOf] 同一口径（visible）：隐藏网络工具后，从这里点进来的 VPN 应用
+               不该显示「同房间 232 款」而下面一条都没有 */
+            val sameCnt = Catalog.visible.count { it.room == app.room && it.id != app.id }
             val more = moreOf(app)
             Column(
                 Modifier.fillMaxWidth().weight(1f),
@@ -2638,7 +2640,23 @@ private fun BoxScope.SettingsScreen(
                 toast(str(R.string.toast_source, srcLabels[next]))
             },
         )
+        /* VPN 与网络工具默认不露出（见 Prefs.showNetTools）。判断放在设置页而不是分类页：
+           它改的是「目录里有什么」，首页、分类、搜索同一个口径。 */
+        val vpnCount = remember { Catalog.netToolCount }
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            SetRow(
+                title = str(R.string.set_nettools),
+                sub = str(R.string.set_nettools_sub, vpnCount),
+                modifier = Modifier.weight(1f),
+                control = { Switch(Prefs.showNetTools, f = it) },
+                onClick = {
+                    Prefs.toggleNetTools()
+                    toast(
+                        if (Prefs.showNetTools) str(R.string.toast_nettools_shown, vpnCount)
+                        else str(R.string.toast_nettools_hidden, vpnCount)
+                    )
+                },
+            )
             SetRow(
                 title = str(R.string.set_auto),
                 sub = str(R.string.set_auto_sub),
@@ -2646,6 +2664,8 @@ private fun BoxScope.SettingsScreen(
                 control = { Switch(sw["auto"] == true, f = it) },
                 onClick = { sw = sw + ("auto" to !(sw["auto"] ?: false)) },
             )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             SetRow(
                 title = str(R.string.set_wifi),
                 sub = str(R.string.set_wifi_sub),
@@ -2653,8 +2673,6 @@ private fun BoxScope.SettingsScreen(
                 control = { Switch(sw["wifi"] == true, f = it) },
                 onClick = { sw = sw + ("wifi" to !(sw["wifi"] ?: false)) },
             )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             SetRow(
                 title = str(R.string.set_boot),
                 sub = str(R.string.set_boot_sub),
@@ -2662,12 +2680,21 @@ private fun BoxScope.SettingsScreen(
                 control = { Switch(sw["boot"] == true, f = it) },
                 onClick = { sw = sw + ("boot" to !(sw["boot"] ?: false)) },
             )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             SetRow(
                 title = str(R.string.set_voice),
                 sub = str(R.string.set_voice_sub),
                 modifier = Modifier.weight(1f),
                 control = { Switch(sw["voice"] == true, f = it) },
                 onClick = { sw = sw + ("voice" to !(sw["voice"] ?: false)) },
+            )
+            SetRow(
+                title = str(R.string.set_motion),
+                sub = str(R.string.set_motion_sub),
+                modifier = Modifier.weight(1f),
+                control = { Switch(sw["motion"] == true, f = it) },
+                onClick = { sw = sw + ("motion" to !(sw["motion"] ?: false)) },
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -2727,30 +2754,25 @@ private fun BoxScope.SettingsScreen(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             SetRow(
-                title = str(R.string.set_motion),
-                sub = str(R.string.set_motion_sub),
-                modifier = Modifier.weight(1f),
-                control = { Switch(sw["motion"] == true, f = it) },
-                onClick = { sw = sw + ("motion" to !(sw["motion"] ?: false)) },
-            )
-            SetRow(
                 title = str(R.string.set_about),
                 sub = str(R.string.set_about_sub, version),
                 modifier = Modifier.weight(1f),
                 control = { Chev() },
                 onClick = onAbout,
             )
+            SetRow(
+                title = str(R.string.set_reset),
+                sub = str(R.string.set_reset_sub),
+                modifier = Modifier.weight(1f),
+                control = { Chev() },
+                onClick = {
+                    Prefs.useTheme(0); Prefs.useLang(0); Prefs.useSource(Prefs.SOURCE_AUTO)
+                    /* 恢复默认也要把「显示网络工具」一起复位，否则用户点完发现 VPN 还在 */
+                    if (Prefs.showNetTools) Prefs.toggleNetTools()
+                    toast(str(R.string.toast_reset))
+                },
+            )
         }
-        SetRow(
-            title = str(R.string.set_reset),
-            sub = null,
-            height = 54.dp,
-            control = { T(str(R.string.set_reset_sub), 10.5.sp, color = C.Fg3) },
-            onClick = {
-                Prefs.useTheme(0); Prefs.useLang(0); Prefs.useSource(Prefs.SOURCE_AUTO)
-                toast(str(R.string.toast_reset))
-            },
-        )
     }
 
     SubHead(

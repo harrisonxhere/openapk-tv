@@ -275,7 +275,39 @@ object Catalog {
 
     private val STREAMS = Regex("iptv|\\bm3u8?\\b|xtream|debrid|torbox|torrserv|stremio|cloudstream|live ?tv\\b|电视直播|直播源|tvbox", RegexOption.IGNORE_CASE)
 
-    fun shown(a: App) = !(Prefs.hideStreams && a.streams)
+    /** 上游房间名：VPN 类工具全在这一个房间里，隐藏时按它整批摘掉（见 [Prefs.showNetTools]） */
+    const val ROOM_VPN = "VPN & network"
+
+    /**
+     * 名字/包名里直接写着 VPN、代理协议的那些。
+     *
+     * 房间判定漏得掉两类：SkiVPN 被上游标成 `Other`，v2rayV 被标成 `Launchers`。
+     * 只看房间的话，开关关了它们在搜索结果里还照常出现，看起来就像开关没生效。
+     * 只看名字又会漏掉 Lantern / Karing / FClash 这些不带关键词的，所以两个条件取并集。
+     * 不拿 desc 匹配：RemovedDPI 的说明是「不用 VPN 也能绕过 DPI 封锁」，那反而会误伤。
+     */
+    private val NET_TOOL_NAME = Regex(
+        "vpn|clash|mihomo|v2ray|xray|shadowsocks|sing-?box|hiddify|wireguard|trojan|\\bproxy\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isNetTool(a: App) = a.room == ROOM_VPN || NET_TOOL_NAME.containsMatchIn(a.name + " " + a.pkg)
+
+    /**
+     * 会被 [Prefs.showNetTools] 摘掉的条数。
+     *
+     * 不是房间里全部 233 条：目录门禁（[MIN_STARS]）与 [Prefs.hideStreams] 本来就在挡一批，
+     * 实际能看到的只有 149（另两条名字带 vpn 但房间标错，一起算上）。设置页的副标写这个数，
+     * 才与分类页「VPN 与网络」胶囊上的一致；写成 233 会让人以为点开能数到 233 款。
+     */
+    val netToolCount: Int
+        get() = apps.count {
+            isNetTool(it) && !(Prefs.hideStreams && it.streams) &&
+                (isSelf(it) || it.stars >= MIN_STARS || it.parentStars >= MIN_STARS)
+        }
+
+    fun shown(a: App) =
+        !(Prefs.hideStreams && a.streams) && (Prefs.showNetTools || !isNetTool(a))
 
     /* 目录末条是本应用自己（跑分只有几颗星），星标门槛对它不成立：
        卡在 MIN_STARS 下面会让「全站 N 款」与实际能翻到的条目差一条，
@@ -877,6 +909,30 @@ object Prefs {
         file.edit().putBoolean("hideStreams", hideStreams).apply()
     }
 
+    /* ---------- VPN 与网络工具 ----------
+
+       目录里有 233 款 VPN / 代理客户端（全部落在上游 room = `VPN & network`）。
+       电视装在客厅，家里多半不是只给一个人用：开机就是首页，主推和「每日发现」里
+       混进一张代理工具的卡，对多数人是噪声。所以默认**不露出**这一类，
+       要装的人去设置里把开关打开，分类 › 系统 › VPN 与网络 就回来了。
+
+       只摘这一类，不动 Tools / Files & downloads：那两组是正经工具，与网络无关。 */
+    var showNetTools by mutableStateOf(false)
+        private set
+
+    fun toggleNetTools() {
+        showNetTools = !showNetTools
+        file.edit().putBoolean("showNetTools", showNetTools).apply()
+    }
+
+    /**
+     * 过滤条件的合并键，给 UI 的 `remember(...)` 用。
+     *
+     * 目录过滤挂在 [Catalog.shown] 上，而 `Catalog.visible` 不是 State —— 单靠它
+     * 不会触发重组。组合期间读这两个 State 就能建立订阅，key 变化时各处重算。
+     */
+    val filterKey: Int get() = (if (hideStreams) 1 else 0) or (if (showNetTools) 2 else 0)
+
     /* ---------- 下载源：0 自动 / 1 直连 GitHub / 2 国内镜像（见 Mirror） ---------- */
     const val SOURCE_AUTO = 0
     const val SOURCE_GITHUB = 1
@@ -939,6 +995,7 @@ object Prefs {
         theme = file.getInt("theme", 0).coerceIn(themes.indices)
         lang = file.getInt("lang", 0).coerceIn(Langs.all.indices)
         hideStreams = file.getBoolean("hideStreams", true)
+        showNetTools = file.getBoolean("showNetTools", false)
         /* 旧版的 mirrorAuto 布尔迁到三档：当时手动关掉的算「直连」，其余交给「自动」按语言重判 */
         source = when {
             file.contains("source") -> file.getInt("source", SOURCE_AUTO)

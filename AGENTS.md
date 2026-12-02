@@ -324,6 +324,9 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
 - 首页右栏从「星标前 4」换成每日轮换的「每日发现」（`Catalog.dailyPicks`）：
   原来的 4 款恰好都是分类栏首卡，同一屏重复；换成「更新最勤」又和「最近更新」撞语义。
   现在按「日期 + id」稳定哈希每天换 4 款、各来自不同分类，见 `DECISIONS.md` §13
+- 设置页新增「显示 VPN 与网络工具」，**默认关**：151 条 VPN / 代理类从首页、分类、搜索一并摘掉。
+  判定是「房间 `VPN & network` ∪ 名字关键词」——只按房间会漏掉被上游标成 `Other` / `Launchers` 的
+  SkiVPN、v2rayV；「我的应用」走全量目录，不受影响（自己装的仍能卸载 / 升级）。见 `DECISIONS.md` §15
 
 **未做 / 下一轮候选**
 - 3,583 条应用描述仍是英文，中文关键词搜索命中率低 → 需要独立的中文描述层，**不要改上游 catalog.json**
