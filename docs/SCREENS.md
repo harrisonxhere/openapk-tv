@@ -257,9 +257,12 @@ Box(Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 30.dp)) {
 `HeroContent`：`edgeColors` 渐变 + `art(url, 32)` 糊底铺满（补掉 Fit 的留白，见 DESIGN-SYSTEM 5.1b）→ 按比例算出 contain 矩形、`FillBounds` 画图 + 12dp 内距 + 四边 8% 羽化 → 上下压暗（向下多铺 2dp，卡底不留未压暗的行，见 5.1c）→ 左下 36sp 名称 + 13sp 卖点（底距 26），右端留 142 给指示点。
 7 秒自动切换；不在发现页 / 有子页 / 焦点落在大卡上时暂停。
 
-**横幅卡 `WideCard`**：`edgeColors` 渐变打底 + `Fit` 整图 + 右上热度胶囊（内距 9、21 高），卡下 8dp 应用名单行。
+**横幅卡 `WideCard`**：`edgeColors` 渐变打底 + `Fit` 整图 + 右上 `StarChip` 星标胶囊（内距 9），卡下 8dp 应用名单行。
 
-**紧凑行 `HotRow`**：104×58 缩略 + 名称/「房间 · 版本」+ 右端星标，聚焦反色。
+**紧凑行 `HotRow`**：104×58 缩略 + 名称/「房间 · 版本」+ 右端 `StarChip`，聚焦反色。
+`StarChip` 是两处共用的同一个组件：21 高、`CircleShape`、底色 `0x990A0D13`、10dp 金色星形 + 3dp 间距 + 11sp 白色数字。
+底色固定深色是刻意的 —— 最近更新那张卡要压在任意封面上，行尾照抄同一块才叫同一个东西；
+压到深色封面（或浅色主题聚焦时的深底行）上，胶囊边界会融进背景，但星形与数字始终可读，与封面上的表现一致。
 
 首页末尾不再有分类胶囊行（入口只保留 TopBar 的「分类」）。滚动到最后一栏时
 `contentPadding` 40 保证末行名称不被视口下沿切掉。

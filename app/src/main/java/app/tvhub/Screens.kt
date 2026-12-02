@@ -851,7 +851,24 @@ private fun ViewAllCard(
     }
 }
 
-/** 本周热门单行：横幅缩略 + 名称/副标 + 热度 */
+/** 星标胶囊：金色星形 + 深色圆角底 + 白色数字。
+    右栏行尾与最近更新卡片右上角共用这一份 —— 之前行尾是裸数字，同一屏里
+    两个「星标」一个带星形一个不带，看着像两种东西。深色底是刻意的：
+    它要能压在任意封面图上（最近更新），行尾也照抄同一块，才叫同一个组件。 */
+@Composable
+private fun StarChip(stars: Int, modifier: Modifier = Modifier) {
+    Row(
+        modifier.height(21.dp).clip(CircleShape).background(Color(0x990A0D13))
+            .padding(horizontal = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Ico(Icons.Star, 10.dp, Color(0xFFF5B942))
+        Spacer(Modifier.width(3.dp))
+        T(Fmt.stars(stars), 11.sp, color = Color.White, weight = FontWeight.SemiBold)
+    }
+}
+
+/** 「今天试试」单行：横幅缩略 + 名称/副标 + 星标胶囊 */
 @Composable
 private fun HotRow(a: App, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     val raw = art(a.art.banner, 480)
@@ -891,7 +908,7 @@ private fun HotRow(a: App, modifier: Modifier = Modifier, onOpen: () -> Unit) {
                 )
             }
             Spacer(Modifier.width(12.dp))
-            T(Fmt.stars(a.stars), 13.sp, color = if (f) C.HiFg else C.Fg2)
+            StarChip(a.stars)
         }
     }
 }
@@ -923,17 +940,8 @@ private fun WideCard(
                         contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
                     )
                 } else NameCard(a)
-                /* 热度胶囊 */
-                Row(
-                    Modifier.align(Alignment.TopEnd).padding(9.dp).height(21.dp)
-                        .clip(CircleShape).background(Color(0x990A0D13))
-                        .padding(horizontal = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Ico(Icons.Star, 10.dp, Color(0xFFF5B942))
-                    Spacer(Modifier.width(3.dp))
-                    T(Fmt.stars(a.stars), 11.sp, color = Color.White, weight = FontWeight.SemiBold)
-                }
+                /* 热度胶囊：与「今天试试」行尾同一份 StarChip */
+                StarChip(a.stars, Modifier.align(Alignment.TopEnd).padding(9.dp))
             }
             Spacer(Modifier.height(8.dp))
             T(
