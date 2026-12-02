@@ -613,9 +613,6 @@ private fun BoxScope.HomeScreen(
     if (hero.isEmpty()) return
 
     val pool = remember(Prefs.hideStreams) { Catalog.homeFeed }
-    val hot = remember(hero, Prefs.hideStreams) {
-        pool.filter { a -> hero.none { it.id == a.id } }.sortedByDescending { it.stars }.take(4)
-    }
     val recent = remember(Prefs.hideStreams) {
         pool.sortedByDescending { it.date }.take(5)
     }
@@ -629,6 +626,17 @@ private fun BoxScope.HomeScreen(
             val all = byGroup[g] ?: return@mapNotNull null
             Triple(g, all.sortedByDescending { it.stars }.take(4), all.size)
         }
+    }
+    /* 右栏「今天试试」：每天换一批 4 款，各来自不同分类。
+       以前这里是「按星标取前 4」，而那 4 款恰好都是各自分类栏的首卡 ——
+       同一屏上同样四个应用出现两次；换成「更新最勤」又和下面「最近更新」撞语义
+       （都在说新鲜）。所以这一栏干脆换个目的：让目录里 98% 见不到的应用有机会露面。
+       同一天内顺序固定（按 日期+id 的哈希），跨天整批换人。 */
+    val picks = remember(hero, recent, shelves, Prefs.hideStreams) {
+        val seen = hero.mapTo(HashSet()) { it.id }
+        recent.mapTo(seen) { it.id }
+        shelves.mapTo(seen) { it.second.first().id }
+        Catalog.dailyPicks(4, seen)
     }
 
     /* 焦点换行时把整行对齐到视口顶部。LazyColumn 自带的 bringIntoView 只保证
@@ -664,19 +672,19 @@ private fun BoxScope.HomeScreen(
                         Modifier.fillMaxWidth().height(24.dp),
                         verticalAlignment = Alignment.Bottom,
                     ) {
-                        T(str(R.string.sec_hot), 18.sp, weight = FontWeight.Bold, tight = true)
+                        T(str(R.string.sec_today), 18.sp, weight = FontWeight.Bold, tight = true)
                         Spacer(Modifier.width(11.dp))
                         T(
-                            str(R.string.sec_sub_short, Fmt.count(Catalog.apps.size)),
+                            str(R.string.sec_today_sub),
                             13.sp, Modifier.padding(bottom = 2.dp), color = C.Fg3,
                         )
                     }
-                    hot.forEachIndexed { i, a ->
+                    picks.forEachIndexed { i, p ->
                         HotRow(
-                            a = a,
+                            a = p.app,
                             modifier = Modifier.offset(x = 0.dp, y = (38 + i * 78).dp)
                                 .fillMaxWidth().height(72.dp),
-                        ) { openDetail(a.id) }
+                        ) { openDetail(p.app.id) }
                     }
                 }
             }

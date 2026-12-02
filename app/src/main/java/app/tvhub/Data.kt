@@ -292,6 +292,69 @@ object Catalog {
     val homeFeed: List<App>
         get() = visible.filterNot(isSelf)
 
+    /* ---------------- 首页「今天试试」 ----------------
+
+       每天换一批 4 款，给目录里翻不到的条目一个露面的机会。
+       首页总共只放得下 ~65 个位置（主推 8 + 右栏 4 + 最近更新 5 + 12 栏 × 4），
+       分母 3,584，中位星标是 2 —— 长尾原本永远见不到。
+
+       所以它刻意跟别处反过来挑：**星标不高**（50–2,000）、近期还在更新、有横幅、
+       本机装得上。排法不用随机数（每次重组都会跳），而是「日期 + id」的稳定哈希：
+       同一天内顺序固定，跨天整批换人。
+
+       两个刻意的取舍：
+       - 不依赖更新索引：离线 / 索引没拉到时，这一栏照样每天换（日期是本地算的）；
+       - 一组只取一个：4 张卡来自 4 个不同分类，看起来像人挑的，不像按分数筛的。 */
+    const val PICK_MIN_STARS = 50
+    const val PICK_MAX_STARS = 2_000
+    const val PICK_DAYS = 90L
+
+    data class Pick(val app: App, val last: String)
+
+    fun dailyPicks(limit: Int = 4, exclude: Set<String> = emptySet(),
+                   day: String = LocalDate.now().toString()): List<Pick> {
+        val pool = homeFeed.filter {
+            !it.archived && it.id !in exclude && it.runsHere && it.art.banner != null
+        }
+        if (pool.isEmpty()) return emptyList()
+
+        /* 近 PICK_DAYS 天有过发布：死项目不进「试试」，否则点进去是两年前的版本。
+           窗口以数据里最新的发布日为准，不是 System 当前时间：索引没拉到 / 离线时
+           目录是死快照，用今天当锚，越久这栏越空，半年后就只剩空气。 */
+        var ref = generated.ifEmpty { "0000-00-00" }
+        for (a in pool) {
+            if (a.date > ref) ref = a.date
+            for (r in a.releases) if (r.date > ref) ref = r.date
+        }
+        val cut = runCatching {
+            LocalDate.parse(ref.take(10)).minusDays(PICK_DAYS).toString()
+        }.getOrDefault("")
+
+        val seed = day.hashCode()
+        val scored = pool.mapNotNull { a ->
+            val last = a.releases.firstOrNull()?.date?.takeIf { it > a.date } ?: a.date
+            if (last < cut) return@mapNotNull null
+            /* 拆位混合：单纯 hashCode 相加会让同一作者 / 同一前缀的 id 挤在一起 */
+            val h = (a.id.hashCode() * 0x9E3779B1.toInt()) xor (seed * 0x85EBCA6B.toInt())
+            Triple(h ushr 1, last, a)
+        }.sortedBy { it.first }
+
+        /* 两轮：先只从星标区间内挑（这才是「中小项目」的定义），
+           一轮下来凑不满 4 个不同分类，才放开区间补齐 —— 别让栏位空着。
+           两轮都按同一个哈希序走，所以放宽时挑的仍是「今天的」那批，不会退化成按目录顺序取。 */
+        val out = ArrayList<Pick>(limit)
+        val groups = HashSet<String>(limit)
+        for (pass in 0..1) {
+            for ((_, last, a) in scored) {
+                val inRange = a.stars in PICK_MIN_STARS..PICK_MAX_STARS
+                if (inRange != (pass == 0)) continue
+                if (groups.add(a.group)) out += Pick(a, last)
+                if (out.size >= limit) return out
+            }
+        }
+        return out
+    }
+
     fun forksOf(a: App): List<App> = forkIndex[a.repo].orEmpty()
 
     fun byRepo(repo: String): App? = repoIndex[repo]
@@ -966,9 +1029,9 @@ object Warm {
         val hero = Hero.playlist()
         hero.forEach { tile(it) }
         val heroIds = hero.map { it.id }.toSet()
-        /* 与 HomeShelf 里的 hot / recent 保持同一套排序，否则预热的是另一批 */
+        /* 与首页的 picks / recent 保持同一套取数，否则预热的是另一批 */
         val home = Catalog.homeFeed
-        home.filter { it.id !in heroIds }.sortedByDescending { it.stars }.take(4).forEach { tile(it) }
+        Catalog.dailyPicks(4, heroIds).forEach { tile(it.app) }
         home.sortedByDescending { it.date }.take(5).forEach { tile(it) }
 
         /* 分类页：按一级分类预热（other 垫底）。

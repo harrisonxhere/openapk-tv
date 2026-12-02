@@ -240,10 +240,10 @@
     <!-- v8 玻璃浮层设计 -->
     <string name="hero_kick">Editor\'s pick · this week</string>
     <string name="hero_install">Install</string>
-    <string name="sec_hot">Trending this week</string>
+    <string name="sec_today">Try today</string>
+    <string name="sec_today_sub">a different batch every day</string>
     <string name="sec_pick">Picks</string>
     <string name="sec_sub">%1$d apps · %2$s</string>
-    <string name="sec_sub_short">by stars · %1$s in the catalogue</string>
     <string name="sec_sort_all">by %1$s · %2$s in the catalogue</string>
     <string name="sort_stars">stars</string>
     <string name="sort_date">last updated</string>
