@@ -2004,7 +2004,9 @@ private fun BoxScope.DetailScreen(
        其余只有横幅——不少是把图标拉宽的图，铺满一块大区域几乎没有信息量。
        截图实测最多 4 张，全部收下（上限 8 只为兜住以后目录扩容）：放不下时横向滚动，
        OK 点开可看全屏大图，所以这里不再像原来那样只取前 3 张。 */
-    val shots = remember(app.id) { app.art.shots.take(8) }
+    /* 上限 5 张：catalog 侧（tools/fetch_art.py）只收 5 张，这里再兜一道，
+       免得以后灌进更长的列表时详情页要一次解 8 张大图 */
+    val shots = remember(app.id) { app.art.shots.take(5) }
     /* 第一张截图的焦点请求器：给顶栏「返回」的 DOWN 键当目标用（见下面那行注释） */
     val shotReq = remember { FocusRequester() }
     /* 纯色 featureGraphic 同样当没有（和横幅那条判断保持一致） */

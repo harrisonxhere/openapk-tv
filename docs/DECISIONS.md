@@ -592,3 +592,72 @@ apks = if (l.apks.isEmpty()) a.apks else l.apks,
 
 键名同时从 `sec_today` 改成中性的 `sec_daily`：文案是会再改的，键别跟着具体文本走
 （这次改名就得再改一遍代码，正是 `sec_hot` 那笔遗留问题的复现）。
+
+---
+
+## 14. 音乐应用被显示成「在线视频」，以及 ZL Musicos 的素材（2026-12-02）
+
+用户报：`kaosZL/ZL_Musicos` 是音乐播放器，却「分到视频里了」；顺带要补图标和图片。
+
+### 14.1 不是 group 错了，是 room 没跟着改
+
+条目本身 `group` 已经是 `music`（分类页的音乐货架里能找到它），出错的是二级标签：
+
+```
+room: "Streaming"   →  roomName() 映射到「在线视频」
+sub:  "Music"       →  房间页 chips 用的是这个，显示「音乐」
+```
+
+于是同一个条目，行尾/详情页写「在线视频」，点进音乐分类又写「音乐」。
+根因是这两个字段来源不同：`group` 是本项目 `tools/reclassify.py` 判的一级分类，
+`room` 是上游房间名，reclassify 只改前者。
+
+统计发现**不是孤例**：`group=music` 里 `room=Streaming` 42 条、`room=Video players` 5 条，
+一共 47 条（Metrolist、BitChord、Music you、Internet Radio……全是音乐客户端）。
+一并归一到 `Music`——这一组里 room 只用于显示，不参与任何筛选，改它没有副作用。
+
+### 14.2 素材：仓库里本来就有 15 张电视截图
+
+`docs/screenshots/` 下是 TV 版界面（1464×824，横屏），从中取 5 张：
+
+| 用途 | 文件 |
+|---|---|
+| 截图 1 | `首页.png`（推荐歌单首屏） |
+| 截图 2 | `播放页.png`（封面 + 歌词） |
+| 截图 3 | `全屏歌词.png` |
+| 截图 4 | `音乐馆-歌手.png` |
+| 截图 5 | `排行榜.png` |
+
+排除 `手机-*.png`（远程搜歌 / 数据同步 / 歌单导入等，那是手机端界面，放进电视详情页会误导）。
+
+图标与横幅沿用仓库自带的两张，但把引用从 `/master/` 换成 `/HEAD/`，仓库改默认分支名不会失效：
+
+- `android/app/src/main/res/drawable-xhdpi/tv_banner.png`（640×360，黑底 + 渐变音符 + zl-musicos）
+- `android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png`（192×192，同一套视觉）
+
+`doc/images/icon.png` 是旧版绿色图标（200×200），与新品牌不一致，没用。
+
+### 14.3 校验：逐个 URL 对账，不靠「看起来能开」
+
+7 个 URL 全部 GET 一遍，字节数与 `git/trees` 给的大小逐一相等：
+
+```
+banner 93935   icon 39982   首页 550541   播放页 621181
+全屏歌词 621936   音乐馆-歌手 452070   排行榜 314040
+```
+
+这一步是必要的：gh-proxy 偶尔会把大图截断（播放页第一次只下到 573,440 字节，PNG 尾部缺失），
+只验 HTTP 200 会漏掉。
+
+### 14.4 顺带：截图上限在代码里还是 8
+
+`ShotStrip` 的 `app.art.shots.take(8)` 与既定规则（最多 5 张）不一致 —— 数据侧已经被
+`tools/fetch_art.py` 卡在 5，代码这层没跟上。改成 `take(5)`，多一道兜底。
+
+### 14.5 一个环境层面的观察（未改代码）
+
+模拟器清空 `cache/img` 后，冷缓存 + gh-proxy 慢网下，首屏要同时拉三十多张图、
+再打开一个带 5 张 600 KB 截图的详情页，按遥控器会 ANR（`Input dispatching timed out`）。
+热缓存后同样的操作没有复现；软渲染（swiftshader）本身也放大了耗时。
+暂不改代码——若要根治，方向是给 `ShotStrip` 的图标/截图解码加并发上限，但那属于启动性能话题，
+不该混在一次数据修正里。
