@@ -31,6 +31,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -430,6 +431,10 @@ object Installer {
            如果第 7、8 条只分到几 MB 而总时长不变，说明瓶颈已经不在单连接限速上。 */
         val lanes = minOf(laneCount(plan.size), plan.count)
         val perLane = Array(lanes) { AtomicLong(0) }
+        /* 在途连接。看门狗判定「假 Range」时要**主动断开**它们：读阻塞在 socket 上，
+           协程取消打断不了阻塞 IO，只 disconnect() 才能让 read 立刻抛 SocketException。
+           不这么做，看门狗抛了异常，coroutineScope 仍要等每个 worker 卡满 30 s 读超时。 */
+        val conns = ConcurrentHashMap.newKeySet<HttpURLConnection>()
         val t0 = System.currentTimeMillis()
 
         coroutineScope {
@@ -456,13 +461,28 @@ object Installer {
                     Plan.write(meta, plan)
                 }
             }
+            /* 看门狗：镜像「假支持 Range」—— 回 206 却一个字节也不给 —— 几条连接会各自
+               卡到 30 s 读超时，比单流（至少一个连接在挪）还慢。这里 6 秒内聚合进度仍为 0
+               就直接判定这个源不能用分片，抛 [RangeUnsupported] 让调用方退回单流。
+               **刻意不做「预检请求」**：预检要白花流量，而且小 Range 能通、大 Range 装死的
+               情况它照样测不出来；看门狗看的是真实吞吐，代价只有 6 秒延迟。
+               每路 1 KB/s 这种慢链路在 6 秒里也有约 24 KB，不会误判。 */
+            val watchdog = launch {
+                delay(6_000)
+                if (done.get() <= startDone) {
+                    if (BuildConfig.DEBUG) Log.i(TAG, "watchdog: 6s 零进展 → 判定假 Range，退回单流")
+                    conns.forEach { runCatching { it.disconnect() } }
+                    throw RangeUnsupported()
+                }
+            }
             try {
                 (0 until lanes).map { lane ->
-                    async(Dispatchers.IO) { worker(url, part, plan, queue, done, perLane[lane]) }
+                    async(Dispatchers.IO) { worker(url, part, plan, queue, done, perLane[lane], conns) }
                 }.awaitAll()
             } finally {
                 ticker.cancel()
                 saver.cancel()
+                watchdog.cancel()
             }
         }
 
@@ -481,10 +501,11 @@ object Installer {
         }
     }
 
-    /** 一条连接：反复从队列取下一片，取不到就退出。[mine] 记这条连接搬了多少字节。 */
+    /** 一条连接：反复从队列取下一片，取不到就退出。[mine] 记这条连接搬了多少字节。
+     *  [conns] 登记在途连接，供看门狗在「假 Range」时强制断开。 */
     private suspend fun worker(
         url: String, part: File, plan: Plan, queue: AtomicInteger, done: AtomicLong,
-        mine: AtomicLong,
+        mine: AtomicLong, conns: MutableSet<HttpURLConnection>,
     ) = withContext(Dispatchers.IO) {
         while (true) {
             val i = queue.getAndIncrement()
@@ -493,6 +514,7 @@ object Installer {
             val end = plan.end(i)
             if (pos > end) continue
             val conn = open(url, "bytes=$pos-$end")
+            conns.add(conn)
             var ok = false
             try {
                 if (conn.responseCode != HttpURLConnection.HTTP_PARTIAL) throw RangeUnsupported()
@@ -517,6 +539,7 @@ object Installer {
             } finally {
                 /* 读完就让它回连接池：下一片复用同一条 TCP，省掉 1 s 左右的握手 + TLS。
                    只有出错才 disconnect —— 半截的连接留在池子里会拖慢后面每一片。 */
+                conns.remove(conn)
                 if (!ok) conn.disconnect()
             }
         }
