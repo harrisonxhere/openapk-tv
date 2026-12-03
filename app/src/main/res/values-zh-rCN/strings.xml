@@ -237,6 +237,7 @@
     <string name="ask_mirror_no">保持直连</string>
     <string name="toast_source">下载源：%1$s</string>
     <string name="err_download_all">所有下载源均失败，请检查网络后重试。</string>
+    <string name="dl_switch_source">%1$s 无响应，正在切换到 %2$s</string>
 
     <!-- v8 玻璃浮层设计 -->
     <string name="hero_kick">编辑精选 · 本周</string>

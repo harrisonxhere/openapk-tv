@@ -288,7 +288,16 @@ fun TvHub() {
         }
     }
 
-    LaunchedEffect(toast) { if (toast != null) { delay(1900); toast = null } }
+    LaunchedEffect(toast) { if (toast != null) { delay(2600); toast = null } }
+
+    /* 下载换源时弹一条应用内提示。Installer 跑在后台协程里，不能直接改这里的 toast 状态，
+       所以用 Installer.mirrorNotice 当中转：读到就显示并立刻清空，避免下次进界面重复弹。
+       为什么不用系统 Toast —— 见 Installer.mirrorNotice 的注释（TV 上会被系统杀掉）。 */
+    LaunchedEffect(Installer.mirrorNotice) {
+        val n = Installer.mirrorNotice ?: return@LaunchedEffect
+        toast = n
+        Installer.mirrorNotice = null
+    }
 
     /* 主推位轮播：只在首页、无子页、焦点不在大卡上时才走表。
        焦点在大卡上必须暂停，否则用户盯着 A 按 OK 会打开已经切过去的 B */

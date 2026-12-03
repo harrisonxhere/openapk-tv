@@ -237,6 +237,7 @@
     <string name="ask_mirror_no">Keep GitHub</string>
     <string name="toast_source">Download source: %1$s</string>
     <string name="err_download_all">All download sources failed. Check the network and try again.</string>
+    <string name="dl_switch_source">%1$s isn\'t responding — switching to %2$s</string>
 
     <!-- v8 玻璃浮层设计 -->
     <string name="hero_kick">Editor\'s pick · this week</string>

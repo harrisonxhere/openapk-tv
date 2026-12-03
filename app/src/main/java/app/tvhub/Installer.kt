@@ -8,6 +8,8 @@ import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -49,6 +51,15 @@ sealed interface Job {
 object Installer {
     /** 自更新用的任务 id；和 catalog 的 `owner-repo` 形式不会撞 */
     const val SELF_ID = "__self__"
+
+    /** 换源提示，交给应用内 ToastHost 显示。
+     *
+     *  **不用系统 Toast**：Android TV 上 `Toast.makeText().show()` 会被系统以
+     *  `Toast already killed` 取消（2026-12-03 模拟器实测，日志里能看到这条警告，
+     *  屏幕上什么都没有）。`ToastHost` 是本项目自己的底部胶囊，跟设置页的
+     *  「已切换下载源」等提示同一套视觉，不会被窗口变化打断。
+     *  UI 读到后请置空（见 `Screens.TvHub` 的 LaunchedEffect），避免下次进界面又弹一次。 */
+    var mirrorNotice by mutableStateOf<String?>(null)
 
     /** logcat 过滤用：`adb logcat -s TVHubDl` */
     private const val TAG = "TVHubDl"
@@ -256,16 +267,46 @@ object Installer {
             val part = File(file.path + ".part")
             val meta = File(part.path + ".meta")
             var lastFailure: String? = null
+            /* 有没有候选是「分片走不通」的。全部试完后要拿一个源做纯单流兜底 ——
+               如果整个网络环境都不认 Range（某些代理会把 206 改成 200），
+               分片这条路一条也走不通，但不能因此让用户下不了包。 */
+            var sawRangeUnsupported = false
             // Mirrors first, original GitHub URL last. A half-downloaded file must
             // never be handed to the next candidate (or to PackageInstaller) —
             // but a half-downloaded .part is kept across candidates/retries so a
             // flaky TV network can resume instead of starting over every time.
-            for (candidate in Mirror.candidates(apk.url)) {
+            val candidates = Mirror.candidates(apk.url)
+            for ((i, candidate) in candidates.withIndex()) {
+                val next = candidates.getOrNull(i + 1)
                 try {
                     fetchApk(ctx, candidate, part, apk.size, progress)
                     if (!part.renameTo(file)) throw IOException(str(R.string.err_save))
                     meta.delete()
                     return@withContext
+                } catch (e: RangeUnsupported) {
+                    /* 这个源的分片走不通。**不在同源退回单流**：gh.ddlc.top / ghproxy.imciel.com
+                       这类源分片能跑 3–5 MB/s、普通 GET 却会卡满 60 s（2026-12-03 实测），
+                       硬退单流等于把 6 秒的看门狗换成 60 秒的读超时。直接换下一个候选：
+                       快源留给分片，全场景源（gh-proxy.org）留给单流。 */
+                    sawRangeUnsupported = true
+                    part.delete()
+                    meta.delete()
+                    lastFailure = e.message
+                    if (next != null) toastSwitch(candidate, next)
+                } catch (e: Exception) {
+                    lastFailure = e.message
+                    if (next != null) toastSwitch(candidate, next)
+                }
+            }
+            /* 所有候选都撑不起分片：拿首选源走一次纯单流（不带 Range，不会再触发看门狗）。
+               这条路慢，但能保证「网络再怪也能装上一个包」。 */
+            if (sawRangeUnsupported && candidates.isNotEmpty()) {
+                try {
+                    fetchSingle(candidates.first(), part, apk.size, progress)
+                    if (part.renameTo(file)) {
+                        meta.delete()
+                        return@withContext
+                    }
                 } catch (e: Exception) {
                     lastFailure = e.message
                 }
@@ -275,6 +316,21 @@ object Installer {
             throw IOException(lastFailure ?: str(R.string.err_download_all))
         }
     }
+
+    /** 换源时提示一句。下载面板可能在设置页、也可能在详情页，用户不一定盯着那一行，
+     *  静默换源会让人以为卡住了。走应用内 ToastHost，原因见 [mirrorNotice]。 */
+    private fun toastSwitch(from: String, to: String) {
+        val fromHost = hostOf(from)
+        val toHost = hostOf(to)
+        Log.i(TAG, "switch mirror: $fromHost → $toHost")
+        /* **必须在主线程写**：download() 跑在 Dispatchers.IO，跨线程写 Compose 的
+           mutableStateOf 不保证触发重组（实测：日志有、屏幕没提示）。 */
+        val msg = str(R.string.dl_switch_source, fromHost, toHost)
+        Handler(Looper.getMainLooper()).post { mirrorNotice = msg }
+    }
+
+    private fun hostOf(url: String): String =
+        runCatching { java.net.URI(url).host ?: url }.getOrDefault(url)
 
     /** 单个连接在公共镜像上通常只有 100–200 KB/s。2026-11-30 在国内网络实测 gh-proxy.com
      *  拉同一个 30 MB Release：单流 124 KB/s、4 路 568 KB/s、8 路 1.27 MB/s、16 路 1.87 MB/s，
@@ -395,7 +451,11 @@ object Installer {
     private fun open(url: String, range: String?): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
-            connectTimeout = 15_000
+            /* 8 秒建连，不是 15 秒：候选源有 4–5 个，其中可能有整站超时的（2026-12-03
+               实测 20 多个常见反代里一大半直接不可达）。每个等 15 秒，用户会盯着
+               「正在下载」十几秒什么都没发生。建连本身是毫秒级的事，8 秒还没连上
+               这个源就废了。读超时保持 30 秒 —— 慢速源是「有数据但慢」，不是连不上。 */
+            connectTimeout = 8_000
             readTimeout = 30_000
             setRequestProperty("User-Agent", "TVHub/${BuildConfig.VERSION_NAME} (Android TV)")
             if (range != null) setRequestProperty("Range", range)
@@ -416,11 +476,12 @@ object Installer {
                 meta.delete()
                 return
             } catch (e: RangeUnsupported) {
-                /* 这个镜像忽略 Range。`.part` 已经被预分配到完整大小，单流那条路不能
-                   再按文件长度续传（会以为已经下完），只能清掉从 0 重来。 */
+                /* 这个源的分片走不通。`.part` 已经被预分配到完整大小，单流那条路不能
+                   再按文件长度续传（会以为已经下完），只能清掉。
+                   **抛给外层换源**，不在同源硬退单流 —— 详见 [download] 里的说明。 */
                 part.delete()
                 meta.delete()
-                plan = null
+                throw e
             } catch (e: Exception) {
                 /* 只下了一半：把每片进度写进 meta，下一个候选 / 下一次点击接着下 */
                 Plan.write(meta, plan)

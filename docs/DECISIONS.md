@@ -1338,3 +1338,57 @@ INSTALL_FAILED_INVALID_APK: /data/app/vmdl…/base.apk specified package app.tvh
 公共反代随时可能被限速、封禁或跑路 —— 今天 org 快、com 慢，下周可能反过来。
 代码里已按实测速度排序并保留多个候选，第一个失败会自动试下一个；但这不是 SLA。
 若某天全部反代都失效，再考虑 R2 镜像（那时至少确定了「不是选错源」）。
+
+### 28.5 多源 + 失败换源 + 换源提示（2026-12-03 下午）
+
+用户要求：不建仓库，改为「多准备一些源，当前源不行就提示换源」。落地成三件事。
+
+**一、源列表扩到 4 个，按实测排序**
+
+| 源 | 分片 | 整包（无 Range） | 能力 |
+|---|---|---|---|
+| gh-proxy.org | 3.45 MB/s | 2.5 s，SHA 正确 | 全场景 |
+| gh.ddlc.top | 5.49 MB/s | 60 s 只下 2.5 MB | 仅分片 |
+| ghproxy.imciel.com | 2.72 MB/s | 60 s 0 字节 | 仅分片 |
+| gh-proxy.com | 85 KB/s | 慢 | 兜底 |
+
+测了 20 多个常见域名（ghfast.top / github.moeyy.xyz / hub.gitmirror.com / ghproxy.cc /
+gh.llkk.cc / ghps.cc / ghproxy.cn / 7ed.net / github.akams.cn …），当天全部超时或返回
+404/403/308，列进来只会让每次下载白等一轮连接超时，所以**不放**。
+
+**二、分片失败时换源，不在同源退单流**
+
+原来的 `fetchApk` 在 `RangeUnsupported` 后会在**同一个源**退回单流。碰上「分片快、整包死」
+的源（ddlc.top / imciel.com）这就是灾难：6 秒的看门狗判定，换成 60 秒的读超时。
+现在 `RangeUnsupported` 直接抛给 `download()` 的候选循环，**换下一个源**。
+
+全部候选都撑不起分片时，才拿首选源做一次**纯单流兜底**（不带 Range，不会再触发看门狗）。
+保证「网络再怪也能装上一个包」，只是慢。
+
+**三、提示走应用内 ToastHost，不用系统 Toast**
+
+先按常规写了 `Toast.makeText(...).show()`，模拟器实测屏幕上什么都没有，
+logcat 里是：
+
+```
+W NotificationService: Toast already killed. pkg=app.tvhub
+```
+
+系统收到了 Toast 但把它取消了（TV 上窗口变化频繁）。改成复用项目自己的 `ToastHost`
+（底部胶囊，设置页「已切换下载源」用的就是它）：`Installer.mirrorNotice` 当状态中转，
+`TvHub` 里 `LaunchedEffect` 读到就转给本地 `toast` 并立刻置空。
+
+一个坑：`download()` 跑在 `Dispatchers.IO`，**跨线程写 `mutableStateOf` 不触发重组**
+（实测日志有、屏幕没提示）。必须 `Handler(Looper.getMainLooper()).post { ... }` 再写。
+
+实测（模拟器，把首选源临时换成必失败的 `gh-proxy.invalid`）：下载 5% 时底部出现
+「gh-proxy.invalid 无响应，正在切换到 gh.ddlc.top」，随后从 ddlc.top 分片下完。
+
+**四、连接超时 15 s → 8 s**
+
+候选变多后，挂掉的源不能每个等 15 秒。建连是毫秒级的事，8 秒连不上就废了；
+读超时保持 30 秒（慢速源是「有数据但慢」，不是连不上）。
+
+**五、Toast 停留 1.9 s → 2.6 s**
+
+换源文案带两个域名（约 30 字），1.9 秒读不完。

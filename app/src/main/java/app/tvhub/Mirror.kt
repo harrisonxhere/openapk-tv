@@ -35,24 +35,32 @@ object Mirror {
     private const val GITHUB = "https://github.com/"
     private const val RAW = "https://raw.githubusercontent.com/"
 
-    /** 镜像站点，按国内实测速度排序。
+    /** 镜像站点，按国内实测速度排序，**第一个失败自动试下一个**。
      *
-     *  2026-12-03 实测（同一台机器、同一时刻、同一个 3.4 MB Release）：
-     *  gh-proxy.org 单流 1.3–1.5 MB/s、整包 2.3 s、SHA-256 与官方一致；
-     *  gh-proxy.com 单流 85 KB/s 且 Range 经常「回 206 却 0 字节」；
-     *  ghproxy.net 完全无响应；直连 github.com 超时。
-     *  大文件（46 MB）差距更大：org 3.08 MB/s，com 0 字节。
+     *  2026-12-03 全量实测（同一台机器、同一时刻；16 MB 大文件测分片，3.4 MB 整包测完整性）：
      *
-     *  这个源还有个特点：多连接**不叠加**（4 路 1.59 MB/s ≈ 单流 1.47 MB/s），
-     *  说明瓶颈在服务器端总带宽而非单连接限速 —— 所以分片在这里没有收益，
-     *  但也不会拖慢，看门狗与分片逻辑都不用动。
+     *  | 源 | 大文件分片 | 整包单流 | 结论 |
+     *  |---|---|---|---|
+     *  | gh-proxy.org | 3.45 MB/s | 2.5 s，SHA 正确 | **全场景可用，首选** |
+     *  | gh.ddlc.top | 5.49 MB/s | 60 s 只下 2.5 MB，卡死 | 仅分片可用 |
+     *  | ghproxy.imciel.com | 2.72 MB/s | 60 s 0 字节 | 仅分片可用 |
+     *  | gh-proxy.com | 85 KB/s，常假 206 | 慢 | 最后兜底 |
      *
-     *  注意：公共反代随时可能失效或被限速，所以保留多个候选并按实测速度排序，
-     *  第一个失败会自动试下一个。新增站点追加在末尾即可。 */
+     *  其余 20 多个常见域名（ghfast.top / github.moeyy.xyz / hub.gitmirror.com /
+     *  ghproxy.cc / gh.llkk.cc / ghps.cc / ghproxy.cn / 7ed.net …）当天全部超时或返回错误页，
+     *  列进来只会让每次下载白等一轮连接超时，所以不放。
+     *
+     *  **「仅分片可用」的源放在这里仍然有价值**：分片走 Range，正好是它们快的路径；
+     *  但一旦看门狗判定假 Range，不能在同源退回单流（那会卡满 60 s）。所以
+     *  `Installer.download` 在分片失败时**直接换下一个源**，不在同源重试单流。
+     *
+     *  注意：公共反代没有 SLA，今天的排序下周可能就反了。新增站点追加在末尾即可，
+     *  但加之前先按上表那样实测「分片 + 整包」两项，只测小文件容易被缓存骗。 */
     private val proxies = listOf(
         "https://gh-proxy.org/",
+        "https://gh.ddlc.top/",
+        "https://ghproxy.imciel.com/",
         "https://gh-proxy.com/",
-        "https://ghproxy.net/",
     )
 
     private fun githubHosted(url: String) = url.startsWith(GITHUB) || url.startsWith(RAW)
