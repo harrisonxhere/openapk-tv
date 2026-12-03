@@ -14,15 +14,24 @@ Google Play on TV only carries apps that publish there. Plenty of good TV apps o
 
 ## Download
 
-Latest: [**v1.0.9**](https://github.com/harrisonxhere/openapk-tv/releases/latest) — 3.3 MB, Android 9 (API 28) or newer, armeabi-v7a / arm64-v8a / x86.
+Latest: [**v1.1.0**](https://github.com/harrisonxhere/openapk-tv/releases/latest) — 3.3 MB, Android 9 (API 28) or newer, armeabi-v7a / arm64-v8a / x86.
 
 ```bash
-adb install -r openapk-tv-1.0.9.apk
+adb install -r openapk-tv-1.1.0.apk
 ```
 
-The package is not marked `testOnly`, so a USB stick or a file manager on the TV installs it as is. Every release page carries the SHA256. Updating from 1.0.7 or earlier works in place — same package name (`app.tvhub`), same signing key.
+The package is not marked `testOnly`, so a USB stick or a file manager on the TV installs it as is. Every release page carries the SHA256.
 
-Two exceptions: 1.0.1 and earlier were signed with a throwaway CI debug key, so uninstall those first. And if you installed the `app.openapk` builds that were briefly on this repo on 2026-12-02, uninstall once — that package rename was reverted.
+**Coming from 1.0.9 or earlier: uninstall first.** 1.1.0 moved the package to `app.openapk`; earlier builds were `app.tvhub`, so Android treats them as a different app and refuses an in-place update. Preferences, cache and the installed list start fresh.
+
+```bash
+adb uninstall app.tvhub
+adb install openapk-tv-1.1.0.apk
+```
+
+If you are on 1.0.8 or 1.0.9, you can also just tap "Check for updates" — it downloads, then hands over to the system installer and reminds you to uninstall the old app afterwards. 1.0.7 and earlier have no such fallback.
+
+1.0.1 and earlier also need a reinstall — they were signed with a throwaway CI debug key. From 1.0.2 on every release shares one fixed signing key, and from 1.1.0 one package name, so 1.1.0 and later overwrite each other normally.
 
 ## What it does
 

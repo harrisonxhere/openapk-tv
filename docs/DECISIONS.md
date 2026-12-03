@@ -1425,3 +1425,49 @@ W NotificationService: Toast already killed. pkg=app.tvhub
 动效只挂在**当前正在安装的那一个** `job` 上：`JobBar` 的 `infiniteTransition` 只在
 `job == Job.Installing` 时才组合，不会让一屏几十张卡同时跑动画（这也是 `ShotStrip`
 的骨架屏刻意不用呼吸动画的原因，见 §「骨架屏」）。模拟器（软件渲染）实测无掉帧。
+
+## 30. 定案换包为 `app.openapk`，并清空历史 Release（2026-12-03 下午）
+
+§26 的换包在 12-02 当天被回退（§27），12-03 又重新做了，这次不回退。差别在于**时机和工具都变了**。
+
+### 30.1 为什么这次能做
+
+12-02 回退的理由是「换包让所有老设备失去应用内更新」。现在这条已经不成立：
+
+- 1.0.8 / 1.0.9 已经带上**跨包名兜底**（`declaredPackage` → 不进安装会话 → `ACTION_VIEW`
+  交给系统安装器 → `err_pkg_changed` 提示）。老用户点「检查更新」会正常下载，然后被引导到
+  系统安装器按「新应用」安装，屏幕上留下「包名已变，装好后请卸载旧版」。
+- 装机量还很小。越晚换，需要手动迁移的设备越多 —— 这是唯一会随时间变贵的成本。
+
+### 30.2 版本号的两个硬约束
+
+- **`versionCode` 必须 ≥ 21**。12-02 那两版 `app.openapk` 用过 19 / 20，有设备装过；
+  从 1 起算会被 `PackageInstaller` 判成降级（`INSTALL_FAILED_VERSION_DOWNGRADE`）。
+  这次取 **21 / versionName 1.1.0**。
+- **`versionName` 用 1.1.0 而不是 1.0.10**：这是「新一代应用」，不是 1.0.x 的补丁。
+
+### 30.3 三处必须同步，漏一处就出错
+
+1. `app/build.gradle.kts` 的 `applicationId`（`namespace` / Kotlin 包仍是 `app.tvhub`，
+   两者不必一致；但 adb 启动组件要写全类名 `app.openapk/app.tvhub.MainActivity`）。
+2. `app/src/main/assets/catalog.json` 里自己那条的 `"package"` 与 `versionCode` / `versionName`
+   —— 漏改会让 `isSelf` 失效，首页把自己当普通应用推出来（AGENTS 第 17 条）。
+3. 所有文档里的 adb 命令（`AGENTS.md`、`docs/BUILD-AND-TEST.md`）。
+
+### 30.4 清空历史 Release：风险与顺序
+
+用户决定「全部删除，只留新版」。这件事的风险不在删本身，而在**删的时机**：
+
+- 索引 `updates.json` 的 `self` 指向哪个 tag，所有客户端的「检查更新」就下哪个包。
+  先删后发 = 从删完到索引刷新之间，全体客户端下载 404。
+- 因此顺序必须是：**发新版 → 确认索引 `self` 已指向新版 → 再删旧 release**。
+
+删除动作本身需要仓库写权限，本地没有 `gh` 与 token（remote 走 SSH），由用户在网页操作。
+需要注意 GitHub 的 release 与 tag 是两件事：删 release 时勾选「同时删除 tag」，否则 tag 会留下，
+下次同名发版会指向新 commit（历史里同一个 tag 对应过两个不同的包，查旧日志时会混淆）。
+
+### 30.5 残留
+
+- ≤1.0.7 的设备没有任何兜底，点更新只会看到 `INSTALL_FAILED_INVALID_APK`，必须手动装新包。
+- 装过 1.1.0 之后的设备，以后就能正常覆盖升级（包名与签名都稳定了）。
+- 老包 `app.tvhub` 与新包 `app.openapk` 可以并存，桌面上会短暂出现两个图标，卸载旧的即可。

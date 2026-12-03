@@ -23,19 +23,23 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        /* 包名固定 `app.tvhub`。2026-12-02 一度改成 `app.openapk`（就是那天发的 1.0.8 / 1.0.9），
-           当天回退：换包让所有老设备失去「设置里直接更新」的能力，而包名对用户完全不可见，
-           这笔交换不划算。回退后 1.0.8 重发，versionCode 接着 1.0.7 的 18 用 19。
-           教训：applicationId 发过版就别动，改一次等于让全部老用户卸载重装。
-           namespace / 源码包也一直是 `app.tvhub`，两者保持同名，别再造出差异。 */
-        applicationId = "app.tvhub"
+        /* 包名 `app.openapk`，2026-12-03 定案（曾于 12-02 短暂试过一次又回退，见 DECISIONS §26/§27）。
+           这次不再回退，代价已确认并接受：
+           - 已装 `app.tvhub` 的设备必须卸载重装一次，偏好 / 缓存 / 已装列表重置；
+           - 1.0.8 / 1.0.9 自带跨包名兜底，点「检查更新」下载完会直接拉起系统安装器，
+             提示「包名已变，装好后请卸载旧版」；≤1.0.7 没有这段代码，会看到失败原文。
+           可以接受的原因：`tvhub` 是中途改名留下的名字，与品牌长期不一致；装机量还小，
+           越晚换孤儿越多。**这一版发出去之后，applicationId 永不再动。**
+           namespace / Kotlin 源码包仍是 `app.tvhub`，两者不必一致；但启动组件必须写全类名：
+           `am start -n app.openapk/app.tvhub.MainActivity`。 */
+        applicationId = "app.openapk"
         minSdk = 28
         targetSdk = 36
-        /* 版本号：versionName 按 semver 走（首个公开版本 1.0.0），versionCode 每次发版 +1。
-           versionCode 只增不减：真机装过上游 0.6.0（vc10），比它小的包无法覆盖安装，
-           所以起点是 11，而不是从公式（major*10000+…）推出来的数。 */
-        versionCode = 20
-        versionName = "1.0.9"
+        /* 版本号：versionName 按 semver 走，versionCode 每次发版 +1。
+           **versionCode 必须 ≥ 21**：12-02 那两版 `app.openapk` 用过 19 / 20，有设备装过，
+           从 1 起算会被系统判成降级而装不上。versionCode 只增不减。 */
+        versionCode = 21
+        versionName = "1.1.0"
         buildConfigField("String", "UPDATE_INDEX_URL", "\"$updateIndexUrl\"")
         buildConfigField("String", "SUMMARY_INDEX_URL", "\"$summaryIndexUrl\"")
         buildConfigField("int", "LANE_OVERRIDE", "$laneOverride")

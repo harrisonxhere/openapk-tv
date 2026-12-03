@@ -21,11 +21,12 @@
 - **2026-11-24：品牌再更名为 `OpenAPK TV`**（应用显示名 / `android:label` / 界面文案 /
   横幅），并换上自制标识 `art/logo.svg`：猫耳电视轮廓 + 屏幕内的机器人头，
   启动器图标与 TV 横幅随之重绘，不再使用上游图形素材。
-- **2026-12-02：`applicationId` 曾由 `app.tvhub` 改为 `app.openapk`，当天回退**。
-  那次换包（1.0.8 / 1.0.9 两版）让所有已装版本失去应用内更新 —— 安装会话按旧包名开、
-  APK 是新包名，系统必然拒绝 —— 而包名对用户不可见，收益为零，因此把两个 release 与 tag
-  一并删除，1.0.8 以 `app.tvhub` 重发。现在 `applicationId` / `namespace` / Kotlin 包三者
-  同为 `app.tvhub`，不会再改（见 `docs/DECISIONS.md` §26、§27）。
+- **2026-12-03：`applicationId` 定为 `app.openapk`（1.1.0 起），不再回退**。12-02 曾试过一次
+  又当天撤回（见 `docs/DECISIONS.md` §26、§27），12-03 重新改过来并接受代价：已装 `app.tvhub`
+  的设备需要卸载重装一次，偏好 / 缓存 / 已装列表重置。之所以这次能做，是因为 1.0.8 / 1.0.9
+  已经带了**跨包名兜底** —— 点「检查更新」下载完会直接拉起系统安装器并提示「装好后请卸载旧版」，
+  不会再只丢一句 `INSTALL_FAILED_INVALID_APK`。`namespace` 与 Kotlin 包仍是 `app.tvhub`
+  （两者不必一致），但启动组件要写全类名。**这一版之后 applicationId 永不再动。**
 - **`applicationId` / `namespace` / Kotlin package 由 `io.github.wingedpanther.openshelf`
   改为 `app.tvhub`**；主 Composable 由 `OpenShelf()` 改为 `TvHub()`；`rootProject.name`
   改为 `tv-hub`
