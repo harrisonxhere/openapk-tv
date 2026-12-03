@@ -1,6 +1,11 @@
 package app.tvhub
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -36,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -587,6 +593,31 @@ fun Ring(fraction: Float, color: Color, track: Color, size: Dp = 20.dp) {
         val sz = Size(r * 2, r * 2)
         drawArc(track, 0f, 360f, false, tl, sz, style = Stroke(w))
         drawArc(color, -90f, 360f * fraction.coerceIn(0f, 1f), false, tl, sz, style = Stroke(w, cap = StrokeCap.Round))
+    }
+}
+
+/** 不确定进度的转圈：安装阶段没有百分比可报（PackageInstaller 不回传进度），
+ *  静态的「正在安装」和卡死看起来一模一样，用户没法判断到底有没有在动。
+ *  只用 rotate + Canvas，不引模糊/阴影，低端电视也扛得住。
+ *
+ *  **画 270° 的弧、不画底环**：一开始画的是「整圈浅底 + 100° 深弧」，14dp 下
+ *  看起来就是一个粗圆环，转不转根本看不出来（截图对比才勉强分辨）。留 90° 缺口
+ *  才有一眼可见的「在转」。转一圈 900 ms，比 Material 默认的 1333 ms 稍快。 */
+@Composable
+fun Spinner(color: Color, size: Dp = 20.dp, stroke: Dp = 2.dp) {
+    val t = rememberInfiniteTransition(label = "spinner")
+    val angle by t.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+        label = "spinner-angle",
+    )
+    Canvas(Modifier.size(size).rotate(angle)) {
+        val w = stroke.toPx()
+        val r = this.size.minDimension / 2 - w
+        val tl = Offset(center.x - r, center.y - r)
+        val sz = Size(r * 2, r * 2)
+        drawArc(color, 0f, 270f, false, tl, sz, style = Stroke(w, cap = StrokeCap.Round))
     }
 }
 

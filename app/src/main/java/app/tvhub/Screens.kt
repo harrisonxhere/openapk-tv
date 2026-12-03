@@ -1320,7 +1320,30 @@ private fun PosterCard(
 private fun JobBar(job: Job?) {
     /* Held 不是进行中的任务，画成 8% 的细线会让人以为卡住了 */
     if (job == null || job is Job.Held) return
-    val frac = (job as? Job.Downloading)?.fraction ?: if (job == Job.Installing) 0.9f else 0.08f
+    if (job == Job.Installing) {
+        /* 安装阶段没有百分比（PackageInstaller 不回传），原来画一条固定 90% 的静止细线，
+           看起来和卡死一样。改成一段光条从左往右跑：只在这一个卡片上跑动画，
+           不是每张卡都跑，代价可以接受。 */
+        val t = rememberInfiniteTransition(label = "install-bar")
+        val x by t.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1_100, easing = LinearEasing), RepeatMode.Restart),
+            label = "install-bar-x",
+        )
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().height(3.dp)
+                .background(Color(0x29FFFFFF)).clipToBounds(),
+        ) {
+            Box(
+                Modifier.offset(x = maxWidth * (x * 1.4f - 0.4f))
+                    .width(maxWidth * 0.4f).fillMaxHeight()
+                    .background(Color.White.copy(alpha = 0.92f)),
+            )
+        }
+        return
+    }
+    val frac = (job as? Job.Downloading)?.fraction ?: 0.08f
     Box(Modifier.fillMaxWidth().height(3.dp).background(Color(0x29FFFFFF))) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(frac).background(Color.White))
     }
@@ -2275,6 +2298,7 @@ private fun BoxScope.DetailScreen(
                 version = live.version,
                 icon = if (installed != null && !updatable) Icons.Play else Icons.Down,
                 progress = (job as? Job.Downloading)?.fraction,
+                installing = job == Job.Installing,
                 requester = handoff.target,
             ) { installOrOpen(ctx, app) }
 
@@ -2572,6 +2596,7 @@ private fun DetailCta(
     version: String,
     icon: ImageVector,
     progress: Float?,
+    installing: Boolean = false,
     requester: FocusRequester?,
     onClick: () -> Unit,
 ) {
@@ -2583,8 +2608,12 @@ private fun DetailCta(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(22.dp).background(C.BtnFg, CircleShape), contentAlignment = Alignment.Center) {
-                if (progress != null) Ring(progress, C.BtnBg, C.BtnFg.copy(alpha = 0.3f), 14.dp)
-                else Ico(icon, 12.dp, C.BtnBg)
+                when {
+                    /* 安装中没有百分比（PackageInstaller 不回传），转圈才看得出在动 */
+                    installing -> Spinner(C.BtnBg, 15.dp, 2.2.dp)
+                    progress != null -> Ring(progress, C.BtnBg, C.BtnFg.copy(alpha = 0.3f), 14.dp)
+                    else -> Ico(icon, 12.dp, C.BtnBg)
+                }
             }
             Spacer(Modifier.width(12.dp))
             T(text, 15.5.sp, color = C.BtnFg, weight = FontWeight.SemiBold, maxLines = 1)
@@ -2890,7 +2919,15 @@ private fun BoxScope.SettingsScreen(
                 },
                 modifier = Modifier.weight(1f),
                 height = 68.dp,
-                control = { Chev() },
+                /* 下载给环、安装给转圈：这一行原来只有一行文字，安装阶段看不出在动 */
+                control = {
+                    when {
+                        selfJob == Job.Installing -> Spinner(C.Fg2, 16.dp)
+                        selfJob is Job.Downloading ->
+                            Ring(selfJob.fraction, C.Fg2, C.Fg2.copy(alpha = 0.2f), 16.dp)
+                        else -> Chev()
+                    }
+                },
                 onClick = {
                     val apk = selfRel?.apk
                     when {
