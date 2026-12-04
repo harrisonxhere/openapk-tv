@@ -1553,3 +1553,42 @@ README 明写支持 Android TV（Android 6.0+ / 4.2–5.1）和 Apple TV（tvOS 
 仓库没有独立 banner / icon 文件（APK 里的 `res/Ec.png` 无法直接引用），`art` 只放
 `assets/screenshots/` 下 4 张 JPG；卡片走 `NameCard` 彩色兜底，详情页有截图条。
 分类 `Streaming` / `group=video` / `sub=Streaming`，与 BiliTV、BV、纯粹直播同类。
+
+---
+
+## 33. 手工补条目：Pilipala9919/MarcoMovie（2026-12-04）
+
+用户连续要求收录的第三个仓库。按 §18 / §31 / §32 的先例补齐，第 3,587 条。
+
+### 33.1 大屏判据齐全
+
+`android-tv-v0.7.3` 的 `MarcoMovie-0.7.3-android-tv.apk`（57.6 MB）：
+包名 `com.pilipala.marcomovie`，`versionCode 115 / versionName 0.7.3`，minSdk 23，
+有 **`LEANBACK_LAUNCHER`**、不要求触摸屏、横屏 TV 界面；签名 `CN=Pilipala /
+OU=Marco Movie Preview`，指纹 `2549f01e…a80de`。仓库 GPL-3.0、1,652 stars，
+每个平台 release 都附 `source.zip`。
+
+### 33.2 多平台 release：必须 `skipUpdates`
+
+release 按平台分 tag（`android-tv-v0.7.3` / `ios-v0.8.0` / `harmonyos-v0.2.0` / …），
+GitHub 的 `/releases/latest` 会随**任意平台**的新版漂移。一旦漂到非 Android 平台，
+索引 tag（如 `ios-v0.8.0`）比 catalog 新，客户端就会报「发现新版本」，
+但那个 release 里没有 APK —— 用户装的还是旧包，之后永远提示（同 §31.2 的坑）。
+所以标 `"skipUpdates": true`，`version` 写 TV 包自己的 `v0.7.3`。
+另外 `fetch_updates.py` 的 `is_tv_variant()` 能识别 `android-tv` 文件名，
+即使不跳过也不会误选预览包。
+
+### 33.3 配图
+
+- banner 用官方 `docs/images/tv-banner-960x540.png`（960×540，标准 TV 规格）
+- icon 用 `docs/images/app-icon-512.png`
+- 截图用 `docs/appletv-acceptance-20261202/` 下 2 张横屏 TV 界面。
+  仓库里的 `android-tv/src/main/assets/demo/demo_*.png` 是 360×540 竖屏占位素材，不用。
+- 分类 `Streaming` / `group=video` / `sub=Streaming`，与 BT、BiliTV 同类；
+  简介用仓库原文，明确「仅提供工具，不含影视资源」。
+
+### 33.4 本轮三款一并同步
+
+PandaTv / BT / MarcoMovie 都写进 `catalog.json` 后，用
+`npm run db:sync -- --src ../openapk-tv` 一次性写入线上 D1，并推 TV 仓库 main。
+官网直读源头那条链路有 6 小时 catalog 缓存，D1 侧立即可查。

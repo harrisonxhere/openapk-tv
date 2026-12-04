@@ -35,7 +35,7 @@ If you are on 1.0.8 or 1.0.9, you can also just tap "Check for updates" — it d
 
 ## What it does
 
-- Lists 3,586 Android TV apps from GitHub in 13 categories; about 1,230 with 10 or more stars are browsable, the rest are found by exact name
+- Lists 3,587 Android TV apps from GitHub in 13 categories; about 1,230 with 10 or more stars are browsable, the rest are found by exact name
 - Every app in the list declares TV support in its manifest and ships an APK in its latest release
 - Search by name or by what an app does, like "video player" or "launcher"
 - Picks the APK that matches your TV's CPU
