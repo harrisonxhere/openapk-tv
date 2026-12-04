@@ -1515,3 +1515,41 @@ W NotificationService: Toast already killed. pkg=app.tvhub
 网站侧的 `sync-d1.mjs` 以 `catalog.json` 为正源，所以新增条目只需改这一份；
 用 `npm run db:sync -- --src ../openapk-tv` 写线上 D1，再把 TV 仓库推到 main，
 官网直读源头那条链路也就跟上了。
+
+---
+
+## 32. 手工补条目：chinasoul/BT（2026-12-04）
+
+用户接着要求收录 `chinasoul/BT`。按 §18 / §31 的先例手工补进 `catalog.json`，第 3,586 条。
+
+### 32.1 够格，但判据比 BiliMusic 弱一档
+
+README 明写支持 Android TV（Android 6.0+ / 4.2–5.1）和 Apple TV（tvOS 15+）；
+`BT-v0.9.44-universal.apk` 拆出 `banner='res/Ec.png'`、`uses-feature-not-required`
+（touchscreen / leanback）、强制 landscape，截图也是横屏 TV 界面（左侧导航栏 +
+推荐 / 热门 / 影视分区）。**没有 `LEANBACK_LAUNCHER`**，所以不是靠电视启动器图标入口，
+而是靠 TV banner + 横屏交互判为大屏应用。签名 `CN=BiliTV`，与截图的视频聚合内容一致。
+
+### 32.2 两个变体同包名，顶层字段取主包
+
+| 产物 | versionCode | minSdk | 用途 |
+|---|---|---|---|
+| `BT-v0.9.44-universal.apk` | 59 | 23 | README 推荐先装 |
+| `BT-v0.9.44-universal-api19-22.apk` | 60 | 17 | Android 4.2–5.1 老设备 |
+
+两者都是 `com.chinasoul.bt`、同一套签名，所以不像 §18.2 那样会产生两个图标；
+`apks` 里两个都收，顶层 `versionCode` / `minSdk` 写主包。`tag=v0.9.44` 与 APK
+`versionName=0.9.44` 一致，**不需要** `skipUpdates`。
+
+### 32.3 必须记下的边界
+
+仓库只有 README、4 张截图、3 个 config JSON，**没有源码、没有 LICENSE、没有 topics**
+（2,960 stars）。catalog 里 `licence` 写 `null` —— 已有 1,272 条空值先例，D1 的
+`licence TEXT` 也允许 NULL。README 自称「个人学习与自用工具项目」，并提示遵守平台条款与版权；
+这条属于第三方视频客户端，收录只表示「目录里能找到」，不代表对内容的背书。
+
+### 32.4 配图与分类
+
+仓库没有独立 banner / icon 文件（APK 里的 `res/Ec.png` 无法直接引用），`art` 只放
+`assets/screenshots/` 下 4 张 JPG；卡片走 `NameCard` 彩色兜底，详情页有截图条。
+分类 `Streaming` / `group=video` / `sub=Streaming`，与 BiliTV、BV、纯粹直播同类。
