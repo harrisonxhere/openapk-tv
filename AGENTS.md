@@ -8,7 +8,7 @@
 
 ## 1. 这是什么
 
-**OpenAPK TV** 是一个 Android TV 应用商店客户端：从 GitHub 抓好的目录里列出 3,584 款开源 TV 应用
+**OpenAPK TV** 是一个 Android TV 应用商店客户端：从 GitHub 抓好的目录里列出 3,585 款开源 TV 应用
 （星标 ≥ 10 的约 1,230 款进浏览，其余只能按完整名字搜到），
 从各项目 Releases 下载 APK 并调用系统 `PackageInstaller` 安装。
 
@@ -114,7 +114,7 @@ openapk-tv/
 │   ├── build.gradle.kts
 │   └── src/main/
 │       ├── AndroidManifest.xml
-│       ├── assets/catalog.json        ← 4.3MB 目录快照，3584 款应用 / 19 分类（快照 2026-11-22，末条是自身条目）
+│       ├── assets/catalog.json        ← 4.3MB 目录快照，3585 款应用 / 19 分类（快照 2026-11-22，末条是自身条目）
 │       ├── java/app/tvhub/            ← 全部源码，8 个文件约 7,100 行
 │       └── res/values{,-zh-rCN}/strings.xml
 ├── art/                       ← 品牌标识（设计真源）

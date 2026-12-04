@@ -380,6 +380,10 @@ def main():
     print("catalog: %s, %d 个应用" % (catalog.get("generated", "?"), len(all_apps)))
 
     apps = all_apps
+    # 跨平台仓库的 Release tag 可能与 TV APK 版本脱节（PandaTv：tag v1.2.2 / TV 包 1.1.0）。
+    # 这种条目若进索引，用户装完 1.1.0 仍会被判「落后于 v1.2.2」，下载下来还是同一个包，
+    # 于是永远提示更新。catalog 里标了 skipUpdates 的只保留快照，不参与更新索引调度。
+    apps = [a for a in apps if not a.get("skipUpdates")]
     if args.sample:
         step = max(1, len(apps) // args.sample)
         apps = apps[::step][: args.sample]

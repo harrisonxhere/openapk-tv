@@ -1471,3 +1471,47 @@ W NotificationService: Toast already killed. pkg=app.tvhub
 - ≤1.0.7 的设备没有任何兜底，点更新只会看到 `INSTALL_FAILED_INVALID_APK`，必须手动装新包。
 - 装过 1.1.0 之后的设备，以后就能正常覆盖升级（包名与签名都稳定了）。
 - 老包 `app.tvhub` 与新包 `app.openapk` 可以并存，桌面上会短暂出现两个图标，卸载旧的即可。
+
+---
+
+## 31. 手工补条目：PandaTv 与 `skipUpdates`（2026-12-04）
+
+用户问 `7788dev/PandaTv` 在不在库里：不在。快照 `2026-11-22` 生成时这个仓库才建 3 天，
+之后 catalog 再没重新生成过。按 §18 的先例手工补进 `catalog.json`，第 3,585 条。
+
+### 31.1 只收 TV 包，不收手机包
+
+最新 Release `v1.2.2` 里两个 Android 产物包名不同：
+
+| 产物 | 包名 | versionCode / Name | 体积 |
+|---|---|---|---|
+| `Panda-Android-1.2.2.apk` | `app.panda.mobile` | 2 / 1.2.2 | 1.77 MB |
+| `Panda-TV-1.1.0.apk` | `app.panda.tv` | 20 / 1.1.0 | 2.70 MB |
+
+拆清单确认 TV 包有 `LEANBACK_LAUNCHER`、不要求触摸屏、minSdk 22，
+签名 `CN=Panda TV`，SHA-256 `d49e8eae…073fcd`。按 §18.2 的判据只收大屏包：
+一个条目只能有一个 `package` + 一个 `certSha256`。`fetch_updates.py` 的
+`is_tv_variant()` 认 `Panda-TV-` 这个名字，会自动过滤掉手机包，不用另写补丁。
+
+### 31.2 Release tag 与 TV 包版本脱节：标 `skipUpdates`
+
+跨平台统一发版，`tag=v1.2.2` 而 TV 包 `versionName=1.1.0`。若把 tag 写进更新索引，
+`UpdateIndex.target()` 取到 `v1.2.2`，用户装完 1.1.0 仍被判「落后」，下载同一个包、
+装完还是 1.1.0 —— **永久提示更新**（AGENTS 第 9 条那类坑）。
+所以条目里 `version` 写 TV 包自己的 `v1.1.0`，并新增 `"skipUpdates": true`；
+`fetch_updates.py` 把这些条目从调度里排除，只保留 catalog 快照。
+代价：这个应用不会再自动跟进新 Release，要更新只能手工改条目。
+
+### 31.3 配图与分类
+
+- banner 用仓库自带的 `tv/app/src/main/res/drawable-xhdpi/tv_banner.png`（320×180，标准 TV 规格）
+- icon 用 `tv/app/src/main/res/mipmap-xxhdpi/ic_launcher.png`（144×144），没用 1024px 的 `resources/app-icon.png`
+- 截图取 `docs/screenshots/` 下 3 张电视端 WebP（电影 / 播放器 / 线路）
+- 分类 `Streaming` / `group=video` / `sub=Streaming`，与 My tv、TVBox 同类；
+  note / desc 用仓库中文简介，D1 的 `summary_lang` 因此是 `zh`
+
+### 31.4 同步
+
+网站侧的 `sync-d1.mjs` 以 `catalog.json` 为正源，所以新增条目只需改这一份；
+用 `npm run db:sync -- --src ../openapk-tv` 写线上 D1，再把 TV 仓库推到 main，
+官网直读源头那条链路也就跟上了。
