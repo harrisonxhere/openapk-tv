@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
         Images.init(this)
         UpdateIndex.init(this)
         Summaries.init(this)
+        CatalogIndex.init(this)
         /* 包安装广播：PackageInstaller 的终态在部分 TV ROM 上不会回传，
            靠它把「正在安装」收掉（见 Installer.installingPkg 的注释） */
         Installer.init(applicationContext)
@@ -37,6 +38,9 @@ class MainActivity : ComponentActivity() {
             /* 多语言简介：同样是「先读缓存，首帧后联网」。两条链路互不依赖，
                简介拉不到不影响版本检测，也不会让详情页空着。 */
             LaunchedEffect(Unit) { Summaries.refresh() }
+            /* 远程目录：首帧读的是 TvHub() 里 Catalog.load() 的内置快照，这里只负责追新。
+               验签不过 / 拉不到就继续用内置那份，不报错、不空屏。 */
+            LaunchedEffect(Unit) { CatalogIndex.refresh() }
             KeepScreenOnWhileInstalling()
             /* 系统栏（状态栏/导航栏）图标颜色跟主题走：亮色背景用深色图标，暗色背景用浅色图标。
                C.dark 是 Compose state，这里用 SideEffect 在每次重组后同步，覆盖手动切换主题的场景。 */

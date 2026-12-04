@@ -15,6 +15,10 @@ tools/*
 !tools/bundle_summaries.py
 !tools/reclassify.py
 !tools/fetch_art.py
+!tools/sign_catalog.py
+# 目录签名公钥：CI 打包后用它自检，签名有问题就不往上传。
+# 私钥（catalog-signing.key）永远不进仓库，只存在 GitHub Secret 里。
+!tools/catalog-signing.pub
 .workbuddy/
 __pycache__/
 *.pyc

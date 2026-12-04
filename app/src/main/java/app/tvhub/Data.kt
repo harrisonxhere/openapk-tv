@@ -95,6 +95,20 @@ object Catalog {
     var generated: String = ""
         private set
 
+    /**
+     * 每次目录被整体替换（远程拉到新的 / 缓存命中）+1。
+     *
+     * [visible] / [homeFeed] 不是 State：它们是 `apps` 的纯派生 getter，目录换了之后
+     * 依赖它们的 `remember(Prefs.filterKey)` 不会自己重算。filterKey 并入这个值，
+     * 各处就都能感知到「目录换了」。见 [Prefs.filterKey] 的注释。
+     */
+    var epoch by mutableIntStateOf(0)
+        private set
+
+    /** 当前目录来自哪里：builtin = APK 内置，remote = 联网拉到并验签通过 */
+    var source by mutableStateOf("builtin")
+        private set
+
     /** 加载进度 0..1，Splash 用来画进度条（按已读字节估算） */
     var progress by mutableStateOf(0f)
         private set
@@ -120,27 +134,7 @@ object Catalog {
         val parsed = withContext(Dispatchers.Default) {
             val total = runCatching { ctx.assets.openFd("catalog.json").use { it.length } }.getOrDefault(-1L)
             val counting = CountingStream(ctx.assets.open("catalog.json", android.content.res.AssetManager.ACCESS_STREAMING))
-            val out = ArrayList<App>(3000)
-            JsonReader(InputStreamReader(BufferedInputStream(counting, 64 * 1024), Charsets.UTF_8)).use { r ->
-                r.beginObject()
-                while (r.hasNext()) when (r.nextName()) {
-                    "generated" -> generated = r.nextString()
-                    "apps" -> {
-                        r.beginArray()
-                        while (r.hasNext()) {
-                            out += readApp(r)
-                            if (total > 0 && out.size % 100 == 0) {
-                                val f = (counting.count.toFloat() / total).coerceIn(0f, 1f)
-                                withContext(Dispatchers.Main) { progress = f }
-                            }
-                        }
-                        r.endArray()
-                    }
-                    else -> r.skipValue()
-                }
-                r.endObject()
-            }
-            out
+            parseStream(counting, total) { f -> withContext(Dispatchers.Main) { progress = f } }
         }
         publish(parsed)
         /* 缓存写盘放后台，不挡首屏；失败只是下次再解析一遍 */
@@ -148,11 +142,88 @@ object Catalog {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { BinCache.write(ctx, key, gen, parsed) }
     }
 
+    /**
+     * 解析一份已经落在内存里的 catalog JSON（远程拉回来解压后的字节）。
+     *
+     * 和 [load] 共用同一条解析路径，schema 只有一个定义：远程目录和内置目录必须完全同构，
+     * 否则一边能解析一边崩。差别只在进度回调 —— 远程替换发生在首帧之后，不需要再动画进度条。
+     */
+    suspend fun parseBytes(bytes: ByteArray): Pair<String, List<App>> = withContext(Dispatchers.Default) {
+        var gen = ""
+        val out = ArrayList<App>(3000)
+        JsonReader(InputStreamReader(BufferedInputStream(bytes.inputStream(), 64 * 1024), Charsets.UTF_8)).use { r ->
+            r.beginObject()
+            while (r.hasNext()) when (r.nextName()) {
+                "generated" -> gen = r.nextString()
+                "apps" -> {
+                    r.beginArray()
+                    while (r.hasNext()) out += readApp(r)
+                    r.endArray()
+                }
+                else -> r.skipValue()
+            }
+            r.endObject()
+        }
+        gen to out
+    }
+
+    /** 解析 JSON 字节并整体替换当前目录（CatalogIndex 验签通过后调它） */
+    suspend fun replaceFromRemote(ctx: Context, bytes: ByteArray) {
+        val (gen, parsed) = parseBytes(bytes)
+        /* 空目录一律视为坏数据：宁可继续用内置的，也不要把界面清空 */
+        if (parsed.isEmpty()) return
+        generated = gen
+        source = "remote"
+        publish(parsed)
+        /* 远程目录也写一份二进制缓存，下次冷启动不用再等网络 */
+        val key = cacheKey(ctx)
+        withContext(Dispatchers.IO) { BinCache.write(ctx, key, gen, parsed) }
+    }
+
+    /** 冷启动读上次验签通过的远程目录（CatalogIndex 调用） */
+    suspend fun loadRemoteCache(ctx: Context, bytes: ByteArray) {
+        if (apps.isNotEmpty()) return
+        val (gen, parsed) = parseBytes(bytes)
+        if (parsed.isEmpty()) return
+        generated = gen
+        source = "remote"
+        publish(parsed)
+    }
+
+    private suspend fun parseStream(
+        input: InputStream,
+        total: Long,
+        onProgress: suspend (Float) -> Unit,
+    ): List<App> {
+        val counting = CountingStream(input)
+        val out = ArrayList<App>(3000)
+        JsonReader(InputStreamReader(BufferedInputStream(counting, 64 * 1024), Charsets.UTF_8)).use { r ->
+            r.beginObject()
+            while (r.hasNext()) when (r.nextName()) {
+                "generated" -> generated = r.nextString()
+                "apps" -> {
+                    r.beginArray()
+                    while (r.hasNext()) {
+                        out += readApp(r)
+                        if (total > 0 && out.size % 100 == 0) {
+                            onProgress((counting.count.toFloat() / total).coerceIn(0f, 1f))
+                        }
+                    }
+                    r.endArray()
+                }
+                else -> r.skipValue()
+            }
+            r.endObject()
+        }
+        return out
+    }
+
     /** APK 更新（assets 可能换了）或格式升级时缓存自动失效 */
     private fun cacheKey(ctx: Context): String {
         val pi = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }.getOrNull()
         val size = runCatching { ctx.assets.openFd("catalog.json").use { it.length } }.getOrDefault(-1L)
-        return "v${BinCache.FORMAT}|${pi?.lastUpdateTime}|${pi?.longVersionCode}|$size"
+        /* source 必须进 key：远程目录和内置目录是两份不同的数据，共用一个 key 会互相覆盖缓存 */
+        return "v${BinCache.FORMAT}|$source|${pi?.lastUpdateTime}|${pi?.longVersionCode}|$size"
     }
 
     private fun publish(parsed: List<App>) {
@@ -162,6 +233,7 @@ object Catalog {
         forkIndex = parsed.filter { it.forkOf != null }.groupBy { it.forkOf!! }
         progress = 1f
         apps = parsed
+        epoch++
     }
 
     private class CountingStream(inner: InputStream) : FilterInputStream(inner) {
@@ -961,8 +1033,13 @@ object Prefs {
      *
      * 目录过滤挂在 [Catalog.shown] 上，而 `Catalog.visible` 不是 State —— 单靠它
      * 不会触发重组。组合期间读这个 State 就能建立订阅，key 变化时各处重算。
+     *
+     * 2026-12-04 并入 [Catalog.epoch]：远程目录整体替换后，`visible` / `homeFeed`
+     * 这些派生 getter 的返回值已经变了，但它们本身不是 State —— 不同步进 key 的话，
+     * 首帧之后拉到新目录也不会让搜索结果、分类列表、首页重算，用户看到的就是
+     * 「明明更新了却搜不到」。
      */
-    val filterKey: Int get() = if (showNetTools) 1 else 0
+    val filterKey: Int get() = Catalog.epoch * 2 + if (showNetTools) 1 else 0
 
     /* ---------- 下载源：0 自动 / 1 直连 GitHub / 2 国内镜像（见 Mirror） ---------- */
     const val SOURCE_AUTO = 0
