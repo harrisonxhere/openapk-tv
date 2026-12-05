@@ -5,6 +5,10 @@
     判断「有没有新版」只需要 latest release 的 tag；versionCode / 签名要到真正安装时
     才需要，而那时 Android 自己会用本地已装的包做比对。所以一轮采集 **0 次 APK 下载**。
 
+    唯一的例外是「一个 Release 挂了多个 APK」的条目：客户端按 ABI 挑不出正确的包，
+    必须知道每个 APK 里的包名（见 annotate_apks）。这类包会下载一次并缓存进
+    data/updates-state.json 的 `apkmeta` 段，之后同一个包不再重复下。
+
 为什么默认走 REST 而不是 GraphQL：
     GraphQL 的额度按「节点数」计费，`releaseAssets(first: 40)` 一个仓库就要 40 点，
     50 个一包 = 2100 点，5000 点/小时只够查 119 个仓库 —— 2923 个要跑 24 小时，必然撞墙。
@@ -42,16 +46,24 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
+import apkmeta
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOG = os.path.join(ROOT, "app", "src", "main", "assets", "catalog.json")
 DEFAULT_OUT = os.path.join(ROOT, "data", "updates")
 STATE = os.path.join(ROOT, "data", "updates-state.json")
+
+# APK 元信息缓存：`name@size` → {pkg, ver, code}。随 state 一起提交回仓库，
+# 所以同一个包只在第一次见到时下载一次，正常每天只有几个新增。
+META = {}
+META_MAX_BYTES = 150 * 1024 * 1024
 
 GRAPHQL = "https://api.github.com/graphql"
 REST = "https://api.github.com/repos/%s/releases/latest"
@@ -128,7 +140,7 @@ def compare(remote, local):
     return 0
 
 
-def pick_apks(assets):
+def pick_apks(assets, tag):
     """只留 .apk，按 ABI 优先级排序，最多 3 个（一个应用给电视装的包不会更多）。
 
     同一个 Release 里既有大屏包、也有手机包时，**先筛成大屏包再排 ABI** ——
@@ -152,7 +164,117 @@ def pick_apks(assets):
     if tv:
         apks = tv
     apks.sort(key=lambda x: ABI_ORDER.index(x["abi"]) if x["abi"] in ABI_ORDER else 99)
-    return apks[:3]
+    return dedupe_same_pkg(annotate_apks(apks[:3]), tag)
+
+
+def dedupe_same_pkg(apks, tag):
+    """同一个包名只留一个 APK。
+
+    Aerial tv 一个 Release 挂三个包：standard / guard 都是 `app.orchard.tv`，
+    versionCode 也相同（180），只有 versionName 差个 `-guard` 后缀、体积差 145 字节。
+    客户端按 ABI / 体积都挑不出来，只能靠「谁跟 tag 对得上」判断主包。
+
+    官方说明：standard 是「Android 5.0+ 先装这个」，guard 只在 standard 装不上时用，
+    lite 是 Android 4.x 专用（包名不同，不受这里影响）。所以保留 versionName 与
+    tag 完全一致的那个，其余丢掉 —— 留着只会让客户端有概率装错。
+
+    包名缺失（注解失败）的条目不动，避免把不相干的 APK 合成一组。
+    """
+    base = tag[1:] if tag[:1] in ("v", "V") else tag
+    groups = {}
+    for a in apks:
+        pkg = a.get("pkg")
+        if pkg:
+            groups.setdefault(pkg, []).append(a)
+    drop = set()
+    for pkg, group in groups.items():
+        if len(group) < 2:
+            continue
+
+        def rank(x):
+            ver = (x.get("ver") or "").lstrip("vV")
+            # 0 = 与 tag 同名（standard）；1 = 带后缀（-guard / -lite）；再看体积兜底
+            return (0 if ver == base else 1, -(x.get("size") or 0))
+
+        best = sorted(group, key=rank)[0]
+        for a in group:
+            if a is not best:
+                drop.add(id(a))
+                print("  同包去重：丢弃 %s（%s），保留 %s"
+                      % (a["name"], a.get("ver") or "?", best["name"]))
+    return [a for a in apks if id(a) not in drop]
+
+
+def annotate_apks(apks):
+    """给多包 Release 里的每个 APK 补上包名 / 版本号。
+
+    为什么只在「一个 Release 挂了多个 APK」时才做：那种情况客户端没法靠 ABI 区分。
+    Aerial TV v2.23 就是 guard(app.orchard.tv) / lite(app.orchard.tv.lite) / standard
+    三个包全是 `abi: any`，`pickApk` 永远取第一个，给 lite 用户装 guard 包必然报
+    `INSTALL_FAILED_INVALID_APK: specified package`，用户看到的就是「装完还提示可更新」。
+
+    单 APK 的条目不用补：客户端按 tag 比版本已经够用，多下几百 MB 没有意义。
+    """
+    if len(apks) < 2:
+        return apks
+    ok = fail = 0
+    for a in apks:
+        key = "%s@%s" % (a["name"], a.get("size") or 0)
+        meta = META.get(key)
+        if meta is None:
+            meta = _download_meta(a.get("url"), a.get("size") or 0)
+            if not meta or not meta.get("pkg"):
+                fail += 1
+                continue
+            META[key] = meta
+        a["pkg"] = meta["pkg"]
+        a["ver"] = meta.get("ver") or ""
+        a["code"] = meta.get("code") or 0
+        # minSdk 决定这台机器能不能装：Aerial 的 lite 是 14（Android 4.x 专用），
+        # standard 是 21。0 = 老缓存里没这个字段，客户端当「不知道」处理。
+        a["sdk"] = meta.get("sdk") or 0
+        ok += 1
+    if ok or fail:
+        print("  包名注解：%d 成功 / %d 失败" % (ok, fail))
+    return apks
+
+
+def _download_meta(url, size):
+    """把 APK 落到临时文件再读 manifest —— 150MB 的包直接 read() 进内存不划算。
+
+    失败重试一次：GitHub 的资产地址会 302 到 objects.githubusercontent.com，
+    偶发 502（代理 / CDN 抖动）不该让这个包整轮都缺包名。
+    """
+    if not url or size > META_MAX_BYTES:
+        return None
+    for attempt in (0, 1):
+        tmp = None
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=90) as r:
+                fd, tmp = tempfile.mkstemp(suffix=".apk")
+                left = META_MAX_BYTES
+                with os.fdopen(fd, "wb") as f:
+                    while True:
+                        chunk = r.read(1 << 20)
+                        if not chunk:
+                            break
+                        left -= len(chunk)
+                        if left < 0:
+                            return None
+                        f.write(chunk)
+            return apkmeta.read_apk(tmp)
+        except Exception as e:
+            if attempt:
+                print("  ! 读包名失败 %s: %s" % (url.rsplit("/", 1)[-1], e), file=sys.stderr)
+        finally:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+        time.sleep(2)
+    return None
 
 
 def parse_release(rel):
@@ -170,7 +292,7 @@ def parse_release(rel):
         "tag": tag,
         "date": (rel.get("publishedAt") or rel.get("published_at") or "")[:10],
         "pre": bool(rel.get("isPrerelease") or rel.get("prerelease")),
-        "apks": pick_apks(assets),
+        "apks": pick_apks(assets, tag),
     }
 
 
@@ -298,8 +420,21 @@ def load_state():
         return {}
 
 
-def save_state(apps_state):
+def load_meta():
+    """APK 元信息缓存（和调度状态同一个文件，不同段）。"""
+    if not os.path.exists(STATE):
+        return {}
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            return (json.load(f) or {}).get("apkmeta") or {}
+    except Exception:
+        return {}
+
+
+def save_state(apps_state, meta=None):
     doc = {"schema": 1, "updated": now_ts().strftime("%Y-%m-%dT%H:%M:%SZ"), "apps": apps_state}
+    if meta:
+        doc["apkmeta"] = meta
     with open(STATE + ".tmp", "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     os.replace(STATE + ".tmp", STATE)
@@ -365,6 +500,7 @@ def main():
     ap.add_argument("--anon", action="store_true", help="匿名调用（仅抽样自检用，60 次/小时）")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--limit", type=int, default=0, help="索引最多保留多少条（保护性上限）")
+    ap.add_argument("--ids", default="", help="只查这些 id（逗号分隔），修单条数据时用")
     ap.add_argument("--self", default=os.environ.get("GITHUB_REPOSITORY", ""),
                     help="自身仓库 owner/repo，写进索引供客户端自更新；默认取 GITHUB_REPOSITORY")
     ap.add_argument("--token", default=os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "")
@@ -384,6 +520,10 @@ def main():
     # 这种条目若进索引，用户装完 1.1.0 仍会被判「落后于 v1.2.2」，下载下来还是同一个包，
     # 于是永远提示更新。catalog 里标了 skipUpdates 的只保留快照，不参与更新索引调度。
     apps = [a for a in apps if not a.get("skipUpdates")]
+    if args.ids:
+        want = {x.strip() for x in args.ids.split(",") if x.strip()}
+        apps = [a for a in apps if a["id"] in want]
+        print("限定 id: %d 个" % len(apps))
     if args.sample:
         step = max(1, len(apps) // args.sample)
         apps = apps[::step][: args.sample]
@@ -391,6 +531,8 @@ def main():
 
     # 抽样自检不读状态：避免把「抽了 20 个」的结论写进去污染真实间隔
     state = {} if args.sample else load_state()
+    if not args.sample:
+        META.update(load_meta())
     today = now_ts().date()
     now = now_ts()
 
@@ -568,7 +710,7 @@ def main():
         doc["self"] = self_rel
     write_index(args.out, doc)
     if not args.sample:
-        save_state(new_state)
+        save_state(new_state, META)
 
 
 def fetch_self(repo, token):

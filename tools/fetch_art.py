@@ -26,6 +26,7 @@
       `--refresh` 强制重取。
 """
 import argparse
+import copy
 import gzip
 import json
 import os
@@ -78,6 +79,181 @@ ICON_RANK = [
     (re.compile(r"(^|/)(ic_launcher|app[-_]?icon|logo)\.(png|webp)$", re.I), 80),
     (re.compile(r"(^|/)icon\.(png|webp)$", re.I), 70),
 ]
+
+
+# ---------------------------------------------------------------- README 预览图
+#
+# 为什么单独走一条通道：
+#   仓库里真正"设计过、横屏"的图，八成只在 README 里出现过一次（`![](./docs/preview.png)`），
+#   既不在 fastlane 白名单里、也不在 screenshots 目录下，tree 打分根本看不见。
+#   而 fastlane 的 phoneScreenshots 全是 1080×1920 竖图 —— 电视上两侧一大片留白，
+#   排得再准也只是凑数。README 里作者自己挑的那几张，往往才是唯一能用的横图。
+#
+# 代价：每个仓库多 1 次 raw 请求（不吃 API 限额），外加最多 6 次 Range 探尺寸。
+
+README_NAMES = ("README.md", "readme.md", "README.MD", "Readme.md", "README.markdown")
+MD_IMG = re.compile(r"!\[[^\]]*\]\(\s*<?([^)\s>]+)|<img[^>]+?src=[\"']([^\"']+)", re.I)
+# README 里必然出现、但都不是界面的东西：徽章、图标、吉祥物、赞助、二维码
+README_SKIP = re.compile(
+    r"shields\.io|badgen\.net|badge|star-history|contrib\.rocks|visitor-badge|socialify|"
+    r"opencollective|patreon|ko-fi|buymeacoffee|liberapay|paypal|"
+    r"feature[_-]?graphic|"
+    r"logo|icon|mascot|avatar|favicon|qrcode|qr-code|qr_code|sponsor|donat|appreciate|reward", re.I)
+MAX_PREVIEW_BYTES = 2500 * 1024   # README 图常是 4K 原图，超过这个电视上加载会明显卡
+MIN_PREVIEW_W = 640               # 小于这个宽度在电视上就是放大糊图（res/drawable 的 logo 常是 256）
+MAX_ASPECT = 3.0                  # 宽高比超过 3:1 基本是页头 / 下载按钮 / 进度条，不是界面
+
+
+def repo_path_of(u, repo):
+    """README 里的图片地址 → 仓库内相对路径；外链（图床/徽章站）返回 None。
+
+    只收「仓库自己托管」的图：raw.githubusercontent / github.com/…/blob 能稳定直连，
+    外部图床既可能防盗链、也可能哪天挂掉，塞进 catalog 就是长期坏图。
+    """
+    u = u.strip().strip("<>").strip("\"'")
+    if not u or u.startswith(("data:", "#", "mailto:")):
+        return None
+    if u.startswith("//"):
+        u = "https:" + u
+    if u.lower().startswith(("http://", "https://")):
+        m = re.match(r"https?://raw\.githubusercontent\.com/[^/]+/[^/]+/[^/]+/(.+?)(?:[?#].*)?$", u, re.I)
+        if m:
+            return urllib.parse.unquote(m.group(1))
+        m = re.match(r"https?://github\.com/[^/]+/[^/]+/(?:blob|raw)/[^/]+/(.+?)(?:[?#].*)?$", u, re.I)
+        if m:
+            return urllib.parse.unquote(m.group(1))
+        return None
+    p = urllib.parse.unquote(re.split(r"[?#]", u)[0])
+    while p.startswith("./"):
+        p = p[2:]
+    if not p or p.startswith(("../", "/")):
+        return None
+    return p
+
+
+def fetch_text(url, tries=2):
+    """取纯文本。404 直接返回 None（换下一个文件名），网络抖动才重试。"""
+    for _ in range(tries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=25) as r:
+                return r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError:
+            return None
+        except Exception:
+            time.sleep(1)
+    return None
+
+
+def readme_image_paths(repo):
+    """按 README 里出现的顺序，返回仓库内图片路径（最多 6 张候选）。"""
+    for name in README_NAMES:
+        txt = fetch_text(RAW % (repo, name))
+        if not txt:
+            continue
+        out = []
+        for m in MD_IMG.finditer(txt):
+            raw = m.group(1) or m.group(2) or ""
+            if README_SKIP.search(raw):
+                continue
+            if not re.search(r"\.(png|jpe?g|webp)([?#]|$)", raw, re.I):
+                continue
+            p = repo_path_of(raw, repo)
+            if p and p not in out:
+                out.append(p)
+            if len(out) >= 6:
+                break
+        return out
+    return []
+
+
+def probe_meta(repo, path, cache_dims, tries=2):
+    """(宽, 高, 字节数)。字节数从 Content-Range 的总长拿，拿不到记 0、不据此排除。
+
+    **只有「确定不是图」才写负缓存**（404/410，或 200 但头部解不出宽高）。
+    超时 / 连接重置这类抖动不落盘，只记一笔 `!fail` 给上层判断「这轮结论不可信」。
+    2026-12-05 全量跑时踩过：24 并发把代理打满，每张图的探针都超时，
+    负缓存一写，整个仓库就被永久判成「没有预览图」，重跑也是 0 命中。
+    """
+    key = path + "#meta"
+    if key in cache_dims:
+        v = cache_dims[key]
+        return tuple(v) if v else None
+    url = RAW % (repo, urllib.parse.quote(path))
+    for i in range(tries):
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Range": "bytes=0-16383"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                head = r.read(16384)
+                cr = r.headers.get("Content-Range") or ""
+                tail = cr.rsplit("/", 1)[-1] if "/" in cr else ""
+                total = int(tail) if tail.isdigit() else 0
+            wh = img_size(head)
+            if wh:
+                out = (wh[0], wh[1], total)
+                cache_dims[key] = list(out)
+                return out
+            cache_dims[key] = None          # 200 但解不出宽高：确实不是图
+            return None
+        except urllib.error.HTTPError as e:
+            if e.code in (404, 410):
+                cache_dims[key] = None
+                return None
+        except Exception:
+            pass
+        if i + 1 < tries:
+            time.sleep(0.8)
+    cache_dims["!fail"] = cache_dims.get("!fail", 0) + 1   # 抖动，不下结论
+    return None
+
+
+def path_of_url(u):
+    """catalog 里的 raw URL → 仓库内路径；解析不了返回空串。用来判断两张图是不是同一张。"""
+    if not u:
+        return ""
+    m = re.search(r"raw\.githubusercontent\.com/[^/]+/[^/]+/[^/]+/(.+)$", u)
+    return urllib.parse.unquote(m.group(1)) if m else ""
+
+
+def pick_readme_previews(repo, cache_dims, skip=(), limit=3):
+    """README 里挑横屏 / 近方形的图。竖图直接丢 —— fastlane 已经有一堆，电视上也难看。
+
+    [skip] 是已经在 banner / feature 里的路径：同一张图再进截图条，详情页会出现两遍。
+
+    返回 (paths, 有抖动)。第二个值为真说明这轮有探针超时，**结论不可信**，
+    调用方不该把「没有预览图」写进缓存，否则要 --force 才能救回来。
+    """
+    cache_dims.pop("!fail", None)
+    wide, square = [], []
+    for p in readme_image_paths(repo):
+        if p in skip:
+            continue
+        m = probe_meta(repo, p, cache_dims)
+        if not m:
+            continue
+        w, h, nbytes = m
+        if nbytes and nbytes > MAX_PREVIEW_BYTES:
+            continue
+        if w < MIN_PREVIEW_W:
+            continue
+        if h and (w > h * MAX_ASPECT or w < h * 0.9):
+            continue                    # 细长条 / 竖图都不是界面截图
+        if w >= h * 1.15:
+            wide.append(p)
+            if len(wide) >= limit:      # 够数就停，省掉后面几张图的探针
+                break
+        elif w >= h * 0.9:
+            square.append(p)
+    return (wide + square)[:limit], bool(cache_dims.pop("!fail", 0))
+
+
+def merge_shots(front, back):
+    """README 图排前面（作者自己挑的展示图），fastlane 截图补后面，去重后截到 5 张。"""
+    out = []
+    for u in list(front) + list(back):
+        if u and u not in out:
+            out.append(u)
+    return out[:MAX_SHOTS]
 
 
 # ---------------------------------------------------------------- 打分
@@ -221,7 +397,6 @@ def pick_shots(entries, repo="", cache_dims=None):
     if len(wide) < 3:
         wide += rest[: MAX_SHOTS - len(wide)]
     return wide
-    return out
 
 
 def pick_banner(entries):
@@ -311,24 +486,48 @@ def fetch_tree(repo, lim, tries=3):
     raise last if last else RuntimeError("tree fetch failed")
 
 
-def one(app, lim, cache, with_art, force=False, repick=False):
-    """返回 (id, patch) ；patch 里只有需要改的字段。"""
+def one(app, lim, rec_in, with_art, force=False, repick=False, readme=False, readme_only=False):
+    """返回 (id, patch, rec)。
+
+    rec 是这个仓库的缓存记录，**由 worker 拿副本改、交回主线程合并** —— 多线程直接往
+    共享的 cache dict 里塞键，会让 flush() 里的 json.dump 撞上
+    `RuntimeError: dictionary changed size during iteration`（2026-12-05 全量跑时炸过）。
+    """
     # 人工补充过图的应用整条跳过：art/apps/<id>/ 里的图是提 APK 或手绘的，
     # 上游根本没有可抓的同款，自动流程再挑一次只会把它盖回一张糊图。
     if app.get("artSrc") == "overlay":
-        return app["id"], None
+        return app["id"], None, None
     repo = app["repo"]
     art = app.get("art") or {}
-    need_shots = force or repick or not art.get("shots")
+    rec = copy.deepcopy(rec_in) if rec_in else {}
+    need_shots = False if readme_only else (force or repick or not art.get("shots"))
     need_banner = with_art and not art.get("banner")
     need_icon = with_art and not art.get("icon")
-    if not (need_shots or need_banner or need_icon):
-        return app["id"], None
+    # README 预览图只取一次，结果进缓存；--force 才重取（README 改图不频繁）
+    need_readme = readme and (force or "readme" not in rec)
+    if not (need_shots or need_banner or need_icon or need_readme):
+        return app["id"], None, None
 
-    sha, entries = fetch_tree(repo, lim)
     patch = {}
+    previews = []
+    if need_readme:
+        dims = rec.setdefault("dims", {})
+        # 已经当 banner / feature 用过的图不再进截图条（DECISIONS §16.2）
+        skip = {path_of_url(art.get("banner")), path_of_url(art.get("feature"))}
+        previews, shaky = pick_readme_previews(repo, dims, skip)
+        # 有探针超时又没挑到图：别记「这个仓库没有预览图」，下次重试
+        if previews or not shaky:
+            rec["readme"] = {"ts": int(time.time()), "shots": previews}
+    elif readme:
+        previews = (rec.get("readme") or {}).get("shots") or []
+
+    # 只补 README 时不必取 tree —— 省一次 API 限额（全量 3,500 个差别很大）
+    entries, sha = [], rec.get("sha") or ""
+    if need_shots or need_banner or need_icon:
+        sha, entries = fetch_tree(repo, lim)
+
     if need_shots:
-        dims = cache.setdefault(repo, {}).setdefault("dims", {})
+        dims = rec.setdefault("dims", {})
         shots = pick_shots(entries, repo, dims)
         if shots or force:
             # force 时即便一张都没挑到也写空数组 —— 用来清掉之前挑错的截图
@@ -336,7 +535,12 @@ def one(app, lim, cache, with_art, force=False, repick=False):
         if repick and patch.get("shots"):
             wide = [(dims.get(p) or [0, 0]) for p in shots]
             if not any(w and w[0] >= w[1] * 1.15 for w in wide):
-                cache.setdefault(repo, {})["portrait_final"] = True   # 真没有横图，别再来重挑
+                rec["portrait_final"] = True   # 真没有横图，别再来重挑
+    # README 的图排在 fastlane 截图前面：那是作者自己挑出来展示的
+    if previews:
+        base = patch.get("shots") or art.get("shots") or []
+        patch["shots"] = merge_shots(
+            [RAW % (repo, urllib.parse.quote(p)) for p in previews], base)
     if need_banner:
         b = pick_banner(entries)
         if b:
@@ -345,9 +549,12 @@ def one(app, lim, cache, with_art, force=False, repick=False):
         i = pick_icon(entries)
         if i:
             patch["icon"] = RAW % (repo, urllib.parse.quote(i))
-    rec = cache.setdefault(repo, {})
-    rec.update({"sha": sha, "patch": patch, "ts": int(time.time())})
-    return app["id"], patch
+    if sha:
+        rec["sha"] = sha
+    # 合并而不是覆盖：只跑 --readme 时 patch 里没有 banner/icon，别把旧 patch 冲掉
+    rec["patch"] = dict(rec.get("patch") or {}, **patch)
+    rec["ts"] = int(time.time())
+    return app["id"], patch, rec
 
 
 def load_cache():
@@ -380,10 +587,15 @@ def main():
     ap.add_argument("--force", action="store_true", help="已有截图的也重挑（配合 --ids 修单个条目）")
     ap.add_argument("--repick-portrait", action="store_true",
                     help="把「全是竖图」的旧条目重新挑一次（按缓存里的宽高判断，不花请求）")
+    ap.add_argument("--readme", action="store_true",
+                    help="把 README 里展示的预览图并进截图条（对已有截图的条目也生效）")
+    ap.add_argument("--readme-only", action="store_true",
+                    help="只补 README 预览图，不取 tree / 不补截图横幅（不耗 API 限额，可全量跑）")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
-    with_art = args.art and not args.shots_only
+    with_art = args.art and not args.shots_only and not args.readme_only
+    readme = args.readme or args.readme_only
     with open(CATALOG, encoding="utf-8") as f:
         doc = json.load(f)
     apps = doc["apps"]
@@ -409,7 +621,13 @@ def main():
             repick = bool(known) and not any(k[0] >= k[1] * 1.15 for k in known)
         if repick:
             repick_set.add(a["id"])
-        if not has_shots or repick or (with_art and not (art.get("banner") and art.get("icon"))):
+        need_readme = readme and "readme" not in rec
+        if args.readme_only:
+            if need_readme:
+                todo.append(a)
+            continue
+        if (not has_shots or repick or need_readme
+                or (with_art and not (art.get("banner") and art.get("icon")))):
             todo.append(a)
     if args.top:
         ranked = sorted(apps, key=lambda a: -a["stars"])[: args.top]
@@ -442,19 +660,33 @@ def main():
         futs = {}
         for a in todo:
             cached = cache.get(a["repo"])
-            if cached and not (args.refresh or args.force or a["id"] in repick_set):
-                if cached.get("patch"):
-                    patches[a["id"]] = cached["patch"]
+            # 缓存里还没有 README 结果时不能走"直接复用"：那会把 --readme 变成空转
+            if (cached and not (args.refresh or args.force or a["id"] in repick_set)
+                    and not (readme and "readme" not in cached)):
+                p = dict(cached.get("patch") or {})
+                # 缓存里已有 README 结果：直接并进 patch，不用再请求
+                rv = (cached.get("readme") or {}).get("shots")
+                if readme and rv:
+                    a_art = a.get("art") or {}
+                    skip = {path_of_url(a_art.get("banner")), path_of_url(a_art.get("feature"))}
+                    base = p.get("shots") or a_art.get("shots") or []
+                    p["shots"] = merge_shots(
+                        [RAW % (a["repo"], urllib.parse.quote(x)) for x in rv if x not in skip], base)
+                if p:
+                    patches[a["id"]] = p
                     ok += 1
                 else:
                     miss += 1
                 done += 1
                 continue
-            futs[ex.submit(one, a, lim, cache, with_art, args.force, a["id"] in repick_set)] = a
+            futs[ex.submit(one, a, lim, cache.get(a["repo"]), with_art, args.force,
+                           a["id"] in repick_set, readme, args.readme_only)] = a
         for f in as_completed(futs):
             a = futs[f]
             try:
-                aid, patch = f.result()
+                aid, patch, rec = f.result()
+                if rec is not None:
+                    cache[a["repo"]] = rec          # worker 交回副本，主线程统一落盘
             except urllib.error.HTTPError as e:
                 if e.code in (403, 429):
                     print("\n! 额度用尽或限流（%s），已取到 %d 个，加 --token 再来" % (e.code, done))

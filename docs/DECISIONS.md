@@ -1592,3 +1592,58 @@ GitHub 的 `/releases/latest` 会随**任意平台**的新版漂移。一旦漂�
 PandaTv / BT / MarcoMovie 都写进 `catalog.json` 后，用
 `npm run db:sync -- --src ../openapk-tv` 一次性写入线上 D1，并推 TV 仓库 main。
 官网直读源头那条链路有 6 小时 catalog 缓存，D1 侧立即可查。
+
+---
+
+## 34. README 预览图并入截图条（2026-12-05）
+
+### 34.1 问题
+
+`fetch_art.py` 只在仓库树里按路径打分：`screenshots/`、`previews/`、fastlane 白名单。
+但作者真正展示用的那张图，八成只在 README 里出现过一次（`![](./docs/preview.png)`），
+既不在白名单目录、文件名也不含 `screenshot` —— 根目录的 `preview.png` 只拿 2 分，
+被 3 分阈值直接丢掉。
+
+而能抓到的 fastlane `phoneScreenshots` 几乎全是 1080×1920 竖图。`ShotStrip` 按真实
+宽高比排版，竖图进来就是窄条，五张并排也只占中间一小块。电视上真正好看的横图，
+反而全在 README 里。
+
+### 34.2 做法
+
+新增 `--readme` / `--readme-only` 两个开关：
+
+1. 依次试 `README.md` / `readme.md` / `README.MD` / `Readme.md` / `README.markdown`，
+   解析 markdown `![]()` 与 HTML `<img src>`，按出现顺序取前 6 张；
+2. 只收仓库自己托管的图（`raw.githubusercontent.com`、`github.com/…/blob`）——
+   外部图床会防盗链、会失效，写进 catalog 就是长期坏图；
+3. 过滤徽章（shields/badgen/star-history）、图标/吉祥物/赞助码/二维码/`featureGraphic`；
+4. 逐张 Range 请求读宽高：只留横屏（宽 ≥ 高 × 1.15）或近方形，
+   宽度 < 640（`res/drawable` 的 256px logo）和 > 2.5 MB 的直接丢；
+5. 最多 3 张，**排在 fastlane 截图前面** —— 那是作者自己挑的展示图；
+6. 已经在 `banner` / `feature` 里的同一张不再进 `shots`（§16.2 的规矩）。
+
+`--readme-only` 只走 README，不请求 tree、不补截图横幅，**不消耗 API 限额**
+（raw 请求不计入 60 次/小时），所以可以全量跑；`--readme` 则在正常补图时顺带并进去。
+
+### 34.3 缓存与跑法
+
+结果落在 `data/art-cache.json` 的 `readme` 段（键 repo），只取一次；
+README 换图不频繁，要重取就配 `--force`。
+
+    python tools/fetch_art.py --readme-only --workers 8          # 全量，约 30 分钟
+    python tools/fetch_art.py --readme-only --top 400            # 只补热门
+    python tools/fetch_art.py --ids a b --readme --force         # 单条重取
+
+### 34.4 效果
+
+全量 3,587 条里约 3 成 README 有可用的横图。典型：
+
+| 应用 | 之前 | 之后 |
+|---|---|---|
+| readest | 5 张 1242×2208 竖图 | 3 张 2340×932 / 2784×1774 横图 + 2 张竖图 |
+| blinko | 无 | `app/public/home.png` 2039×890 |
+| nextplayer | 无 | 4 张 1920×1080 `tvScreenshots` |
+| my-tv（fork 条目） | 无 | 3 张 960×540 |
+
+竖图为主的仓库（animeko、karing）仍然 0 张 —— 这是对的，README 里也只有手机截图，
+硬塞进去只会让详情页更难看。

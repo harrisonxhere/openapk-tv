@@ -139,7 +139,7 @@ openapk-tv/
     ├── fetch_updates.py       ← 更新索引采集（REST + 分层调度）
     ├── fetch_summaries.py     ← 多语言简介快照（拉网站 /api/summaries-export → summaries.json.gz）
     ├── bundle_summaries.py    ← 同一接口的中文摘要落成 assets/summaries-zh.json（随 APK 发布，发版前跑）
-    ├── fetch_art.py           ← 从项目源码（docs/、screenshots/、res/drawable）补横幅与截图，写回 catalog
+    ├── fetch_art.py           ← 从项目源码（docs/、screenshots/、res/drawable）和 README 补横幅与截图，写回 catalog
     └── reclassify.py          ← 给 catalog 补 group / sub
 ```
 
