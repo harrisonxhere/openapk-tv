@@ -313,6 +313,10 @@ def fetch_tree(repo, lim, tries=3):
 
 def one(app, lim, cache, with_art, force=False, repick=False):
     """返回 (id, patch) ；patch 里只有需要改的字段。"""
+    # 人工补充过图的应用整条跳过：art/apps/<id>/ 里的图是提 APK 或手绘的，
+    # 上游根本没有可抓的同款，自动流程再挑一次只会把它盖回一张糊图。
+    if app.get("artSrc") == "overlay":
+        return app["id"], None
     repo = app["repo"]
     art = app.get("art") or {}
     need_shots = force or repick or not art.get("shots")
@@ -392,6 +396,8 @@ def main():
     for a in apps:
         if args.ids and a["id"] not in args.ids:
             continue
+        if a.get("artSrc") == "overlay":
+            continue          # 人工补过图，交给 tools/apply_overlay.py 管
         art = a.get("art") or {}
         rec = cache.get(a["repo"]) or {}
         has_shots = bool(art.get("shots")) and not (args.force or args.repick_portrait)
