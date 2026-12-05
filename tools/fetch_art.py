@@ -399,11 +399,19 @@ def pick_shots(entries, repo="", cache_dims=None):
     return wide
 
 
-def pick_banner(entries):
+def pick_banner(entries, allow_feature=False):
+    """挑横幅。默认不认 featureGraphic —— 它是商店头图，且常被 `art.feature` 占用。
+
+    `allow_feature=True` 时，在没有任何专用 banner 的仓库上退而用它：
+    Google Play 的 featureGraphic 是 1024×500 的设计稿，塞进 16:9 的横幅位只是轻微留边，
+    比「没有横幅 → 详情页只剩一张糊图标」强。只在显式传参时启用，避免全量跑改写上千条。
+    """
     best = None
     for e in entries:
         if not _usable(e):
-            continue
+            if not (allow_feature and re.search(r"feature[_-]?graphic", e["path"], re.I)
+                    and e.get("type") == "blob" and _is_img(e["path"])):
+                continue
         size = e.get("size") or 0
         if size < 8 * 1024:
             continue
@@ -486,7 +494,8 @@ def fetch_tree(repo, lim, tries=3):
     raise last if last else RuntimeError("tree fetch failed")
 
 
-def one(app, lim, rec_in, with_art, force=False, repick=False, readme=False, readme_only=False):
+def one(app, lim, rec_in, with_art, force=False, repick=False, readme=False, readme_only=False,
+        banner_from_feature=False):
     """返回 (id, patch, rec)。
 
     rec 是这个仓库的缓存记录，**由 worker 拿副本改、交回主线程合并** —— 多线程直接往
@@ -542,7 +551,7 @@ def one(app, lim, rec_in, with_art, force=False, repick=False, readme=False, rea
         patch["shots"] = merge_shots(
             [RAW % (repo, urllib.parse.quote(p)) for p in previews], base)
     if need_banner:
-        b = pick_banner(entries)
+        b = pick_banner(entries, allow_feature=banner_from_feature)
         if b:
             patch["banner"] = RAW % (repo, urllib.parse.quote(b))
     if need_icon:
@@ -592,10 +601,13 @@ def main():
     ap.add_argument("--readme-only", action="store_true",
                     help="只补 README 预览图，不取 tree / 不补截图横幅（不耗 API 限额，可全量跑）")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--banner-from-feature", action="store_true",
+                    help="没有专用 banner 时用 fastlane 的 featureGraphic 顶上（只对 --ids 之类的小批量用）")
     args = ap.parse_args()
 
     with_art = args.art and not args.shots_only and not args.readme_only
     readme = args.readme or args.readme_only
+    readme_only = args.readme_only
     with open(CATALOG, encoding="utf-8") as f:
         doc = json.load(f)
     apps = doc["apps"]
@@ -621,7 +633,7 @@ def main():
             repick = bool(known) and not any(k[0] >= k[1] * 1.15 for k in known)
         if repick:
             repick_set.add(a["id"])
-        need_readme = readme and "readme" not in rec
+        need_readme = readme and (args.refresh or args.force or "readme" not in rec)
         if args.readme_only:
             if need_readme:
                 todo.append(a)
@@ -649,6 +661,8 @@ def main():
 
     def flush():
         """每 10 个落一次盘。之前一整批跑完才写，进程被中断就白烧了几十次请求。"""
+        if args.dry_run:            # 试跑不该写盘：批量跑满 10 个时这里会提前落盘
+            return
         for aid, p in patches.items():
             if aid in applied:
                 continue
@@ -679,8 +693,10 @@ def main():
                     miss += 1
                 done += 1
                 continue
-            futs[ex.submit(one, a, lim, cache.get(a["repo"]), with_art, args.force,
-                           a["id"] in repick_set, readme, args.readme_only)] = a
+            futs[ex.submit(one, a, lim, cache.get(a["repo"]), with_art,
+                           args.force or (args.refresh and readme_only),
+                           a["id"] in repick_set, readme, readme_only,
+                           args.banner_from_feature)] = a
         for f in as_completed(futs):
             a = futs[f]
             try:
