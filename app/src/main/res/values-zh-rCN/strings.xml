@@ -324,6 +324,19 @@
     <string name="set_check_failed">更新失败 · %1$s</string>
     <string name="set_check_checking">正在检查…</string>
     <string name="set_check_retry">检查失败 · 点一下重试</string>
+    <!-- 目录同步：数据来自 updates release，与 App 自身更新是两条独立的链路 -->
+    <string name="set_catalog_off">远程目录未配置</string>
+    <string name="set_catalog_never">尚未同步 · 按确认键检查</string>
+    <string name="set_catalog_checking">正在检查…</string>
+    <string name="set_catalog_failed">上次同步失败 · 正在用内置目录</string>
+    <string name="set_catalog_ok">同步于 %1$s</string>
+    <string name="ago_now">刚刚</string>
+    <string name="ago_min">%1$d 分钟前</string>
+    <string name="ago_hour">%1$d 小时前</string>
+    <string name="ago_day">%1$d 天前</string>
+    <string name="toast_catalog_done">目录已是最新</string>
+    <string name="toast_catalog_updated">目录已更新</string>
+    <string name="toast_catalog_fail">目录拉取失败 · 继续用内置</string>
     <string name="toast_uptodate">已是最新版本（v%1$s）</string>
     <string name="set_about_sub">版本 %1$s · GPL-3.0</string>
     <string name="set_reset">恢复默认设置</string>

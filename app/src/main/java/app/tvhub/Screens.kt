@@ -2715,6 +2715,17 @@ private fun cadence(rels: List<Release>): String {
     else str(R.string.detail_cadence_months, (avg / 30).coerceAtLeast(1))
 }
 
+/** 「3 分钟前」这类相对时间：电视上比绝对时间戳更好判断数据新不新 */
+private fun agoText(ms: Long): String {
+    val d = System.currentTimeMillis() - ms
+    return when {
+        d < 60_000L -> str(R.string.ago_now)
+        d < 3_600_000L -> str(R.string.ago_min, (d / 60_000L).toInt())
+        d < 86_400_000L -> str(R.string.ago_hour, (d / 3_600_000L).toInt())
+        else -> str(R.string.ago_day, (d / 86_400_000L).toInt())
+    }
+}
+
 /* ---------------- 设置 ---------------- */
 @Composable
 private fun BoxScope.SettingsScreen(
@@ -2950,6 +2961,37 @@ private fun BoxScope.SettingsScreen(
                 },
             )
         }
+        /* 目录同步：和上面「检查更新」是两条独立链路 —— 那个换的是 App 自身，
+           这个换的是目录数据（新收录、补的图、版本号）。故意分开显示，
+           否则用户看到「已是最新版」会以为目录也一起是最新的。 */
+        val catState = CatalogIndex.state
+        val catAt = CatalogIndex.checkedAt
+        SetRow(
+            title = str(R.string.set_catalog),
+            sub = when {
+                !CatalogIndex.enabled -> str(R.string.set_catalog_off)
+                catState == CatalogIndex.State.CHECKING -> str(R.string.set_catalog_checking)
+                catAt > 0L -> str(R.string.set_catalog_ok, agoText(catAt))
+                catState == CatalogIndex.State.FAILED -> str(R.string.set_catalog_failed)
+                else -> str(R.string.set_catalog_never)
+            },
+            height = 68.dp,
+            control = {
+                if (catState == CatalogIndex.State.CHECKING) Spinner(C.Fg2, 16.dp) else Chev()
+            },
+            onClick = {
+                if (catState != CatalogIndex.State.CHECKING) scope.launch {
+                    CatalogIndex.refresh(0)
+                    toast(
+                        when (CatalogIndex.state) {
+                            CatalogIndex.State.UPDATED -> str(R.string.toast_catalog_updated)
+                            CatalogIndex.State.UP_TO_DATE -> str(R.string.toast_catalog_done)
+                            else -> str(R.string.toast_catalog_fail)
+                        }
+                    )
+                }
+            },
+        )
         SetRow(
             title = str(R.string.set_about),
             sub = str(R.string.set_about_sub, version),

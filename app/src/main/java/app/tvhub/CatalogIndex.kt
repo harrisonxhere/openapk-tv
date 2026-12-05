@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
@@ -65,6 +67,16 @@ object CatalogIndex {
     private lateinit var dir: File
     private lateinit var appCtx: Context
 
+    /** 串行化：冷启动的 refresh 和回前台的 refreshIfStale 可能撞在一起 */
+    private val gate = Mutex()
+
+    private val KEY_CHECKED_AT = "checkedAt"
+
+    /** 本进程最近一次发起同步的时刻，用来挡「刚试过又试」 */
+    private var lastAttempt = 0L
+
+    private val prefs get() = appCtx.getSharedPreferences("catalog_index", Context.MODE_PRIVATE)
+
     private val dataFile get() = File(dir, "catalog.json")
     private val sigFile get() = File(dir, "catalog.json.sig")
     private val etagFile get() = File(dir, "etag")
@@ -80,6 +92,9 @@ object CatalogIndex {
     fun init(ctx: Context) {
         appCtx = ctx.applicationContext
         dir = File(ctx.filesDir, "catalog").apply { mkdirs() }
+        /* 上次成功同步的时刻要跨进程存活：电视常年待机，进程留着不走 onCreate，
+           只靠内存里的时间戳就永远判不出「多久没更新了」 */
+        checkedAt = prefs.getLong(KEY_CHECKED_AT, 0L)
     }
 
     /**
@@ -90,9 +105,43 @@ object CatalogIndex {
      */
     suspend fun refresh(delayMs: Long = 2_500) {
         if (!enabled) { state = State.DISABLED; return }
-        loadCache()
-        delay(delayMs)
-        withContext(Dispatchers.IO) { runCatching { sync() } }
+        /* 延迟放在锁外面：首帧后等 2.5 秒的这段时间不该挡住回前台的检查 */
+        if (delayMs > 0) delay(delayMs)
+        gate.withLock {
+            if (!enabled) { state = State.DISABLED; return@withLock }
+            if (state == State.IDLE) loadCache()
+            lastAttempt = System.currentTimeMillis()
+            withContext(Dispatchers.IO) { runCatching { sync() } }
+        }
+    }
+
+    /**
+     * 回到前台时调用：距上次**成功**同步超过 [maxAgeMs] 才真的联网。
+     *
+     * 解决的是这个场景：电视按遥控器电源键只是待机，App 进程还活着，
+     * 切回来走 onResume、不走 onCreate —— 原来那种「只在启动时拉一次」的实现
+     * 在这条路径上永远不会刷新，用户看到的目录可能停在几天前。
+     *
+     * 判据用 [checkedAt]（成功过才算），不是「发起过」：网络失败后不该被锁住一小时。
+     */
+    suspend fun refreshIfStale(maxAgeMs: Long) {
+        if (!enabled) return
+        gate.withLock {
+            if (!enabled) return@withLock
+            /* 冷启动那条路径还在等首帧后的 2.5 秒（state 仍 IDLE），交给它，别抢跑 */
+            if (state == State.IDLE) return@withLock
+            val now = System.currentTimeMillis()
+            if (now - lastAttempt < 60_000L) return@withLock          // 一分钟内刚试过
+            if (checkedAt > 0L && now - checkedAt < maxAgeMs) return@withLock
+            lastAttempt = now
+            withContext(Dispatchers.IO) { runCatching { sync() } }
+        }
+    }
+
+    /** 记「成功同步」的时间，内存 + 磁盘各一份 */
+    private fun markChecked(at: Long) {
+        checkedAt = at
+        prefs.edit().putLong(KEY_CHECKED_AT, at).apply()
     }
 
     private suspend fun loadCache() {
@@ -127,7 +176,7 @@ object CatalogIndex {
                     /* 304：远端目录和本地缓存一致 */
                     state = State.UP_TO_DATE
                     note = "目录已是最新"
-                    checkedAt = System.currentTimeMillis()
+                    markChecked(System.currentTimeMillis())
                     return
                 }
                 /* 验签失败 = 这个源不可信，换下一个源重试，绝不解析这批字节 */
@@ -142,7 +191,7 @@ object CatalogIndex {
                 }
                 val before = Catalog.apps.size
                 Catalog.replaceFromRemote(appCtx, gunzip(body))
-                checkedAt = System.currentTimeMillis()
+                markChecked(System.currentTimeMillis())
                 note = if (Catalog.apps.size >= before) "${Catalog.apps.size - before} 款新增" else "目录已更新"
                 state = State.UPDATED
                 return

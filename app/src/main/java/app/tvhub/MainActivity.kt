@@ -10,6 +10,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,5 +85,9 @@ class MainActivity : ComponentActivity() {
            包安装广播在我们恢复之前就发过了，这里按实际版本把「正在安装」收掉 */
         Device.tick++
         Installer.reconcile(this)
+        /* 电视按电源键只是待机，进程往往还活着：切回来走的是 onResume 而不是 onCreate，
+           所以「只在启动时拉一次目录」在长待机的机器上等于永不更新。
+           这里补一次「距上次成功超过 6 小时才真的联网」，304 命中时几乎零成本。 */
+        lifecycleScope.launch { CatalogIndex.refreshIfStale(6 * 60 * 60 * 1000L) }
     }
 }

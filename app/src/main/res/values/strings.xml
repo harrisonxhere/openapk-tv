@@ -325,6 +325,19 @@
     <string name="set_check_failed">Update failed · %1$s</string>
     <string name="set_check_checking">Checking…</string>
     <string name="set_check_retry">Check failed · Tap to retry</string>
+    <!-- 目录同步：数据来自 updates release，与 App 自身更新是两条独立的链路 -->
+    <string name="set_catalog_off">Remote catalog not configured</string>
+    <string name="set_catalog_never">Not synced yet · Press OK to check</string>
+    <string name="set_catalog_checking">Checking…</string>
+    <string name="set_catalog_failed">Last sync failed · Using built-in catalog</string>
+    <string name="set_catalog_ok">Synced %1$s</string>
+    <string name="ago_now">just now</string>
+    <string name="ago_min">%1$d min ago</string>
+    <string name="ago_hour">%1$d h ago</string>
+    <string name="ago_day">%1$d d ago</string>
+    <string name="toast_catalog_done">Catalog is up to date</string>
+    <string name="toast_catalog_updated">Catalog updated</string>
+    <string name="toast_catalog_fail">Catalog fetch failed · Using built-in</string>
     <string name="toast_uptodate">Already on the latest version (v%1$s)</string>
     <string name="set_about_sub">Version %1$s · GPL-3.0</string>
     <string name="set_reset">Restore defaults</string>
