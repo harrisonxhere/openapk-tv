@@ -74,6 +74,9 @@ BANNER_RANK = [
     (re.compile(r"feature[_-]?graphic", re.I), 80),
     (re.compile(r"(^|/)(hero|cover|social[-_]?preview)", re.I), 70),
 ]
+# vector drawable 横幅（Leanback 规范 160×90dp）：路径数据是 SVG 语法，但 XML 本身
+# 不是图片，Coil 加载不了。自动流程只提示，不写 URL —— 要人工栅格化后自托管。
+VECTOR_BANNER = re.compile(r"(?:^|/)res/drawable[^/]*/(?:tv[_-]?banner|banner)\.xml$", re.I)
 ICON_RANK = [
     (re.compile(r"fastlane/.*/images/icon\.(png|webp)$", re.I), 100),
     (re.compile(r"(^|/)(ic_launcher|app[-_]?icon|logo)\.(png|webp)$", re.I), 80),
@@ -554,6 +557,11 @@ def one(app, lim, rec_in, with_art, force=False, repick=False, readme=False, rea
         b = pick_banner(entries, allow_feature=banner_from_feature)
         if b:
             patch["banner"] = RAW % (repo, urllib.parse.quote(b))
+        else:
+            vb = next((e["path"] for e in entries if VECTOR_BANNER.search(e["path"])), None)
+            if vb:
+                print("  ! %s 有 vector 横幅 %s（XML 不是图片，需转 PNG 自托管）" % (repo, vb),
+                      file=sys.stderr)
     if need_icon:
         i = pick_icon(entries)
         if i:
