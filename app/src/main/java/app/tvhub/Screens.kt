@@ -1675,12 +1675,20 @@ private fun SubChip(
    顶栏角标和「我的应用」页共用这一个函数，两边的「可更新」才是同一个口径。
    同一个包名在目录里有多条（原项目 + 维护分支）时，优先认签名对得上的那条。 */
 private fun installedApps(ctx: Context): List<Pair<App, Installed>> {
-    val mine = Catalog.apps.groupBy { it.pkg }.mapNotNull { (pkg, list) ->
+    /* 包名 → 目录条目，**把旧包名也算进来**：换过包名的应用（Aerial lite → standard）
+       电视上那份挂的是旧包名，不这样索引的话「我的」里根本看不到它，
+       用户只能进详情页撞运气。LinkedHashMap 保目录顺序，distinctBy 兜同一条目命中两次。 */
+    val byPkg = LinkedHashMap<String, MutableList<App>>()
+    Catalog.apps.forEach { a ->
+        byPkg.getOrPut(a.pkg) { ArrayList(2) } += a
+        a.pkgAliases.forEach { byPkg.getOrPut(it) { ArrayList(2) } += a }
+    }
+    val mine = byPkg.mapNotNull { (pkg, list) ->
         Device.installed(ctx, pkg)?.let { i ->
             (list.firstOrNull { it.certSha256 != null && it.certSha256 in i.certs }
                 ?: list.firstOrNull { it.forkOf == null } ?: list.first()) to i
         }
-    }
+    }.distinctBy { it.first.id }
     return mine.sortedByDescending { (a, i) -> UpdateIndex.needsInstall(a, i) }
 }
 
@@ -2321,6 +2329,16 @@ private fun BoxScope.DetailScreen(
                     },
                     onDismiss = { Installer.clear(app.id) },
                 )
+                is Job.Migrate -> JobDialog(
+                    title = str(R.string.migrate_title),
+                    body = job.message,
+                    note = str(R.string.migrate_note),
+                    primary = str(R.string.migrate_go),
+                    onPrimary = { Installer.uninstallThenInstall(ctx, app, job.oldPkg) },
+                    secondary = str(R.string.held_close),
+                    onSecondary = { Installer.clear(app.id) },
+                    onDismiss = { Installer.clear(app.id) },
+                )
                 is Job.Failed -> JobDialog(
                     title = str(R.string.failed_title),
                     body = job.message,
@@ -2336,7 +2354,8 @@ private fun BoxScope.DetailScreen(
 
             if (installed != null) {
                 Spacer(Modifier.height(8.dp))
-                GhostBtn(str(R.string.uninstall), Icons.Trash) { uninstall(ctx, app.pkg) }
+                /* 换过包名时电视上那份的包名不是 app.pkg：卸错包名等于什么都没做 */
+                GhostBtn(str(R.string.uninstall), Icons.Trash) { uninstall(ctx, Device.installedPkg(ctx, app) ?: app.pkg) }
             }
 
             /* 事实：去掉卡片壳，只留分隔线 + 标签/值。
@@ -4264,7 +4283,7 @@ private fun installOrOpen(ctx: Context, app: App) {
     val inst = Device.installedAs(ctx, app)
     /* 已经是最新（含等于索引那一版）就直接打开。以前这里用 `!isNewer(app) && versionCode >=`，
        装完索引版后两个条件一真一假，判断永远落不到 launch 上，于是点一次装一次、永远「有新版本」。 */
-    if (inst != null && !UpdateIndex.needsInstall(app, inst)) launch(ctx, app.pkg)
+    if (inst != null && !UpdateIndex.needsInstall(app, inst)) launch(ctx, Device.installedPkg(ctx, app) ?: app.pkg)
     else Installer.start(ctx, app)
 }
 

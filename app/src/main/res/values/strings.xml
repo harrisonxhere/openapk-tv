@@ -75,6 +75,7 @@
 
     <string name="err_allow_install">Allow OpenAPK TV to install apps, then press Install again.</string>
     <string name="err_generic">Something went wrong. Try again.</string>
+    <string name="err_no_apk">This release has no build for this app. Open the project page to download it.</string>
     <string name="err_download_http">Download failed (HTTP %1$d). Try again.</string>
     <string name="err_download_cut">Download interrupted. Try again.</string>
     <string name="err_save">Couldn\'t save the download. Free some space and try again.</string>
@@ -83,6 +84,10 @@
     <string name="err_storage">Not enough space on this TV.</string>
     <string name="err_incompatible">This build doesn\'t run on this TV.</string>
     <string name="err_pkg_changed">Different package name — Android won\'t update in place. Uninstall the old version, then install again.</string>
+    <string name="migrate_title">This update is a different app</string>
+    <string name="migrate_body">%1$s switched to a new package name (%2$s → %3$s). Android can\'t update across package names, so the old build has to be uninstalled first.</string>
+    <string name="migrate_note">Uninstalling clears the old version\'s settings. The new build installs automatically right after.</string>
+    <string name="migrate_go">Uninstall &amp; install</string>
     <string name="self_pkg_changed">Package changed to %1$s — opening the system installer; uninstall the old app afterwards.</string>
     <string name="self_pkg_changed_manual">Package changed to %1$s — uninstall this app, then install the downloaded APK again.</string>
     <string name="held_key_changed">This file is signed with a different key than the one OpenAPK TV recorded for %1$s. Held for review.</string>

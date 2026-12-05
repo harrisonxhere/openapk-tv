@@ -47,7 +47,26 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.random.Random
 
-data class Apk(val name: String, val abi: String, val url: String, val size: Long)
+/**
+ * 一个可下载的 APK。
+ *
+ * [pkg] / [ver] / [code] / [sdk] 只有「更新索引」和手工标注过的条目会给：一个 Release 里可能挂了
+ * 多个**包名不同、最低系统也不同**的包（Aerial TV 的 guard / lite / standard），光靠 ABI 挑不出来。
+ *
+ * 实测 v2.24：lite = `app.orchard.tv.lite` / minSdk 14（只给 Android 4.0–4.4），
+ * standard 与 guard 都是 `app.orchard.tv` / minSdk 21。挑错不是「版本旧」，是装不上。
+ */
+data class Apk(
+    val name: String,
+    val abi: String,
+    val url: String,
+    val size: Long,
+    val pkg: String? = null,
+    val ver: String? = null,
+    val code: Long = 0L,
+    /** APK 自己声明的最低系统（API level）。0 = 不知道，按「能装」处理，别误杀 */
+    val sdk: Int = 0,
+)
 data class Release(val tag: String, val date: String)
 
 data class AppArt(val banner: String?, val feature: String?, val icon: String?, val shots: List<String>) {
@@ -61,6 +80,16 @@ data class App(
     val repo: String,
     val name: String,
     val pkg: String,
+    /**
+     * 这个应用**以前用过的包名**（上游改过包名：Aerial tv 的 lite `app.orchard.tv.lite`
+     * → standard `app.orchard.tv`）。
+     *
+     * 换包名在 Android 里等于换应用：装过旧包名的电视收不到「更新」，安装会话按新包名开、
+     * APK 里写的是另一个包名，系统回 `INSTALL_FAILED_INVALID_APK: specified package`，
+     * 用户看到的就是「要更新此应用吗 → 软件包似乎无效」。只能先卸旧再装新，
+     * 这里记住旧包名，客户端才知道电视上那份是「同一个应用的旧版」而不是另一个应用。
+     */
+    val pkgAliases: List<String> = emptyList(),
     val versionCode: Long,
     val versionName: String?,
     val minSdk: Int?,
@@ -254,7 +283,8 @@ object Catalog {
     }
 
     private fun readApp(r: JsonReader): App {
-        var id = ""; var repo = ""; var name = ""; var pkg = ""; var vc = 0L; var vn: String? = null
+        var id = ""; var repo = ""; var name = ""; var pkg = ""; var aliases: List<String> = emptyList()
+        var vc = 0L; var vn: String? = null
         var minSdk: Int? = null; var room = ""; var group = ""; var sub = ""; var note = ""; var desc = ""
         var maker = ""; var stars = 0; var licence: String? = null; var archived = false
         var version = ""; var date = ""; var cert: String? = null; var forkOf: String? = null; var parentStars = 0
@@ -267,6 +297,7 @@ object Catalog {
             "repo" -> repo = r.nextString()
             "name" -> name = r.nextString()
             "package" -> pkg = r.nextString()
+            "pkgAliases" -> aliases = r.strings()
             "versionCode" -> vc = r.nextLong()
             "versionName" -> vn = r.strOrNull()
             "minSdk" -> minSdk = r.intOrNull()
@@ -292,7 +323,8 @@ object Catalog {
         }
         r.endObject()
         return App(
-            id = id, repo = repo, name = name, pkg = pkg, versionCode = vc, versionName = vn, minSdk = minSdk,
+            id = id, repo = repo, name = name, pkg = pkg, pkgAliases = aliases,
+            versionCode = vc, versionName = vn, minSdk = minSdk,
             room = room,
             /* 数据里已按 12 组重新分配；万一拿到没有 group 的旧文件，按 room 现算一份兜底 */
             group = group.ifBlank { groupOfRoom(room) },
@@ -322,14 +354,19 @@ object Catalog {
 
     private fun readApk(r: JsonReader): Apk {
         var name = ""; var abi = ""; var url = ""; var size = 0L
+        var pkg: String? = null; var ver: String? = null; var code = 0L; var sdk = 0
         r.beginObject()
         while (r.hasNext()) when (r.nextName()) {
             "name" -> name = r.nextString(); "abi" -> abi = r.nextString()
             "url" -> url = r.nextString(); "size" -> size = r.nextLong()
+            "pkg" -> pkg = r.nextString().takeIf { it.isNotBlank() }
+            "ver" -> ver = r.nextString().takeIf { it.isNotBlank() }
+            "code" -> code = r.nextLong()
+            "sdk" -> sdk = r.intOrNull() ?: 0
             else -> r.skipValue()
         }
         r.endObject()
-        return Apk(name, abi, url, size)
+        return Apk(name, abi, url, size, pkg, ver, code, sdk)
     }
 
     private fun readRelease(r: JsonReader): Release {
@@ -492,7 +529,7 @@ object Catalog {
  * 改了 App / AppArt / Apk / Release 的字段 → 必须把 FORMAT +1。
  */
 private object BinCache {
-    const val FORMAT = 1
+    const val FORMAT = 4
     private const val MAGIC = 0x54564842 // "TVHB"
     private fun file(ctx: Context) = File(ctx.filesDir, "catalog.bin")
 
@@ -534,27 +571,28 @@ private object BinCache {
     private fun DataInputStream.ss(): List<String> { val n = readInt(); return List(n) { s().orEmpty() } }
 
     private fun DataOutputStream.app(a: App) {
-        s(a.id); s(a.repo); s(a.name); s(a.pkg); writeLong(a.versionCode); s(a.versionName)
+        s(a.id); s(a.repo); s(a.name); s(a.pkg); ss(a.pkgAliases); writeLong(a.versionCode); s(a.versionName)
         writeInt(a.minSdk ?: Int.MIN_VALUE)
         s(a.room); s(a.group); s(a.sub); s(a.note); s(a.desc); s(a.maker); writeInt(a.stars); s(a.licence)
         writeBoolean(a.archived); writeBoolean(a.streams); s(a.version); s(a.date); s(a.certSha256)
         s(a.art.banner); s(a.art.feature); s(a.art.icon); ss(a.art.shots)
-        writeInt(a.apks.size); a.apks.forEach { s(it.name); s(it.abi); s(it.url); writeLong(it.size) }
+        writeInt(a.apks.size); a.apks.forEach { s(it.name); s(it.abi); s(it.url); writeLong(it.size); s(it.pkg); s(it.ver); writeLong(it.code); writeInt(it.sdk) }
         writeInt(a.releases.size); a.releases.forEach { s(it.tag); s(it.date) }
         s(a.forkOf); writeInt(a.parentStars)
     }
 
     private fun DataInputStream.app(): App {
-        val id = s()!!; val repo = s()!!; val name = s()!!; val pkg = s()!!; val vc = readLong(); val vn = s()
+        val id = s()!!; val repo = s()!!; val name = s()!!; val pkg = s()!!; val aliases = ss()
+        val vc = readLong(); val vn = s()
         val min = readInt().let { if (it == Int.MIN_VALUE) null else it }
         val room = s()!!; val group = s()!!; val sub = s()!!; val note = s()!!; val desc = s()!!; val maker = s()!!
         val stars = readInt(); val licence = s()
         val archived = readBoolean(); val streams = readBoolean(); val version = s()!!; val date = s()!!; val cert = s()
         val art = AppArt(s(), s(), s(), ss())
-        val apks = List(readInt()) { Apk(s()!!, s()!!, s()!!, readLong()) }
+        val apks = List(readInt()) { Apk(s()!!, s()!!, s()!!, readLong(), s(), s(), readLong(), readInt()) }
         val rels = List(readInt()) { Release(s()!!, s()!!) }
         val forkOf = s(); val ps = readInt()
-        return App(id, repo, name, pkg, vc, vn, min, room, group, sub, note, desc, maker, stars, licence,
+        return App(id, repo, name, pkg, aliases, vc, vn, min, room, group, sub, note, desc, maker, stars, licence,
             archived, streams, version, date, cert, art, apks, rels, forkOf, ps)
     }
 }
@@ -622,12 +660,66 @@ object Hero {
     }
 }
 
+/**
+ * 这个应用能装的那几个 APK。
+ *
+ * 更新索引里带了包名时只认**本应用自己的包**：一个 Release 可能同时挂多个包名不同的 APK
+ * （Aerial TV v2.23 = guard(app.orchard.tv) / lite(app.orchard.tv.lite) / standard），
+ * 它们的 abi 全是 any，按 ABI 挑必然挑到别人的包，装上去系统报
+ * `INSTALL_FAILED_INVALID_APK: specified package`，用户看到的就是「装完还提示可更新」。
+ *
+ * 旧包名（[App.pkgAliases]）也算自己人：Aerial 的 lite 是 Android 4.x 专用包，
+ * 包名不同但确实是同一个应用的另一个变体。
+ *
+ * 索引里没带包名（旧格式 / 单包条目）时原样返回，行为不变。
+ */
+fun apkCandidates(apks: List<Apk>, app: App): List<Apk> {
+    if (apks.none { it.pkg != null }) return apks
+    val mine = setOf(app.pkg) + app.pkgAliases
+    return apks.filter { it.pkg == null || it.pkg in mine }
+}
+
+/**
+ * 同一个包名有多个 APK 时的偏好。
+ *
+ * Aerial tv 的 standard 和 guard 是**同一个包名、同一个 versionCode**（180），
+ * 只有 versionName 差个 `-guard` 后缀、体积差 145 字节 —— ABI 和体积都区分不出来。
+ * 上游说明是「standard 先装，guard 只在 standard 装不上时用」，所以按文件名定优先级：
+ * 无后缀（standard / universal）> guard > lite。
+ */
+internal fun variantRank(a: Apk): Int {
+    val n = a.name.lowercase(Locale.ROOT)
+    return when {
+        "guard" in n -> 1
+        "lite" in n -> 2
+        else -> 0
+    }
+}
+
+/** ABI 偏好：本机支持的架构 > universal > any > 其它（保持原来「精确匹配优先」的语义） */
+private fun abiRank(abi: String): Int {
+    val i = Build.SUPPORTED_ABIS.indexOf(abi)
+    return when {
+        i >= 0 -> i
+        abi == "universal" -> 50
+        abi == "any" -> 60
+        else -> 99
+    }
+}
+
 fun pickApk(app: App): Apk {
-    for (abi in Build.SUPPORTED_ABIS) app.apks.firstOrNull { it.abi == abi }?.let { return it }
-    return app.apks.firstOrNull { it.abi == "universal" }
-        ?: app.apks.firstOrNull { it.abi == "any" }
-        ?: app.apks.firstOrNull()
-        ?: Apk(name = app.name, abi = "any", url = "", size = 0L)
+    val pool = apkCandidates(app.apks, app)
+    if (pool.isEmpty()) return Apk(name = app.name, abi = "any", url = "", size = 0L)
+    /* 本机装不上的变体先剔掉。Aerial 的 lite 是 Android 4.x 专用（minSdk 14）、standard 要 5.0（21），
+       在 4.4 的电视上留着 standard 只会装出一个「此安装包无法在这台电视上运行」。
+       `sdk = 0` 表示不知道，不能当「装不上」处理 —— 老索引里大部分包都没这个字段。
+       剔完一个不剩时退回全量：宁可交给系统去拒，也不要显示「没有可用的安装包」。 */
+    val fits = pool.filter { it.sdk == 0 || it.sdk <= Build.VERSION.SDK_INT }
+    val usable = fits.ifEmpty { pool }
+    /* 先认目录里写的主包（standard），再按 ABI、变体、体积兜底 */
+    return usable.minWithOrNull(
+        compareBy({ if (it.pkg == null || it.pkg == app.pkg) 0 else 1 }, { abiRank(it.abi) }, { variantRank(it) }, { -it.size })
+    ) ?: Apk(name = app.name, abi = "any", url = "", size = 0L)
 }
 
 object L {
@@ -947,9 +1039,25 @@ object Device {
 
     fun installed(ctx: Context, pkg: String): Installed? = all(ctx)[pkg]
 
-    fun installedAs(ctx: Context, a: App): Installed? = installed(ctx, a.pkg)?.takeIf { i ->
-        a.certSha256 == null || i.certs.isEmpty() || a.certSha256 in i.certs || Catalog.sibling(a, i) == null
+    /**
+     * 电视上装的是这个应用的**旧包名**（上游换过包名）：返回 `旧包名 to 那一份`。
+     * 换包名不能覆盖安装，只能先卸旧再装新，调用方拿这个旧包名去开卸载流程。
+     */
+    fun staleAs(ctx: Context, a: App): Pair<String, Installed>? {
+        if (a.pkgAliases.isEmpty()) return null
+        val all = all(ctx)
+        for (p in a.pkgAliases) all[p]?.let { return p to it }
+        return null
     }
+
+    fun installedAs(ctx: Context, a: App): Installed? =
+        (installed(ctx, a.pkg) ?: staleAs(ctx, a)?.second)?.takeIf { i ->
+            a.certSha256 == null || i.certs.isEmpty() || a.certSha256 in i.certs || Catalog.sibling(a, i) == null
+        }
+
+    /** 电视上这个应用**实际用的包名**：正常是 `a.pkg`，装的是旧版时是那个旧包名。 */
+    fun installedPkg(ctx: Context, a: App): String? =
+        if (installed(ctx, a.pkg) != null) a.pkg else staleAs(ctx, a)?.first
 
     fun archiveCerts(ctx: Context, file: File): Set<String> {
         val pm = ctx.packageManager

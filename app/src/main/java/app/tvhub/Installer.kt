@@ -46,6 +46,11 @@ sealed interface Job {
     data class Failed(val message: String) : Job
     /** 被预检拦下、等用户决定（签名不同）：详情页据此给「先卸载再装 / 仍然尝试」的出口。 */
     data class Held(val message: String) : Job
+    /**
+     * 上游换过包名，电视上装的是旧包名的那一份：Android 不允许跨包名覆盖安装，
+     * 只能先卸旧再装新。等用户确认（卸载会丢掉旧版的设置）。
+     */
+    data class Migrate(val message: String, val oldPkg: String) : Job
 }
 
 object Installer {
@@ -116,14 +121,14 @@ object Installer {
      * 包已装好且版本不落后 → 当成功；包在了但版本仍旧 → 也算落地（可能用户装的是旧包）；
      * 包根本没出现 → 静默放掉，按钮回到可点，别让用户面对一个永远转圈的界面。
      */
-    private fun markInstalling(ctx: Context, id: String, app: App) {
-        installingPkg[id] = app.pkg
+    private fun markInstalling(ctx: Context, id: String, app: App, pkg: String = app.pkg) {
+        installingPkg[id] = pkg
         put(id, Job.Installing)
         scope.launch {
             delay(INSTALL_TIMEOUT)
-            if (jobs[id] != Job.Installing || installingPkg[id] != app.pkg) return@launch
+            if (jobs[id] != Job.Installing || installingPkg[id] != pkg) return@launch
             Device.tick++                                  // 先把包列表快照打失效
-            if (Device.installed(ctx, app.pkg) != null) finished(id)
+            if (Device.installed(ctx, pkg) != null) finished(id)
             else { put(id, null); Device.tick++ }
         }
     }
@@ -186,7 +191,27 @@ object Installer {
             openInstallPermission(ctx)
             return
         }
+        /* 先选包，再决定装给谁：一个 Release 里可能既有 Android 4.x 专用的 lite
+           （包名 app.orchard.tv.lite），也有 5.0+ 的 standard（app.orchard.tv）。
+           选包和版本判定共用 [pickApk]，两边口径不一致就会出现「按 2.24 提示更新、
+           实际装的是 lite 1.46」这种永远追不上的状态。 */
         val apk = pickApk(app)
+        /* 索引里这条 Release 没有这个包（上游把某个变体下掉了）：别拿空地址去下载，
+           直接说清楚，别让用户对着一个转圈的按钮等超时 */
+        if (apk.url.isBlank()) {
+            put(app.id, Job.Failed(str(R.string.err_no_apk)))
+            return
+        }
+        val targetPkg = apk.pkg ?: app.pkg
+        /* 选中的包和电视上那份不是同一个包名（Aerial lite → standard）：覆盖安装必然被系统
+           以 `specified package` 拒绝。这里先问一句，确认后走「卸旧 → 装新」。
+           注意判据是「要装的包没装、旧包名装了」——两个都在时按正常更新处理，别误卸。 */
+        if (Device.installed(appCtx, targetPkg) == null) {
+            Device.staleAs(appCtx, app)?.let { (oldPkg, _) ->
+                put(app.id, Job.Migrate(str(R.string.migrate_body, app.name, oldPkg, targetPkg), oldPkg))
+                return
+            }
+        }
         val file = File(Device.cacheDir(appCtx), "${app.id}-${app.version}-${apk.abi}.apk")
         put(app.id, Job.Downloading(0, apk.size))
         scope.launch {
@@ -196,15 +221,15 @@ object Installer {
                 /* force 只在用户看过「签名不同」的说明、主动选「仍然尝试」时传 true：
                    预检已经给过结论，再挡一次就变成死循环，交给系统去拒绝并回显原文。 */
                 if (!force) {
-                    val held = withContext(Dispatchers.IO) { checkSignature(appCtx, app, file) }
+                    val held = withContext(Dispatchers.IO) { checkSignature(appCtx, app, targetPkg, file) }
                     if (held != null) {
                         put(app.id, Job.Held(held))
                         return@launch
                     }
                 }
-                markInstalling(appCtx, app.id, app)
+                markInstalling(appCtx, app.id, app, targetPkg)
                 try {
-                    withContext(Dispatchers.IO) { commit(appCtx, app.pkg, app.id, file) }
+                    withContext(Dispatchers.IO) { commit(appCtx, targetPkg, app.id, file) }
                 } catch (e: Exception) {
                     if (!handOff(appCtx, app.id, file)) throw e
                 }
@@ -668,12 +693,12 @@ object Installer {
         }
     }
 
-    private fun checkSignature(ctx: Context, app: App, file: File): String? {
+    private fun checkSignature(ctx: Context, app: App, pkg: String, file: File): String? {
         val fileCerts = Device.archiveCerts(ctx, file)
         if (fileCerts.isNotEmpty() && app.certSha256 != null && app.certSha256 !in fileCerts) {
             return str(R.string.held_key_changed, app.name)
         }
-        val installed = Device.installed(ctx, app.pkg)
+        val installed = Device.installed(ctx, pkg)
         if (installed != null && installed.certs.isNotEmpty() && fileCerts.isNotEmpty() && installed.certs.intersect(fileCerts).isEmpty()) {
             Catalog.sibling(app, installed)?.let { return str(R.string.held_sibling, app.name, it.repo) }
             return str(R.string.held_other_build, app.name)
@@ -736,10 +761,11 @@ object Installer {
      * 唯一能真正装上的路径：先在系统卸载界面卸掉电视上那份别人签名的安装，卸完自动接着装。
      * 用 ACTION_DELETE 而不是 PackageInstaller.uninstall：后者在部分 TV ROM 上直接回失败且不给原因，
      * 前者是系统自带的卸载流程，兼容性最好。卸载完成靠 ACTION_PACKAGE_REMOVED 监听，不靠返回值。
+     *
+     * @param pkg 要卸的包名。默认是目录里的包名（签名不同的旧安装）；换过包名时传**旧包名**。
      */
-    fun uninstallThenInstall(ctx: Context, app: App) {
+    fun uninstallThenInstall(ctx: Context, app: App, pkg: String = app.pkg) {
         val appCtx = ctx.applicationContext
-        val pkg = app.pkg
         pendingRemoval?.let { runCatching { appCtx.unregisterReceiver(it) } }
         val watcher = object : BroadcastReceiver() {
             override fun onReceive(c: Context, intent: Intent) {
@@ -747,6 +773,9 @@ object Installer {
                 if (intent.data?.schemeSpecificPart != pkg) return
                 runCatching { appCtx.unregisterReceiver(this) }
                 if (pendingRemoval === this) pendingRemoval = null
+                /* 快照按 tick 缓存：不先打失效，[Device.staleAs] 还会看到刚卸掉的旧包，
+                   于是又弹一次「先卸载旧版」——死循环。 */
+                Device.tick++
                 start(appCtx, app)
             }
         }

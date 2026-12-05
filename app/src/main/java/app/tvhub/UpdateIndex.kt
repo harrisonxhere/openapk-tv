@@ -174,7 +174,17 @@ object UpdateIndex {
                         val a = arr.optJSONObject(i) ?: continue
                         val u = a.optString("url")
                         if (u.isBlank()) continue
-                        add(Apk(a.optString("name"), a.optString("abi"), u, a.optLong("size")))
+                        add(
+                            Apk(
+                                name = a.optString("name"),
+                                abi = a.optString("abi"),
+                                url = u,
+                                size = a.optLong("size"),
+                                pkg = a.optString("pkg").takeIf { it.isNotBlank() },
+                                ver = a.optString("ver").takeIf { it.isNotBlank() },
+                                code = a.optLong("code"),
+                            )
+                        )
                     }
                 }
                 out[id] = Latest(tag, o.optString("date"), apks)
@@ -203,11 +213,47 @@ object UpdateIndex {
         return newer(s.tag, BuildConfig.VERSION_NAME)
     }
 
-    /** 详情页要展示「更新到哪个版本」时用它 */
-    fun latestTag(a: App): String? = latest[a.id]?.takeIf { newer(it.tag, a.version) }?.tag
+    /**
+     * 索引给这个包提供的 APK；null = 索引没带包名信息，或这条 Release 里没有这个包。
+     *
+     * 同一个包可能挂多个包（Aerial tv 的 guard / standard 同包名同 versionCode），
+     * 优先 standard（variantRank），再看 versionCode、体积。索引侧已经做过一次去重，
+     * 这里是兜底 —— 老索引或上游换了命名方式时不至于装成 guard。
+     */
+    /**
+     * 这条 Release 里「这台机器该装哪个包」。
+     *
+     * 不能只按包名挑：Aerial 的 lite 是 Android 4.x 专用（包名 `app.orchard.tv.lite`），
+     * standard 要 5.0。选包逻辑和安装时必须是**同一个**（都走 [pickApk]），
+     * 否则会出现「按 2.24 提示更新、实际装的是 lite 1.46」这种永远追不上的状态。
+     */
+    private fun apkFor(a: App, apks: List<Apk>): Apk? {
+        val annotated = apks.filter { it.pkg != null }
+        val pool = if (annotated.isEmpty()) apks else annotated
+        return pickApk(a.copy(apks = pool)).takeIf { it.url.isNotBlank() }
+    }
 
-    /** 这个应用「应该装成什么版本」：索引里有更新的 Release 就用索引的 tag，否则用 catalog 记录的 */
-    fun target(a: App): String = latestTag(a) ?: a.version
+    /**
+     * 索引里「这个包」应该装成什么版本。
+     *
+     * 优先用 APK 里读出来的 versionName，而不是 Release tag：多包 Release 的 tag 只描述
+     * 主包（Aerial TV v2.23 的 lite 包实际是 1.45），拿 tag 比会让 lite 永远「落后」。
+     *
+     * 三种情况分开处理，别让「多包」的改动把「单包」带崩：
+     *   1. 索引没带包名（旧格式 / 单包条目）→ 退回 tag，和以前完全一样
+     *   2. 带了包名但这条 Release 没有这个包 → null（上游下掉了这个变体，别提示更新）
+     *   3. 带了包名且命中 → 用 APK 自己的 versionName
+     */
+    private fun pkgVersion(a: App): String? {
+        val l = latest[a.id] ?: return null
+        if (l.apks.none { it.pkg != null }) return l.tag.takeIf { newer(it, a.version) }
+        val apk = apkFor(a, l.apks) ?: return null
+        val v = apk.ver?.takeIf { it.isNotBlank() }
+        return v ?: l.tag.takeIf { newer(it, a.version) }
+    }
+
+    /** 这个应用「应该装成什么版本」：索引里有这个包的更新就用索引的，否则用 catalog 记录的 */
+    fun target(a: App): String = pkgVersion(a) ?: a.version
 
     /**
      * 本机这一份是否落后于目标版本（= 该装 / 该更新）。
@@ -239,15 +285,18 @@ object UpdateIndex {
     /** 把最新版本 / APK 列表叠到 App 上；没有更新时原样返回，调用方不用判空 */
     fun effective(a: App): App {
         val l = latest[a.id] ?: return a
-        if (!newer(l.tag, a.version)) return a
+        /* 版本取「这个包」的，不是 Release tag：多包 Release 的 tag 只描述主包 */
+        val v = pkgVersion(a) ?: return a
         val date = l.date.ifBlank { a.date }
         return a.copy(
-            version = l.tag,
-            versionName = l.tag,
+            version = v,
+            versionName = v,
             date = date,
             apks = if (l.apks.isEmpty()) a.apks else l.apks,
-            /* 版本脉络也跟着往前挪一格，否则详情页最上面那条还是打包时的旧版本 */
-            releases = if (a.releases.any { it.tag == l.tag }) a.releases
+            /* 版本脉络也跟着往前挪一格，否则详情页最上面那条还是打包时的旧版本。
+               补的是 Release tag（脉络里都是 tag），但先看 catalog 是否已经记过这一版 ——
+               catalog 的 releases 更新过时不该再插一条，否则同一版出现两次 */
+            releases = if (a.releases.any { it.tag == l.tag || it.tag == v }) a.releases
             else listOf(Release(l.tag, date)) + a.releases,
         )
     }

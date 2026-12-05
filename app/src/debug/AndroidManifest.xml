@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  仅 debug 构建：允许明文 HTTP。
+
+  用途是本地联调 —— 把 tvhub.updateIndexUrl 指到 http://10.0.2.2:8765/updates.json.gz
+  之类的本地索引，验证「索引 → 挑包 → 安装」整条链路，不用每次都发一版。
+  release 构建不合并这个文件，targetSdk 28+ 的默认禁明文对线上仍然生效。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:usesCleartextTraffic="true" />
+</manifest>

@@ -43,8 +43,8 @@ android {
         /* 版本号：versionName 按 semver 走，versionCode 每次发版 +1。
            **versionCode 必须 ≥ 21**：12-02 那两版 `app.openapk` 用过 19 / 20，有设备装过，
            从 1 起算会被系统判成降级而装不上。versionCode 只增不减。 */
-        versionCode = 22
-        versionName = "1.1.1"
+        versionCode = 23
+        versionName = "1.1.2"
         buildConfigField("String", "UPDATE_INDEX_URL", "\"$updateIndexUrl\"")
         buildConfigField("String", "SUMMARY_INDEX_URL", "\"$summaryIndexUrl\"")
         buildConfigField("String", "CATALOG_INDEX_URL", "\"$catalogIndexUrl\"")
