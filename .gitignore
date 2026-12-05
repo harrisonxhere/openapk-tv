@@ -15,6 +15,7 @@ tools/*
 !tools/bundle_summaries.py
 !tools/reclassify.py
 !tools/fetch_art.py
+!tools/vector_banner.py
 !tools/apply_overlay.py
 !tools/sign_catalog.py
 !tools/apkmeta.py

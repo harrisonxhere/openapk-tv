@@ -582,6 +582,102 @@ def load_cache():
         return {}
 
 
+SELF_ART = "https://raw.githubusercontent.com/harrisonxhere/openapk-tv/main/data/art/%s"
+
+
+def fetch_raw_bytes(path, repo, tries=3):
+    """取仓库内文件的原始字节；raw 不吃 API 限额，只做网络重试。"""
+    url = "https://raw.githubusercontent.com/%s/HEAD/%s" % (repo, urllib.parse.quote(path))
+    last = None
+    for _ in range(tries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=40) as r:
+                return r.read()
+        except Exception as e:
+            last = e
+    raise last
+
+
+def detect_banner_mode(ids=None, write=False, token="", limit=0, top=0, dry_run=False):
+    """横幅专项入口：找出仓库里的位图 / 矢量横幅。
+
+    默认只报告；`--write` 时把 `<vector>` / `<layer-list>` 横幅栅格化到 data/art/
+    并写回 catalog —— 位图候选不动，交给正常的 --art 流程。
+    """
+    import vector_banner as VB
+
+    with open(CATALOG, encoding="utf-8") as f:
+        doc = json.load(f)
+    cache = load_cache()
+    by_id = {a["id"]: a for a in doc["apps"]}
+    lim = Limiter(token)
+
+    apps = list(doc["apps"])
+    if top:
+        apps = sorted(apps, key=lambda a: -a["stars"])[:top]
+    if ids:
+        apps = [a for a in apps if a["id"] in ids]
+    if limit:
+        apps = apps[:limit]
+
+    print("横幅检测：%d 个仓库%s%s" % (len(apps), "（写回）" if write else "", "（试跑）" if dry_run else ""))
+    n_vec = n_raster = n_wrote = 0
+    for a in apps:
+        if a.get("artSrc") == "overlay":
+            continue
+        try:
+            sha, entries = fetch_tree(a["repo"], lim)
+        except urllib.error.HTTPError as e:
+            print("  ! %-38s HTTP %s" % (a["id"], e.code))
+            continue
+        except Exception as e:
+            print("  ! %-38s %s" % (a["id"], e))
+            continue
+        paths = [e["path"] for e in entries]
+        vec = sorted({p for p in paths if VECTOR_BANNER.search(p)})
+        raster = pick_banner(entries, allow_feature=True)
+        cur = (a.get("art") or {}).get("banner") or ""
+        name = a["id"] + "-banner.png"
+        self_hosted = "/data/art/" in cur
+        if vec:
+            n_vec += 1
+        if raster:
+            n_raster += 1
+        action = ("已自托管" if self_hosted else ("栅格化 → " + name if write else "待栅格化")) if vec else (
+            "位图 " + raster.rsplit("/", 1)[-1] if raster else "无素材")
+        print("  %-38s 矢量=%d 位图=%s 当前=%s | %s" %
+              (a["id"], len(vec), "有" if raster else "无", "有" if cur else "无", action))
+
+        if not (write and vec and not self_hosted):
+            continue
+        out = os.path.join(ROOT, "data", "art", name)
+
+        def fetch(p, repo=a["repo"]):
+            return fetch_raw_bytes(p, repo)
+
+        try:
+            size = VB.render_banner(paths, vec[0], fetch, out)
+        except Exception as e:
+            print("    ! 渲染失败 %s: %s" % (vec[0], e), file=sys.stderr)
+            continue
+        url = SELF_ART % name
+        a.setdefault("art", {})["banner"] = url
+        rec = cache.setdefault(a["repo"], {})
+        rec.setdefault("patch", {})["banner"] = url
+        rec["ts"] = int(time.time())
+        n_wrote += 1
+        print("    ok %dx%d → %s" % (size[0], size[1], name))
+
+    print("\n完成：矢量横幅 %d，位图候选 %d，写回 %d" % (n_vec, n_raster, n_wrote))
+    if write and n_wrote and not dry_run:
+        save_json(CATALOG, doc)
+        save_json(CACHE, cache)
+        print("已写回 %s（%d 条）" % (CATALOG, n_wrote))
+    elif write and dry_run:
+        print("--dry-run：不写文件")
+
+
 def save_json(path, obj, indent=None):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="") as f:
@@ -611,7 +707,14 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--banner-from-feature", action="store_true",
                     help="没有专用 banner 时用 fastlane 的 featureGraphic 顶上（只对 --ids 之类的小批量用）")
+    ap.add_argument("--detect-banner", action="store_true",
+                    help="横幅专项入口：列出位图/矢量横幅；--write 时自动栅格化矢量横幅并自托管")
+    ap.add_argument("--write", action="store_true", help="配合 --detect-banner 写回目录")
     args = ap.parse_args()
+
+    if args.detect_banner:
+        detect_banner_mode(args.ids, args.write, args.token, args.limit, args.top, args.dry_run)
+        return
 
     with_art = args.art and not args.shots_only and not args.readme_only
     readme = args.readme or args.readme_only

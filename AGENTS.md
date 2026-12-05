@@ -140,6 +140,7 @@ openapk-tv/
     ├── fetch_summaries.py     ← 多语言简介快照（拉网站 /api/summaries-export → summaries.json.gz）
     ├── bundle_summaries.py    ← 同一接口的中文摘要落成 assets/summaries-zh.json（随 APK 发布，发版前跑）
     ├── fetch_art.py           ← 从项目源码（docs/、screenshots/、res/drawable）和 README 补横幅与截图，写回 catalog
+    ├── vector_banner.py       ← 把 res/drawable*/tv_banner.xml（vector / layer-list）栅格化成 PNG
     └── reclassify.py          ← 给 catalog 补 group / sub
 ```
 
@@ -356,6 +357,14 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
     `python tools/fetch_art.py`**（缓存按 repo 存，重跑只补新缺的）；判断「有没有配图」看
     `art.shots`，只有 `icon` 不算。
 
+33. **横幅专项入口**：`python tools/fetch_art.py --detect-banner [--ids ...] [--top N]`
+    列出每个仓库的位图横幅候选与 `res/drawable*/{tv_,}banner.xml` 矢量横幅；加 `--write`
+    会把矢量 / layer-list 横幅用 `tools/vector_banner.py` 栅格化成 640×360 PNG，落到
+    `data/art/<id>-banner.png` 自托管并写回 `art.banner`（catalog 的 `art` 只能填 URL）。
+    **位图候选不会被它覆盖**，仍走正常 `--art` 流程。渲染依赖 `resvg-py` + Pillow；
+    VectorDrawable 的 `pathData` 与 SVG 同源，layer-list 的 `@drawable` / `@color` 按横幅
+    XML 所在模块的 `res/` 前缀解析（Animeko / Lantern 就是这么补的）。
+
 ---
 
 ## 9. 当前状态
@@ -388,6 +397,8 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
   否则 arm64 电视会按 ABI 拿到手机包（包名不同，等于装成另一个应用），见 `DECISIONS.md` §18.5
 - 新增 `tools/fetch_art.py`：按仓库树补截图（横屏优先、最多 5 张），每仓库 1 次请求；
   匿名 60 次/小时，全量 3,500+ 要带 `--token`。口径见 `DECISIONS.md` §19
+- 新增 `fetch_art.py --detect-banner` 横幅专项入口 + `tools/vector_banner.py`：
+  自动识别并栅格化 XML 矢量 / layer-list 横幅，见上文 §33
 - 二级标签 `room` 与一级分类 `group` 要一致：音乐组里曾有 47 条 `room=Streaming/Video players`，
   详情页与行尾把它们写成「在线视频」（`DECISIONS.md` §21.1）；改分类时两个字段都要看
 - 首页右栏从「星标前 4」换成每日轮换的「每日发现」（`Catalog.dailyPicks`）：
