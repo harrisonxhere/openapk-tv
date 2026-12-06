@@ -585,17 +585,36 @@ def load_cache():
 SELF_ART = "https://raw.githubusercontent.com/harrisonxhere/openapk-tv/main/data/art/%s"
 
 
+def _raw_openers():
+    """raw 下载的 opener 候选：环境变量代理 → 系统默认 → 直连。
+
+    本机 v2rayN 的 mixed 代理对 raw.githubusercontent.com 偶发 502 / SSL EOF，
+    而 CI 上系统默认 opener 正常。设 OPENAPK_RAW_PROXY=http://127.0.0.1:10808
+    可优先走本地代理；不设时行为与原版一致（系统默认），最后兜底直连。
+    """
+    ops = []
+    alt = os.environ.get("OPENAPK_RAW_PROXY", "").strip()
+    if alt:
+        ph = urllib.request.ProxyHandler({"http": alt, "https": alt})
+        ops.append(urllib.request.build_opener(ph))
+    ops.append(urllib.request.build_opener())                        # 系统默认
+    ops.append(urllib.request.build_opener(urllib.request.ProxyHandler({})))  # 直连兜底
+    return ops
+
+
 def fetch_raw_bytes(path, repo, tries=3):
     """取仓库内文件的原始字节；raw 不吃 API 限额，只做网络重试。"""
     url = "https://raw.githubusercontent.com/%s/HEAD/%s" % (repo, urllib.parse.quote(path))
+    openers = _raw_openers()
     last = None
     for _ in range(tries):
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=40) as r:
-                return r.read()
-        except Exception as e:
-            last = e
+        for op in openers:
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": UA})
+                with op.open(req, timeout=40) as r:
+                    return r.read()
+            except Exception as e:
+                last = e
     raise last
 
 
