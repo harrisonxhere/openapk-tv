@@ -469,6 +469,65 @@ class Limiter:
             pass
 
 
+def _raw_openers():
+    """raw / codeload 下载的 opener 候选：环境变量代理 → 系统默认 → 直连。
+
+    本机 v2rayN 的 mixed 代理对 raw.githubusercontent.com 偶发 502 / SSL EOF，
+    而 CI 上系统默认 opener 正常。设 OPENAPK_RAW_PROXY=http://127.0.0.1:10808
+    可优先走本地代理；不设时行为与原版一致（系统默认），最后兜底直连。
+    """
+    ops = []
+    alt = os.environ.get("OPENAPK_RAW_PROXY", "").strip()
+    if alt:
+        ph = urllib.request.ProxyHandler({"http": alt, "https": alt})
+        ops.append(urllib.request.build_opener(ph))
+    ops.append(urllib.request.build_opener())                               # 系统默认
+    ops.append(urllib.request.build_opener(urllib.request.ProxyHandler({})))  # 直连兜底
+    return ops
+
+
+def _open_with_fallback(url, timeout=120, headers=None):
+    """用 opener 候选链依次尝试打开 URL，全失败抛最后一个异常。"""
+    req = urllib.request.Request(url, headers=headers or {"User-Agent": UA})
+    last = None
+    for op in _raw_openers():
+        try:
+            return op.open(req, timeout=timeout)
+        except Exception as e:
+            last = e
+    raise last
+
+
+def fetch_tree_via_codeload(repo):
+    """API 限额耗尽（403/429）时的降级路径：下载整仓 zip 当树用，不吃 API 限额。
+
+    返回与 GitHub tree API 同构的 (sha, entries)，entries 每项含 path/size/type。
+    zip 顶层目录是 `<repo>-<branch>`，剥掉这层前缀就是仓库内路径。
+    默认分支名未知，逐个试 main / master；都不行抛异常。
+    """
+    import io
+    import zipfile
+    last = None
+    for branch in ("main", "master"):
+        url = "https://codeload.github.com/%s/zip/refs/heads/%s" % (repo, branch)
+        try:
+            buf = _open_with_fallback(url, timeout=180).read()
+            z = zipfile.ZipFile(io.BytesIO(buf))
+            prefix = z.namelist()[0].split("/")[0] + "/"   # 顶层目录
+            entries = []
+            for zi in z.infolist():
+                if zi.is_dir():
+                    continue
+                p = zi.filename[len(prefix):] if zi.filename.startswith(prefix) else zi.filename
+                entries.append({"path": p, "size": zi.file_size, "type": "blob"})
+            # 统一用 HEAD：与 API 路径拼出的 raw URL 保持一致（默认分支最新），
+            # 不要返回分支名让 URL 里出现 /master/ 这种与其它条目不同的写法。
+            return "HEAD", entries
+        except Exception as e:
+            last = e
+    raise last
+
+
 def fetch_tree(repo, lim, tries=3):
     url = TREE % urllib.parse.quote(repo)
     last = None
@@ -487,14 +546,20 @@ def fetch_tree(repo, lim, tries=3):
                     buf = bytearray(gzip.decompress(bytes(buf)))
             data = json.loads(bytes(buf).decode())
             return data.get("sha") or "", data.get("tree") or []
-        except (urllib.error.HTTPError, urllib.error.URLError) as e:
-            if isinstance(e, urllib.error.HTTPError):
-                raise                       # 403/404 重试没意义，交给上层判断
-            last = e
-        except (IncompleteRead, OSError) as e:
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 429):
+                # 限额耗尽 / 限流：codeload 不走 API，照常把这一轮跑完
+                print("    ~ %s API %s，降级 codeload 取树" % (repo, e.code), file=sys.stderr)
+                return fetch_tree_via_codeload(repo)
+            raise                               # 404 等重试没意义，交给上层判断
+        except (urllib.error.URLError, IncompleteRead, OSError) as e:
             last = e
         time.sleep(1)
-    raise last if last else RuntimeError("tree fetch failed")
+    # 网络反复失败也试一次 codeload（另一条链路，可能更稳）
+    try:
+        return fetch_tree_via_codeload(repo)
+    except Exception:
+        raise last if last else RuntimeError("tree fetch failed")
 
 
 def one(app, lim, rec_in, with_art, force=False, repick=False, readme=False, readme_only=False,
@@ -585,36 +650,16 @@ def load_cache():
 SELF_ART = "https://raw.githubusercontent.com/harrisonxhere/openapk-tv/main/data/art/%s"
 
 
-def _raw_openers():
-    """raw 下载的 opener 候选：环境变量代理 → 系统默认 → 直连。
-
-    本机 v2rayN 的 mixed 代理对 raw.githubusercontent.com 偶发 502 / SSL EOF，
-    而 CI 上系统默认 opener 正常。设 OPENAPK_RAW_PROXY=http://127.0.0.1:10808
-    可优先走本地代理；不设时行为与原版一致（系统默认），最后兜底直连。
-    """
-    ops = []
-    alt = os.environ.get("OPENAPK_RAW_PROXY", "").strip()
-    if alt:
-        ph = urllib.request.ProxyHandler({"http": alt, "https": alt})
-        ops.append(urllib.request.build_opener(ph))
-    ops.append(urllib.request.build_opener())                        # 系统默认
-    ops.append(urllib.request.build_opener(urllib.request.ProxyHandler({})))  # 直连兜底
-    return ops
-
-
 def fetch_raw_bytes(path, repo, tries=3):
     """取仓库内文件的原始字节；raw 不吃 API 限额，只做网络重试。"""
     url = "https://raw.githubusercontent.com/%s/HEAD/%s" % (repo, urllib.parse.quote(path))
-    openers = _raw_openers()
     last = None
     for _ in range(tries):
-        for op in openers:
-            try:
-                req = urllib.request.Request(url, headers={"User-Agent": UA})
-                with op.open(req, timeout=40) as r:
-                    return r.read()
-            except Exception as e:
-                last = e
+        try:
+            with _open_with_fallback(url, timeout=40) as r:
+                return r.read()
+        except Exception as e:
+            last = e
     raise last
 
 
