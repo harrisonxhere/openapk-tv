@@ -11,6 +11,7 @@
     fetch(relpath) -> bytes，由调用方提供（raw.githubusercontent 的读取与重试）。
 """
 import io
+import math
 import re
 import xml.etree.ElementTree as ET
 
@@ -19,7 +20,8 @@ import resvg_py
 
 A = "{http://schemas.android.com/apk/res/android}"
 DENSITY = ("xxxhdpi", "xxhdpi", "xhdpi", "hdpi", "mdpi", "ldpi", "nodpi", "anydpi")
-DRAW_EXT = (".xml", ".png", ".webp", ".jpg", ".jpeg")
+DRAW_EXT = ("png", "webp", "jpg", "jpeg", "xml")
+OUT_W, OUT_H = 640, 360
 
 
 def av(node, name, default=None):
@@ -40,8 +42,27 @@ def dp(value, scale=2, default=0):
     return int(round(n * scale))
 
 
+def _rgb(s):
+    """#RRGGBB / #AARRGGBB → (r,g,b)；非颜色值退化为白。"""
+    if not s or not str(s).startswith("#"):
+        return (255, 255, 255)
+    h = str(s)[1:]
+    if len(h) == 8:
+        h = h[2:]
+    if len(h) != 6:
+        return (255, 255, 255)
+    try:
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return (255, 255, 255)
+
+
 class Resolver:
-    """在仓库的 tree 路径里解析 @drawable/xxx 与 @color/xxx。"""
+    """在仓库的 tree 路径里解析 @drawable/xxx 与 @color/xxx。
+
+    资源会跨 sourceSet 合并（tv_banner.xml 在 app/src/tv/，它引用的图可能在
+    app/src/main/），所以先找同模块，再退回全仓库；密度高的优先。
+    """
 
     def __init__(self, paths, fetch, res_prefix=""):
         self.paths = paths
@@ -55,21 +76,21 @@ class Resolver:
             self._bytes[path] = self.fetch(path)
         return self._bytes[path]
 
+    def _rank(self, p):
+        # 同模块的优先，其次按密度从高到低
+        same = 0 if p.startswith(self.res_prefix) else 1
+        m = re.search(r"res/drawable-([^/]+)/", p)
+        dens = DENSITY.index(m.group(1)) if m and m.group(1) in DENSITY else len(DENSITY)
+        return (same, dens, p)
+
     def drawable(self, ref):
         if not ref or not ref.startswith("@drawable/"):
             return None
         name = ref[len("@drawable/"):]
-        base = self.res_prefix + "res/drawable"
-        for d in DENSITY:
-            for ext in DRAW_EXT:
-                p = "%s-%s/%s%s" % (base, d, name, ext)
-                if p in self.paths:
-                    return p
-        for ext in DRAW_EXT:
-            p = "%s/%s%s" % (base, name, ext)
-            if p in self.paths:
-                return p
-        return None
+        hits = [p for p in self.paths
+                if re.search(r"/res/drawable(?:-[^/]+)?/%s\.(?:%s)$" %
+                             (re.escape(name), "|".join(DRAW_EXT)), p, re.I)]
+        return sorted(hits, key=self._rank)[0] if hits else None
 
     def color(self, ref):
         if not ref:
@@ -81,9 +102,9 @@ class Resolver:
         name = ref[len("@color/"):]
         if self._colors is None:
             self._colors = {}
-            for p in self.paths:
-                if not re.match(re.escape(self.res_prefix) + r"res/values[^/]*/[^/]+\.xml$", p):
-                    continue
+            files = [p for p in self.paths
+                     if re.search(r"/res/values[^/]*/[^/]+\.xml$", p)]
+            for p in sorted(files, key=lambda x: 0 if x.startswith(self.res_prefix) else 1):
                 try:
                     root = ET.fromstring(self.read(p).decode("utf-8", "replace"))
                 except Exception:
@@ -99,7 +120,8 @@ def _svg_of(xml_bytes, res):
     root = ET.fromstring(xml_bytes)
     vw = float(av(root, "viewportWidth") or re.sub(r"\D", "", av(root, "width", "320")) or 320)
     vh = float(av(root, "viewportHeight") or re.sub(r"\D", "", av(root, "height", "180")) or 180)
-    out = ['<svg xmlns="http://www.w3.org/2000/svg" width="%g" height="%g" viewBox="0 0 %g %g">' % (vw, vh, vw, vh)]
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" width="%g" height="%g" viewBox="0 0 %g %g">' %
+           (vw, vh, vw, vh)]
 
     def walk(node):
         for child in node:
@@ -121,7 +143,7 @@ def _svg_of(xml_bytes, res):
                 out.append('<g transform="%s">' % tr)
                 walk(child)
                 out.append("</g>")
-            elif tag in ("clip-path", "path"):
+            elif tag in ("clip-path",):
                 continue
             else:
                 walk(child)
@@ -147,56 +169,120 @@ def _bitmap_of(path, res, w, h):
     return im.resize((w, h), Image.LANCZOS) if im.size != (w, h) else im
 
 
+def _gradient_layer(w, h, start, end, angle):
+    """线性渐变。Android 的 angle：0=左→右，90=下→上。"""
+    a = math.radians(float(angle or 0))
+    dx, dy = math.cos(a), -math.sin(a)
+    c0, c1 = _rgb(start), _rgb(end)
+    buf = bytearray(w * h * 4)
+    for y in range(h):
+        ny = (y / (h - 1) - 0.5) if h > 1 else 0.0
+        base = y * w * 4
+        for x in range(w):
+            nx = (x / (w - 1) - 0.5) if w > 1 else 0.0
+            t = nx * dx + ny * dy + 0.5
+            if t < 0:
+                t = 0.0
+            elif t > 1:
+                t = 1.0
+            i = base + x * 4
+            for k in range(3):
+                buf[i + k] = int(c0[k] + (c1[k] - c0[k]) * t + 0.5)
+            buf[i + 3] = 255
+    return Image.frombytes("RGBA", (w, h), bytes(buf))
+
+
 def _layer_list(root, res, scale):
     """<layer-list> → PIL 图。按 Android 的 width/height/top/bottom/gravity 摆位。"""
-    W = dp(av(root, "width"), scale, 640)
-    H = dp(av(root, "height"), scale, 360)
+    W = dp(av(root, "width"), scale, 0)
+    H = dp(av(root, "height"), scale, 0)
     items = root.findall("item")
-    for it in items:
-        shape = it.find("shape")
-        if shape is not None:
-            size = shape.find("size")
-            if size is not None:
-                W = dp(av(size, "width"), scale, W)
-                H = dp(av(size, "height"), scale, H)
-            break
+
+    # 根没写尺寸时，从 shape 的 <size> 或第一个带尺寸的 item 推断画布，
+    # 否则 mornye 那种 160×90dp 的背景只铺了 1/4 画布。
+    if not (W and H):
+        for it in items:
+            sh = it.find("shape")
+            if sh is not None:
+                size = sh.find("size")
+                if size is not None:
+                    W = W or dp(av(size, "width"), scale, 0)
+                    H = H or dp(av(size, "height"), scale, 0)
+            if not W:
+                W = dp(av(it, "width"), scale, 0)
+            if not H:
+                H = dp(av(it, "height"), scale, 0)
+            if W and H:
+                break
+    W, H = W or OUT_W, H or OUT_H
     canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+
     for it in items:
-        ref = av(it, "drawable")
         shape = it.find("shape")
-        color = None
+        bitmap = it.find("bitmap")
+        ref = av(it, "drawable")
+        if bitmap is not None:
+            ref = ref or av(bitmap, "src")
+        solid = grad = None
         if shape is not None:
             solid = shape.find("solid")
-            color = res.color(av(solid, "color")) if solid is not None else None
-        path = res.drawable(ref)
+            grad = shape.find("gradient")
+
+        left = dp(av(it, "left"), scale, 0)
+        right = dp(av(it, "right"), scale, 0)
+        top = dp(av(it, "top"), scale, 0)
+        bottom = dp(av(it, "bottom"), scale, 0)
         iw0 = dp(av(it, "width"), scale, 0)
         ih0 = dp(av(it, "height"), scale, 0)
+        path = res.drawable(ref)
+        if not iw0 and (left or right):
+            iw0 = W - left - right
+        if not ih0 and (top or bottom):
+            ih0 = H - top - bottom
         if not iw0 or not ih0:
             if path and path.endswith(".xml"):
-                v = ET.fromstring(res.read(path))
-                iw0 = iw0 or int(float(av(v, "viewportWidth", av(v, "width", "320"))) * scale)
-                ih0 = ih0 or int(float(av(v, "viewportHeight", av(v, "height", "180"))) * scale)
-            else:
-                iw0, ih0 = iw0 or W, ih0 or H
+                try:
+                    v = ET.fromstring(res.read(path))
+                    iw0 = iw0 or int(float(av(v, "viewportWidth", av(v, "width", "320"))) * scale)
+                    ih0 = ih0 or int(float(av(v, "viewportHeight", av(v, "height", "180"))) * scale)
+                except Exception:
+                    pass
+            iw0, ih0 = iw0 or W, ih0 or H
         iw, ih = iw0, ih0
+
         grav = av(it, "gravity", "") or ""
-        if "center_horizontal" in grav or "center" == grav:
+        if bitmap is not None and not grav:
+            grav = av(bitmap, "gravity", "") or ""
+        # 精确匹配：center_horizontal 只管水平，别让它把垂直也居中（Lantern 图标在上、文字在下）
+        if "center_horizontal" in grav or grav == "center":
             x = (W - iw) // 2
         else:
-            x = dp(av(it, "left"), scale, 0)
-        if "center_vertical" in grav or "center" == grav:
+            x = left
+        if "center_vertical" in grav or grav == "center":
             y = (H - ih) // 2
         elif "bottom" in grav:
-            y = H - ih - dp(av(it, "bottom"), scale, 0)
+            y = H - ih - bottom
         else:
-            y = dp(av(it, "top"), scale, 0)
-        if color:
-            layer = Image.new("RGBA", (iw, ih), color)
+            y = top
+
+        if grad is not None:
+            layer = _gradient_layer(iw, ih,
+                                    res.color(av(grad, "startColor")) or "#ffffff",
+                                    res.color(av(grad, "endColor")) or "#000000",
+                                    av(grad, "angle", "0"))
+        elif solid is not None:
+            color = res.color(av(solid, "color"))
+            layer = Image.new("RGBA", (iw, ih), _rgb(color) + (255,)) if color else None
         elif path:
             layer = _bitmap_of(path, res, iw, ih)
         else:
             continue
+        if layer is None:
+            continue
         canvas.paste(layer, (x, y), layer)
+
+    if (W, H) != (OUT_W, OUT_H):
+        canvas = canvas.resize((OUT_W, OUT_H), Image.LANCZOS)
     return canvas
 
 

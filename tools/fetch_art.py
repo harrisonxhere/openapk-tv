@@ -599,7 +599,7 @@ def fetch_raw_bytes(path, repo, tries=3):
     raise last
 
 
-def detect_banner_mode(ids=None, write=False, token="", limit=0, top=0, dry_run=False):
+def detect_banner_mode(ids=None, write=False, token="", limit=0, top=0, dry_run=False, force=False):
     """横幅专项入口：找出仓库里的位图 / 矢量横幅。
 
     默认只报告；`--write` 时把 `<vector>` / `<layer-list>` 横幅栅格化到 data/art/
@@ -644,12 +644,13 @@ def detect_banner_mode(ids=None, write=False, token="", limit=0, top=0, dry_run=
             n_vec += 1
         if raster:
             n_raster += 1
-        action = ("已自托管" if self_hosted else ("栅格化 → " + name if write else "待栅格化")) if vec else (
+        action = ("已自托管" if self_hosted and not force else
+                  ("栅格化 → " + name if write else "待栅格化")) if vec else (
             "位图 " + raster.rsplit("/", 1)[-1] if raster else "无素材")
         print("  %-38s 矢量=%d 位图=%s 当前=%s | %s" %
               (a["id"], len(vec), "有" if raster else "无", "有" if cur else "无", action))
 
-        if not (write and vec and not self_hosted):
+        if not (write and vec and (force or not self_hosted)):
             continue
         out = os.path.join(ROOT, "data", "art", name)
 
@@ -709,11 +710,12 @@ def main():
                     help="没有专用 banner 时用 fastlane 的 featureGraphic 顶上（只对 --ids 之类的小批量用）")
     ap.add_argument("--detect-banner", action="store_true",
                     help="横幅专项入口：列出位图/矢量横幅；--write 时自动栅格化矢量横幅并自托管")
-    ap.add_argument("--write", action="store_true", help="配合 --detect-banner 写回目录")
+    ap.add_argument("--write", action="store_true", help="配合 --detect-banner 写回目录；--force 可重渲已自托管的")
     args = ap.parse_args()
 
     if args.detect_banner:
-        detect_banner_mode(args.ids, args.write, args.token, args.limit, args.top, args.dry_run)
+        detect_banner_mode(args.ids, args.write, args.token, args.limit, args.top, args.dry_run,
+                           args.force)
         return
 
     with_art = args.art and not args.shots_only and not args.readme_only
@@ -785,10 +787,18 @@ def main():
         futs = {}
         for a in todo:
             cached = cache.get(a["repo"])
+            cached_patch = dict(cached.get("patch") or {}) if cached else {}
+            # 缓存复用必须覆盖本轮的全部需求。之前为截图跑过的仓库，缓存 patch 里只有
+            # shots；若直接重放会把本轮要补的横幅/图标短路掉（2026-12-06 批量跑时踩到：
+            # 报告"11 个有图"实际只有 1 条变化、额度一点没耗）。缺口没被缓存覆盖就走 one()。
+            art_now = a.get("art") or {}
+            need_b = bool(with_art and not art_now.get("banner"))
+            need_i = bool(with_art and not art_now.get("icon"))
+            covers = (not need_b or "banner" in cached_patch) and (not need_i or "icon" in cached_patch)
             # 缓存里还没有 README 结果时不能走"直接复用"：那会把 --readme 变成空转
-            if (cached and not (args.refresh or args.force or a["id"] in repick_set)
+            if (cached and covers and not (args.refresh or args.force or a["id"] in repick_set)
                     and not (readme and "readme" not in cached)):
-                p = dict(cached.get("patch") or {})
+                p = cached_patch
                 # 缓存里已有 README 结果：直接并进 patch，不用再请求
                 rv = (cached.get("readme") or {}).get("shots")
                 if readme and rv:
