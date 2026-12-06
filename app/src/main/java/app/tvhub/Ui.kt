@@ -422,6 +422,8 @@ object Icons {
         "M4.4 20.2h15.2" to false,
     )
     val Check = ico("m5 12.6 4.6 4.6L19 7.4" to false)
+    /** 取消：一个 X，用于中断在途下载/安装 */
+    val Close = ico("M5.5 5.5l13 13M18.5 5.5l-13 13" to false)
     val Git = ico(
         "M8.4 6a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 1 1 4.8 0" to false,
         "M8.4 18a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 1 1 4.8 0" to false,

@@ -66,6 +66,15 @@ data class Apk(
     val code: Long = 0L,
     /** APK 自己声明的最低系统（API level）。0 = 不知道，按「能装」处理，别误杀 */
     val sdk: Int = 0,
+    /**
+     * 这个变体适用的**最高**系统。0 = 不限制。
+     *
+     * 上游常把「给老系统单独编的包」和新包挂在同一个 Release 里，包名、versionCode 都一样，
+     * ABI 都是 any，只有体积差一点 —— 只靠 minSdk 区分不出来（两边都 ≤ 本机 SDK，
+     * 全都能装），最后会被「体积大的优先」挑中，等于给新电视装老系统的包。
+     * 例：BT 的 `BT-v0.9.44-universal-api19-22.apk`（API 19–22 专用）。
+     */
+    val maxSdk: Int = 0,
 )
 data class Release(val tag: String, val date: String)
 
@@ -354,7 +363,7 @@ object Catalog {
 
     private fun readApk(r: JsonReader): Apk {
         var name = ""; var abi = ""; var url = ""; var size = 0L
-        var pkg: String? = null; var ver: String? = null; var code = 0L; var sdk = 0
+        var pkg: String? = null; var ver: String? = null; var code = 0L; var sdk = 0; var maxSdk = 0
         r.beginObject()
         while (r.hasNext()) when (r.nextName()) {
             "name" -> name = r.nextString(); "abi" -> abi = r.nextString()
@@ -363,10 +372,11 @@ object Catalog {
             "ver" -> ver = r.nextString().takeIf { it.isNotBlank() }
             "code" -> code = r.nextLong()
             "sdk" -> sdk = r.intOrNull() ?: 0
+            "maxSdk" -> maxSdk = r.intOrNull() ?: 0
             else -> r.skipValue()
         }
         r.endObject()
-        return Apk(name, abi, url, size, pkg, ver, code, sdk)
+        return Apk(name, abi, url, size, pkg, ver, code, sdk, maxSdk)
     }
 
     private fun readRelease(r: JsonReader): Release {
@@ -529,7 +539,7 @@ object Catalog {
  * 改了 App / AppArt / Apk / Release 的字段 → 必须把 FORMAT +1。
  */
 private object BinCache {
-    const val FORMAT = 4
+    const val FORMAT = 5
     private const val MAGIC = 0x54564842 // "TVHB"
     private fun file(ctx: Context) = File(ctx.filesDir, "catalog.bin")
 
@@ -576,7 +586,7 @@ private object BinCache {
         s(a.room); s(a.group); s(a.sub); s(a.note); s(a.desc); s(a.maker); writeInt(a.stars); s(a.licence)
         writeBoolean(a.archived); writeBoolean(a.streams); s(a.version); s(a.date); s(a.certSha256)
         s(a.art.banner); s(a.art.feature); s(a.art.icon); ss(a.art.shots)
-        writeInt(a.apks.size); a.apks.forEach { s(it.name); s(it.abi); s(it.url); writeLong(it.size); s(it.pkg); s(it.ver); writeLong(it.code); writeInt(it.sdk) }
+        writeInt(a.apks.size); a.apks.forEach { s(it.name); s(it.abi); s(it.url); writeLong(it.size); s(it.pkg); s(it.ver); writeLong(it.code); writeInt(it.sdk); writeInt(it.maxSdk) }
         writeInt(a.releases.size); a.releases.forEach { s(it.tag); s(it.date) }
         s(a.forkOf); writeInt(a.parentStars)
     }
@@ -589,7 +599,7 @@ private object BinCache {
         val stars = readInt(); val licence = s()
         val archived = readBoolean(); val streams = readBoolean(); val version = s()!!; val date = s()!!; val cert = s()
         val art = AppArt(s(), s(), s(), ss())
-        val apks = List(readInt()) { Apk(s()!!, s()!!, s()!!, readLong(), s(), s(), readLong(), readInt()) }
+        val apks = List(readInt()) { Apk(s()!!, s()!!, s()!!, readLong(), s(), s(), readLong(), readInt(), readInt()) }
         val rels = List(readInt()) { Release(s()!!, s()!!) }
         val forkOf = s(); val ps = readInt()
         return App(id, repo, name, pkg, aliases, vc, vn, min, room, group, sub, note, desc, maker, stars, licence,
@@ -600,14 +610,33 @@ private object BinCache {
 /**
  * 首页主推位的数据源。
  *
- * 现在只有「热门榜」一种来源：可见 → 有横幅图 → 能在本机装 → 未归档 → 图取得到，
- * 再按「星标 × 新鲜度」排序，一个房间最多占一个位，最后按当天的种子打散。
+ * 两种来源，[playlist] 按顺序取第一个非空的：
+ *   1. [featured] —— assets/featured.json 写死的 id 顺序，人工策划，不加权不打散；
+ *   2. [hot] —— 可见 → 有横幅图 → 能在本机装 → 未归档 → 图取得到，
+ *      再按「星标 × 新鲜度」排序，一个房间最多占一个位，最后按当天的种子打散。
  *
- * 以后加「精选」时，只要在 [featured] 里读 assets/featured.json 返回人工顺序，
- * [playlist] 会自动优先用它，位子不够再回落到热门榜。
+ * 策划表跟 APK 走；远程目录换了之后表里某个 id 没了，那一条自动跳过，
+ * 全没了才回落到热门榜。
  */
 object Hero {
     private const val SLOTS = 6
+    private const val FEATURED_ASSET = "featured.json"
+
+    /**
+     * 人工精选的 id 顺序（assets/featured.json）。空表 = 没有策划表 / 读失败，
+     * 回落到 [hot]。在 MainActivity.onCreate 通过 [init] 读一次，之后不随目录刷新变：
+     * 策划表跟 APK 走，远程目录只换 App 数据，不换「推哪几个」的决定。
+     */
+    private var featuredIds: List<String> = emptyList()
+
+    fun init(ctx: Context) {
+        featuredIds = runCatching {
+            val bytes = ctx.assets.open(FEATURED_ASSET).use { it.readBytes() }
+            val root = JSONObject(String(bytes, Charsets.UTF_8))
+            val ids = root.optJSONArray("ids") ?: return@runCatching emptyList()
+            List(ids.length()) { ids.getString(it) }.distinct()
+        }.getOrDefault(emptyList())
+    }
 
     fun playlist(): List<App> = featured().ifEmpty { hot() }
 
@@ -621,8 +650,18 @@ object Hero {
         return Math.floorMod(Prefs.heroCursor + 1, size)
     }
 
-    /** 预留：精选位。加策划表后在这里读 assets/featured.json 并按人工顺序解析 */
-    private fun featured(): List<App> = emptyList()
+    /**
+     * 精选位：按 featured.json 里写死的 id 顺序上轮播。
+     *
+     * 和 [hot] 不同，这里**不做新鲜度加权、不 shuffle、也不限每类一个** —— 策划说先推谁就先推谁。
+     * 只挡两种不该占主推位的情况：目录里已经没有这条（远程目录换过），或横幅被判死图。
+     * 条目不足 6 个不补热门：精选位宁可少，也不要混进没挑过的 app。
+     * 一个都不剩时 [playlist] 自然会回落到 [hot]。
+     */
+    private fun featured(): List<App> = featuredIds.mapNotNull(Catalog::byId).filter { a ->
+        val b = a.art.banner
+        b != null && !Images.knownBad(b)
+    }
 
     private fun hot(): List<App> {
         val pool = Catalog.homeFeed.filter { a ->
@@ -707,14 +746,39 @@ private fun abiRank(abi: String): Int {
     }
 }
 
+/**
+ * 文件名里写死的 API 区间，比如 `BT-v0.9.44-universal-api19-22.apk` → 19..22。
+ *
+ * 上游习惯把「给老系统单独编的包」直接标在文件名上，而 JSON 里没有对应字段。
+ * 只认**双端区间**：单值 `-api21` 语义含糊（是「21 专用」还是「21 起」说不清），
+ * 宁可不动它，交给 `maxSdk` 字段去表达。
+ */
+private val API_RANGE = Regex("""[-_.]api(\d{1,2})-(\d{1,2})(?=[-_.]|$)""", RegexOption.IGNORE_CASE)
+
+private fun apiRangeOf(name: String): IntRange? {
+    val m = API_RANGE.find(name) ?: return null
+    val lo = m.groupValues[1].toIntOrNull() ?: return null
+    val hi = m.groupValues[2].toIntOrNull() ?: return null
+    return if (lo <= hi) lo..hi else null
+}
+
 fun pickApk(app: App): Apk {
     val pool = apkCandidates(app.apks, app)
     if (pool.isEmpty()) return Apk(name = app.name, abi = "any", url = "", size = 0L)
     /* 本机装不上的变体先剔掉。Aerial 的 lite 是 Android 4.x 专用（minSdk 14）、standard 要 5.0（21），
        在 4.4 的电视上留着 standard 只会装出一个「此安装包无法在这台电视上运行」。
        `sdk = 0` 表示不知道，不能当「装不上」处理 —— 老索引里大部分包都没这个字段。
+       同理 `maxSdk` / 文件名里的 `apiNN-NN` 区间：BT 把 `universal` 和 `universal-api19-22`
+       挂在同一个 Release，包名、ABI 全一样，只有 minSdk 不够区分（两边都装得上），
+       不判上限就会因为「体积大的优先」给新电视装上给老系统编的包。
        剔完一个不剩时退回全量：宁可交给系统去拒，也不要显示「没有可用的安装包」。 */
-    val fits = pool.filter { it.sdk == 0 || it.sdk <= Build.VERSION.SDK_INT }
+    val sdkNow = Build.VERSION.SDK_INT
+    val fits = pool.filter {
+        val range = apiRangeOf(it.name)
+        (it.sdk == 0 || it.sdk <= sdkNow) &&
+            (it.maxSdk == 0 || it.maxSdk >= sdkNow) &&
+            (range == null || sdkNow in range)
+    }
     val usable = fits.ifEmpty { pool }
     /* 先认目录里写的主包（standard），再按 ABI、变体、体积兜底 */
     return usable.minWithOrNull(

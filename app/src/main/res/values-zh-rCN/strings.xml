@@ -70,6 +70,7 @@
     <string name="job_downloading">正在下载 %1$d%%</string>
     <string name="job_checking">正在校验签名</string>
     <string name="job_installing">正在安装</string>
+    <string name="action_cancel">取消</string>
     <string name="action_install_size">安装 · %1$s</string>
     <string name="action_update_size">更新 · %1$s</string>
     <string name="action_update">更新</string>

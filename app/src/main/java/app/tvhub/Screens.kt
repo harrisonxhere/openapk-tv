@@ -2307,8 +2307,20 @@ private fun BoxScope.DetailScreen(
                 icon = if (installed != null && !updatable) Icons.Play else Icons.Down,
                 progress = (job as? Job.Downloading)?.fraction,
                 installing = job == Job.Installing,
-                requester = handoff.target,
+                /* 有任务在跑时把焦点交给下面的取消键：此时点主按钮是无效的
+                   （start() 里 busy 会挡掉），焦点停在它上面等于把用户按在那儿 */
+                requester = if (Installer.busy(app.id)) null else handoff.target,
             ) { installOrOpen(ctx, app) }
+
+            /* 下载/校验/安装中给一个明确的中断出口。没有它，用户点主按钮没反应、
+               也不知道怎么停，只能退出详情页 —— 而下载还在后台继续。 */
+            if (Installer.busy(app.id)) {
+                Spacer(Modifier.height(8.dp))
+                GhostBtn(
+                    str(R.string.action_cancel), Icons.Close,
+                    height = 40.dp, requester = handoff.target,
+                ) { Installer.cancel(app.id) }
+            }
 
             /* 预检拦下来的「签名不同」必须有出口：之前只有 Job.Held 状态、没有界面，
                用户看到的是点更新后一条卡住的细进度线，既没解释也装不上。 */
@@ -2949,9 +2961,11 @@ private fun BoxScope.SettingsScreen(
                 },
                 modifier = Modifier.weight(1f),
                 height = 68.dp,
-                /* 下载给环、安装给转圈：这一行原来只有一行文字，安装阶段看不出在动 */
+                /* 下载给环、安装给转圈：这一行原来只有一行文字，安装阶段看不出在动。
+                   进行中改成 X：点这一行就是取消，和详情页的取消键同一语义。 */
                 control = {
                     when {
+                        selfJob != null && Installer.busy(Installer.SELF_ID) -> Ico(Icons.Close, 14.dp, C.Fg2)
                         selfJob == Job.Installing -> Spinner(C.Fg2, 16.dp)
                         selfJob is Job.Downloading ->
                             Ring(selfJob.fraction, C.Fg2, C.Fg2.copy(alpha = 0.2f), 16.dp)
@@ -2959,22 +2973,27 @@ private fun BoxScope.SettingsScreen(
                     }
                 },
                 onClick = {
-                    val apk = selfRel?.apk
-                    when {
-                        UpdateIndex.checking -> Unit
-                        selfHasNew && apk != null -> Installer.startSelfUpdate(ctx, apk)
-                        selfHasNew -> toast(str(R.string.err_generic))
-                        else -> scope.launch {
-                            val ok = UpdateIndex.checkNow()
-                            val tag = UpdateIndex.self?.tag
-                            toast(
-                                when {
-                                    !ok -> str(R.string.err_generic)
-                                    UpdateIndex.selfNewer() && tag != null ->
-                                        str(R.string.set_check_new, tag)
-                                    else -> str(R.string.toast_uptodate, version)
-                                }
-                            )
+                    /* 自更新在途时，这一行改作「取消」——否则点它没有反应（busy 会挡掉） */
+                    if (selfJob != null && Installer.busy(Installer.SELF_ID)) {
+                        Installer.cancel(Installer.SELF_ID)
+                    } else {
+                        val apk = selfRel?.apk
+                        when {
+                            UpdateIndex.checking -> Unit
+                            selfHasNew && apk != null -> Installer.startSelfUpdate(ctx, apk)
+                            selfHasNew -> toast(str(R.string.err_generic))
+                            else -> scope.launch {
+                                val ok = UpdateIndex.checkNow()
+                                val tag = UpdateIndex.self?.tag
+                                toast(
+                                    when {
+                                        !ok -> str(R.string.err_generic)
+                                        UpdateIndex.selfNewer() && tag != null ->
+                                            str(R.string.set_check_new, tag)
+                                        else -> str(R.string.toast_uptodate, version)
+                                    }
+                                )
+                            }
                         }
                     }
                 },

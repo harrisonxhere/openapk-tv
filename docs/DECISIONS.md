@@ -1647,3 +1647,187 @@ README 换图不频繁，要重取就配 `--force`。
 
 竖图为主的仓库（animeko、karing）仍然 0 张 —— 这是对的，README 里也只有手机截图，
 硬塞进去只会让详情页更难看。
+
+---
+
+## 35. 首页主推位改为人工精选（2026-12-06）
+
+原先六张轮播完全由 `Hero.hot()` 算：星标 × 新鲜度加权、每个一级分类最多占一位、
+按当天种子打散。结果是 LocalSend / NewPipe / Readest / Obtainium / Aerial tv / Metrolist，
+「推谁」随日期漂，用户没法指定。
+
+### 35.1 策划表
+
+`assets/featured.json` 写死 id 顺序，当前六项：
+
+    pengchujin-aerial-tv      Aerial tv
+    chinasoul-bt              BT
+    webhtv-webhtv             WebHTV
+    7788dev-pandatv           PandaTv（用户说的 PaddaTV，目录里只有这个）
+    swordfish90-lemuroid      Lemuroid
+    harrisonxhere-openapk-tv  OpenAPK TV（自家条目，平时被 homeFeed 排除，精选位可以上）
+
+表里没有 PaddaTV 的准确匹配，问过用户后确认是 PandaTv。
+
+### 35.2 实现
+
+- `Hero.init(ctx)` 在 `MainActivity.onCreate` 调一次，读 assets 里的 id 列表；
+  策划表跟 APK 走，远程目录换了不换「推哪几个」。
+- `featured()` 按 id 顺序 `Catalog.byId()`，只挡死图 / 目录里已下架的条目，
+  **不加权、不 shuffle、不限每类一个**。
+- 六条是一条都不剩才回落 `hot()`；少一两条就少几个点，不混没挑过的进来。
+  预热链路 `Warm.queue()` 本来就走 `Hero.playlist()`，自动跟上。
+
+### 35.3 验证
+
+模拟器 v1.1.2 环境换成新编的 debug 包，连续截图 6 张，
+顺序与 featured.json 完全一致（Aerial tv → BT → WebHTV → PandaTv → Lemuroid → OpenAPK TV），
+指示点 6 个、当前项高亮正确。
+
+---
+
+## 36. 收录 MyDouyin TV（2026-12-06）
+
+`margbug01/MyDouyin`，2084★，Go + MyGo 的七合一视频桌面客户端（抖音/红果/TikTok/B站/YouTube 等），
+README 主打 macOS/Windows，但 Release 从 v0.2.84 起附带 6 个 Android TV 包。
+
+### 36.1 入库判据
+
+- 非 fork、非 archived，最新 release v0.2.88（2026-12-06）；
+- 用 aapt 验证 `mydouyin-tv-*.apk`：有 `android.software.leanback` + `LEANBACK_LAUNCHER`，
+  满足 README 的 TV launcher 硬条件（对比 ApexDrama 只有手机 LAUNCHER，用户决定不收）；
+- 6 个包分两种包名：
+  - `dev.margbug.mydouyin.tv`，minSdk 23（arm64 / armv7 / universal）
+  - `dev.margbug.mydouyin.tv.legacy`，minSdk 22（API22 老电视专用）
+  - 主包写进 `package`，legacy 写进 `pkgAliases`，每个 APK 带 `pkg` / `sdk`，
+    `pickApk()` 才能按包名+系统版本挑对，不会给 Android 5.x 装 23 的包。
+- 签名 SHA-256：`8404424079c0ee76e4b0fef3f8c02981e3dfa58a4aff3c722c71bb47e8c434fa`。
+- 横幅用仓库自带的 `tv_banner.png`（640×360），图标 `mipmap-xxxhdpi/ic_launcher.png`，
+  截图取 `docs/screenshots/*.webp`；都在上游仓库里，不需要人工补图。
+
+### 36.2 数据落点
+
+`app/src/main/assets/catalog.json` + `data/catalog-source-2026-11-22.json` 同步加一条，
+总数 3588 → 3589。更新索引不需要手工改：目录里已经写 v0.2.88，CI 抓到 v0.2.89 才会追加。
+本地无签名私钥，重签发布走 push 后 CI（updates.yml）。
+
+### 36.3 验证边界
+
+模拟器能连 GitHub，启动后会自动拉线上 updates release 的旧目录（3588 条）覆盖内置目录，
+所以**改完内置 catalog 在真机上要等 CI 重签发布后才看得到**，本地注入缓存验证会被下一次刷新冲掉。
+JSON 结构、APK 元数据、URL 格式、签名均已离线校验通过。
+
+---
+
+## 37. 下载/安装中可取消（2026-12-06）
+
+原来进行中只有一个进度环/转圈，主按钮点上去 `Installer.start()` 被 `busy()` 挡掉，
+用户没有任何中断手段，只能退详情页 —— 而下载仍在后台继续，下次点安装还会命中
+那个已下完的文件直接装。
+
+### 37.1 实现要点
+
+- `Installer.tasks` 存每个 id 的协程句柄，`cancel(id)` cancel 之。
+- **光 cancel 协程不够**：下载卡在 `input.read()` 这种阻塞 IO 上时，协程取消
+  打断不了 socket，用户点了取消还会在后台偷偷下完。所以每个任务还有
+  `CancelToken`，里面是线程安全的连接集合；`cancel()` 先 `disconnect()` 所有连接，
+  让 read 立刻抛错，再 cancel 协程。
+- `token.check()` 铺在候选切换、分片 worker、单流读循环、换源/失败 catch 里。
+  关键是 catch 里的检查：连接被断开抛出的 `SocketException` 不能被当成「这个源不行」
+  继续换下一个源、还弹「已切换下载源」。
+- 被取消抛的是内部信号 `Cancelled`，上层 catch 单独吞掉，不写「安装失败」。
+- 取消后 `.part`/`.meta` 保留（断点续传），下次点安装接着下，不从头来。
+- `tasks`/`tokens` 用 token 做身份校验清理：旧任务收尾时不会误删新任务的句柄。
+- 进入安装阶段后没有可断的连接，取消只清界面状态；系统安装器那一步靠
+  系统确认框里的取消（`InstallResultReceiver` 的 `STATUS_FAILURE_ABORTED`）。
+
+### 37.2 UI
+
+- 详情页：进行中时主按钮下方多一个 `Icons.Close` + 「取消」的 `GhostBtn`，
+  焦点交给他（此时主按钮是死的）。
+- 设置页自更新：进行中时那一行右侧的 Chev/Ring 换成 X，点这一行即取消。
+- 新增字符串 `action_cancel`（Cancel / 取消）。
+
+### 37.3 验证
+
+模拟器装新 debug 包，进 Klangbild 详情页点安装，确认「取消」按钮随下载出现；
+点取消后按钮恢复「安装」、取消按钮消失、无错误弹窗、cache 目录无 `.part`/`.apk`
+残留（证明后台真的停了，不是只改了界面）。
+
+---
+
+## 38. 按系统版本选对安装包（2026-12-06）
+
+### 38.1 问题
+
+`pickApk()` 原来只判下限（`Apk.sdk` = 包自己声明的 minSdk），上限完全没管。
+BT v0.9.44 把两个包挂在同一个 Release：
+
+| APK | versionCode | minSdk | compileSdk | 体积 |
+|---|---|---|---|---|
+| `BT-v0.9.44-universal.apk` | 59 | 23 | 36 | 3.49 MB |
+| `BT-v0.9.44-universal-api19-22.apk` | 60 | 17 | 35 | 3.78 MB |
+
+两个包名相同（`com.chinasoul.bt`）、ABI 都是 `any`、都能在 Android 16 上装，
+排序最后落到「体积大的优先」→ 给新电视装了给老系统编的包。
+全目录扫了一遍，这种「多包 + abi 全 any + 无 sdk 字段 + 文件名带 api 区间」的条目只有 BT 一条。
+
+另外条目级 `minSdk` 写的是主包的 23，`runsHere` 用它判兼容 —— Android 4.4–5.1 的电视上
+整个 BT 会被当成「装不了」直接隐藏，那个 api19-22 包等于白给。
+
+### 38.2 改法
+
+1. `Apk` 加 `maxSdk`（0 = 不限制）。`BinCache.FORMAT` 4 → 5（改了字段必须升版，
+   旧缓存读错会自己删掉重写）。
+2. `pickApk()` 的过滤加两条：`maxSdk == 0 || maxSdk >= sdkNow`，以及
+   **文件名区间兜底** —— `-api(\d+)-(\d+)` 落在区间外就剔掉。这样以后新条目忘了写
+   `maxSdk` 也不会选错。只认双端区间，单值 `-api21` 语义含糊（「21 专用」还是「21 起」）
+   不碰，交给字段表达。
+3. 剔完一个不剩时仍退回全量，行为不变：宁可交给系统去拒，也不显示「没有可用的安装包」。
+4. catalog 里 BT 两个包补 `code` / `sdk` / `maxSdk`，条目 `minSdk` 23 → 17（取变体最低值）。
+
+### 38.3 验证
+
+离线复现 `pickApk` 的排序与过滤：
+
+    SDK 36 / 35 / 30 / 23  → BT-v0.9.44-universal.apk
+    SDK 22 / 19           → BT-v0.9.44-universal-api19-22.apk
+    SDK 17 / 18           → 兜底仍选 api19-22（universal 的 minSdk 23 本来就装不上）
+
+两个 APK 的 minSdk / targetSdk / versionCode 都用 aapt 从真包读出来核对过，
+不是按文件名猜的。真机上要等 catalog 重签发布后才生效（同 §36.3）。
+
+---
+
+## 39. 补图现状与截图去重（2026-12-06）
+
+### 39.1 现状
+
+3589 条里：banner 1533（43%）、icon 2555（71%）、shots 1351（38%），
+三项齐全只有 538 条（14%）。缺的部分绝大多数是上游仓库真没放图 —— `data/art-cache.json`
+里已经记了「探过、没有」，再跑也是同样结果。
+
+BT 本身不缺：`art/apps/chinasoul-bt/` 自托管了 banner（640×360）和 icon，
+4 张截图取自上游 `assets/screenshots/`，全部 200 可达。
+
+### 39.2 取图链路
+
+本机代理（127.0.0.1:10808）现在没开，但 `raw.githubusercontent.com` 直连可用
+（0.7s 级），`api.github.com` 也可用，只有 `github.com` 主站超时。
+补图走 api + raw，所以不受影响；Release 下载那类需求才需要代理或镜像。
+匿名限额 60/h，跑大批量要带 `--token`。
+
+### 39.3 修掉重复截图
+
+`merge_shots()` 原来按完整 URL 去重，而目录里混着两种 ref 写法 ——
+脚本写 `.../HEAD/`，人工补的常写 `.../main/`，同一张图因此算两张。
+MyDouyin 就是这么来的：手写 2 张 main + 脚本补 3 张 HEAD，`hero.webp` 出现两次。
+
+改成按「仓库内路径」归一化去重（`shot_key()`），并把已经重复的 4 条清理掉：
+maripànaTokana 5→3、AnstelleTV 5→3、OpenAPK TV 5→3、MyDouyin 5→4。
+
+### 39.4 本轮实际补到
+
+`--limit 10`：Lantern、CloudStream 各补到 1 张截图；
+`--readme-only --limit 50`：HaloTV 补 4 张、MyDouyin 补到 5 张（去重后 4）。
+限额消耗 0 —— 全部命中缓存，没有打 API。

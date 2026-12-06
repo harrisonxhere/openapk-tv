@@ -25,6 +25,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Job as CoroJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -71,6 +72,44 @@ object Installer {
 
     val jobs = mutableStateMapOf<String, Job>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /**
+     * 在途下载任务：id → 可取消的协程句柄。
+     *
+     * 没有它，「取消」就只能把 [jobs] 清掉、界面恢复可点，但下载仍在后台跑完并落盘，
+     * 下一次点安装明明该重新选源，却因为目标文件已完整被 `download()` 直接跳过。
+     * 所以按钮必须能真正掐掉协程；仅靠 [jobs] 的状态做不到。
+     */
+    private val tasks = HashMap<String, CoroJob>()
+
+    /** 和 [tasks] 一一对应，但要在取消时先于协程 cancel 拿到它去断连接 */
+    private val tokens = HashMap<String, CancelToken>()
+
+    /**
+     * 每个任务的取消令牌：携带在途连接集合。
+     *
+     * 为什么要同时有「协程取消」和「主动 disconnect」：下载卡在 `input.read()` 这种
+     * 阻塞 IO 上时，协程的 cancel 打断不了 socket（看门狗那段有同样的注释）。
+     * 取消时必须把连接全断开，read 才会立刻抛异常退出；再配合 [Cancelled] 在循环里
+     * 主动检查，两步缺一不可 —— 只断连接、不检查，会被 `download()` 当成「换源」
+     * 继续跑下一个候选；只取消协程、不断连接，用户点了取消还在后台偷偷下完。
+     */
+    private class CancelToken {
+        @Volatile var cancelled = false
+        val conns = ConcurrentHashMap.newKeySet<HttpURLConnection>()
+
+        fun cancel() {
+            cancelled = true
+            conns.forEach { runCatching { it.disconnect() } }
+        }
+
+        fun check() {
+            if (cancelled) throw Cancelled()
+        }
+    }
+
+    /** 内部控制信号，不展示给用户：被 [CancelToken] 抛出，catch 里据此不显示「安装失败」。 */
+    private class Cancelled : IOException("cancelled by user")
 
     /**
      * 在途安装：id → 包名。
@@ -213,10 +252,12 @@ object Installer {
             }
         }
         val file = File(Device.cacheDir(appCtx), "${app.id}-${app.version}-${apk.abi}.apk")
+        val token = CancelToken()
+        tokens[app.id] = token
         put(app.id, Job.Downloading(0, apk.size))
-        scope.launch {
+        val task = scope.launch {
             try {
-                download(appCtx, apk, file) { done, total -> put(app.id, Job.Downloading(done, total)) }
+                download(appCtx, apk, file, token) { done, total -> put(app.id, Job.Downloading(done, total)) }
                 put(app.id, Job.Checking)
                 /* force 只在用户看过「签名不同」的说明、主动选「仍然尝试」时传 true：
                    预检已经给过结论，再挡一次就变成死循环，交给系统去拒绝并回显原文。 */
@@ -233,10 +274,17 @@ object Installer {
                 } catch (e: Exception) {
                     if (!handOff(appCtx, app.id, file)) throw e
                 }
+            } catch (e: Cancelled) {
+                /* 用户主动取消：不弹失败、不改状态（cancel() 已经清过） */
             } catch (e: Exception) {
                 put(app.id, Job.Failed(e.message ?: str(R.string.err_generic)))
+            } finally {
+                /* 用 token 做身份校验：取消时 token 已被 cancel() 拿走，这里 remove 返回 false，
+                   不会再动 task；新任务若已启动，它的 token/task 也不能被这一轮旧协程删掉。 */
+                if (tokens.remove(app.id, token)) tasks.remove(app.id)
             }
         }
+        tasks[app.id] = task
     }
 
     /**
@@ -253,10 +301,12 @@ object Installer {
             return
         }
         val file = File(Device.cacheDir(appCtx), "tvhub-${apk.name}")
+        val token = CancelToken()
+        tokens[SELF_ID] = token
         put(SELF_ID, Job.Downloading(0, apk.size))
-        scope.launch {
+        val task = scope.launch {
             try {
-                download(appCtx, apk, file) { d, t -> put(SELF_ID, Job.Downloading(d, t)) }
+                download(appCtx, apk, file, token) { d, t -> put(SELF_ID, Job.Downloading(d, t)) }
                 /* 换过包名的新版本装不进来：安装会话是按**当前**包名开的，而 APK 里写的是
                    新包名，系统会在 commit 之后异步回 INSTALL_FAILED_INVALID_APK
                    「specified package app.xxx does not match…」，用户只看到一串原文。
@@ -279,13 +329,20 @@ object Installer {
                 } catch (e: Exception) {
                     if (!handOff(appCtx, SELF_ID, file)) throw e
                 }
+            } catch (e: Cancelled) {
+                /* 用户主动取消 */
             } catch (e: Exception) {
                 put(SELF_ID, Job.Failed(e.message ?: str(R.string.err_generic)))
+            } finally {
+                if (tokens.remove(SELF_ID, token)) tasks.remove(SELF_ID)
             }
         }
+        tasks[SELF_ID] = task
     }
 
-    private suspend fun download(ctx: Context, apk: Apk, file: File, progress: (Long, Long) -> Unit) {
+    private suspend fun download(
+        ctx: Context, apk: Apk, file: File, token: CancelToken, progress: (Long, Long) -> Unit,
+    ) {
         if (file.exists() && file.length() == apk.size) return
         withContext(Dispatchers.IO) {
             file.parentFile?.mkdirs()
@@ -302,23 +359,32 @@ object Installer {
             // flaky TV network can resume instead of starting over every time.
             val candidates = Mirror.candidates(apk.url)
             for ((i, candidate) in candidates.withIndex()) {
+                token.check()
                 val next = candidates.getOrNull(i + 1)
                 try {
-                    fetchApk(ctx, candidate, part, apk.size, progress)
+                    fetchApk(ctx, candidate, part, apk.size, token, progress)
+                    token.check()
                     if (!part.renameTo(file)) throw IOException(str(R.string.err_save))
                     meta.delete()
                     return@withContext
+                } catch (e: Cancelled) {
+                    throw e
                 } catch (e: RangeUnsupported) {
                     /* 这个源的分片走不通。**不在同源退回单流**：gh.ddlc.top / ghproxy.imciel.com
-                       这类源分片能跑 3–5 MB/s、普通 GET 却会卡满 60 s（2026-12-03 实测），
-                       硬退单流等于把 6 秒的看门狗换成 60 秒的读超时。直接换下一个候选：
-                       快源留给分片，全场景源（gh-proxy.org）留给单流。 */
+                      这类源分片能跑 3–5 MB/s、普通 GET 却会卡满 60 s（2026-12-03 实测），
+                      硬退单流等于把 6 秒的看门狗换成 60 秒的读超时。直接换下一个候选：
+                      快源留给分片，全场景源（gh-proxy.org）留给单流。 */
+                    token.check()   /* 断连后的异常别被当成「这个源不行」再换源 */
                     sawRangeUnsupported = true
                     part.delete()
                     meta.delete()
                     lastFailure = e.message
                     if (next != null) toastSwitch(candidate, next)
                 } catch (e: Exception) {
+                    /* 取消会主动 disconnect，read 抛 SocketException 落到这里。
+                       不 token.check() 的话会被当成网络失败，继续试下一个源，
+                       还弹「已切换下载源」——用户刚点完取消就看到换源提示。 */
+                    token.check()
                     lastFailure = e.message
                     if (next != null) toastSwitch(candidate, next)
                 }
@@ -326,13 +392,18 @@ object Installer {
             /* 所有候选都撑不起分片：拿首选源走一次纯单流（不带 Range，不会再触发看门狗）。
                这条路慢，但能保证「网络再怪也能装上一个包」。 */
             if (sawRangeUnsupported && candidates.isNotEmpty()) {
+                token.check()
                 try {
-                    fetchSingle(candidates.first(), part, apk.size, progress)
+                    fetchSingle(candidates.first(), part, apk.size, token, progress)
+                    token.check()
                     if (part.renameTo(file)) {
                         meta.delete()
                         return@withContext
                     }
+                } catch (e: Cancelled) {
+                    throw e
                 } catch (e: Exception) {
+                    token.check()
                     lastFailure = e.message
                 }
             }
@@ -488,7 +559,8 @@ object Installer {
 
     /** Downloads one candidate into [part]; throws on any failure so the loop can fall back. */
     private suspend fun fetchApk(
-        ctx: Context, url: String, part: File, expectedSize: Long, progress: (Long, Long) -> Unit,
+        ctx: Context, url: String, part: File, expectedSize: Long,
+        token: CancelToken, progress: (Long, Long) -> Unit,
     ) {
         val meta = File(part.path + ".meta")
         var plan = Plan.read(meta, expectedSize)
@@ -496,10 +568,14 @@ object Installer {
 
         if (plan != null) {
             try {
-                runParallel(url, part, plan, meta, progress)
+                runParallel(url, part, plan, meta, token, progress)
                 if (!plan.complete()) throw IOException(str(R.string.err_download_cut))
                 meta.delete()
                 return
+            } catch (e: Cancelled) {
+                /* 取消也是半截文件：留着 .part/.meta，下次点安装还能接着下。
+                   但不要在这里写 Plan —— 上面 runParallel 的 finally 已写过实时进度。 */
+                throw e
             } catch (e: RangeUnsupported) {
                 /* 这个源的分片走不通。`.part` 已经被预分配到完整大小，单流那条路不能
                    再按文件长度续传（会以为已经下完），只能清掉。
@@ -514,13 +590,14 @@ object Installer {
             }
         }
 
-        fetchSingle(url, part, expectedSize, progress)
+        fetchSingle(url, part, expectedSize, token, progress)
     }
 
     /** 分片下载：预分配整文件，[laneCount] 条连接从同一个片队列里抢活干。
      *  任何一条看到非 206 就抛 [RangeUnsupported]，由 [fetchApk] 退回单流。 */
     private suspend fun runParallel(
-        url: String, part: File, plan: Plan, meta: File, progress: (Long, Long) -> Unit,
+        url: String, part: File, plan: Plan, meta: File,
+        token: CancelToken, progress: (Long, Long) -> Unit,
     ) {
         RandomAccessFile(part, "rw").use { it.setLength(plan.size) }
         val total = plan.size
@@ -534,7 +611,10 @@ object Installer {
         /* 在途连接。看门狗判定「假 Range」时要**主动断开**它们：读阻塞在 socket 上，
            协程取消打断不了阻塞 IO，只 disconnect() 才能让 read 立刻抛 SocketException。
            不这么做，看门狗抛了异常，coroutineScope 仍要等每个 worker 卡满 30 s 读超时。 */
-        val conns = ConcurrentHashMap.newKeySet<HttpURLConnection>()
+        /* 和取消令牌共用同一个连接集合：看门狗判「假 Range」时断它们，
+           用户点取消时 [CancelToken.cancel] 也断它们 —— 都是为了让阻塞的
+           input.read() 立刻抛错，不必等 30 s 读超时。 */
+        val conns = token.conns
         val t0 = System.currentTimeMillis()
 
         coroutineScope {
@@ -576,9 +656,11 @@ object Installer {
                 }
             }
             try {
+                token.check()
                 (0 until lanes).map { lane ->
-                    async(Dispatchers.IO) { worker(url, part, plan, queue, done, perLane[lane], conns) }
+                    async(Dispatchers.IO) { worker(url, part, plan, queue, done, perLane[lane], conns, token) }
                 }.awaitAll()
+                token.check()
             } finally {
                 ticker.cancel()
                 saver.cancel()
@@ -605,9 +687,10 @@ object Installer {
      *  [conns] 登记在途连接，供看门狗在「假 Range」时强制断开。 */
     private suspend fun worker(
         url: String, part: File, plan: Plan, queue: AtomicInteger, done: AtomicLong,
-        mine: AtomicLong, conns: MutableSet<HttpURLConnection>,
+        mine: AtomicLong, conns: MutableSet<HttpURLConnection>, token: CancelToken,
     ) = withContext(Dispatchers.IO) {
         while (true) {
+            token.check()
             val i = queue.getAndIncrement()
             if (i >= plan.count) break
             var pos = plan.start(i) + plan.done[i].get()
@@ -623,9 +706,11 @@ object Installer {
                     conn.inputStream.use { input ->
                         val buf = ByteArray(64 * 1024)
                         while (pos <= end) {
+                            token.check()
                             val want = minOf(buf.size.toLong(), end - pos + 1).toInt()
                             val n = input.read(buf, 0, want)
                             if (n <= 0) break
+                            token.check()
                             raf.write(buf, 0, n)
                             pos += n
                             done.addAndGet(n.toLong())
@@ -647,11 +732,17 @@ object Installer {
 
     /** 单流下载。源站不支持分片、或包太小、或上一次是分片但镜像换了不认 Range 时走这里。 */
     private suspend fun fetchSingle(
-        url: String, part: File, expectedSize: Long, progress: (Long, Long) -> Unit,
+        url: String, part: File, expectedSize: Long,
+        token: CancelToken, progress: (Long, Long) -> Unit,
     ) {
+        token.check()
         val resumeFrom = if (part.exists() && part.length() in 1 until expectedSize) part.length() else 0L
         if (resumeFrom == 0L) part.delete()
         val conn = open(url, if (resumeFrom > 0) "bytes=$resumeFrom-" else null)
+        /* 建连可能耗时（8 s 超时），这期间用户可能已经点了取消：先登记再复查，
+           取消信号会由 [CancelToken.cancel] 把这条连接一起断开。 */
+        token.conns.add(conn)
+        token.check()
         try {
             val code = conn.responseCode
             // 206 confirms the server honoured Range and resumed; any other code with a
@@ -660,8 +751,9 @@ object Installer {
             val resumed = resumeFrom > 0 && code == HttpURLConnection.HTTP_PARTIAL
             if (resumeFrom > 0 && !resumed) {
                 conn.disconnect()
+                token.conns.remove(conn)
                 part.delete()
-                return fetchSingle(url, part, expectedSize, progress)
+                return fetchSingle(url, part, expectedSize, token, progress)
             }
             if (code !in 200..299) throw IOException(str(R.string.err_download_http, code))
             val total = expectedSize
@@ -672,8 +764,10 @@ object Installer {
                 FileOutputStream(part, resumed).use { out ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
+                        token.check()
                         val n = input.read(buf)
                         if (n < 0) break
+                        token.check()
                         out.write(buf, 0, n)
                         done += n
                         /* 和分片那条路同一个口径：按时间节流（200 ms），不设字节门槛。
@@ -689,6 +783,7 @@ object Installer {
                 }
             }
         } finally {
+            token.conns.remove(conn)
             conn.disconnect()
         }
     }
@@ -750,7 +845,25 @@ object Installer {
         Device.tick++
     }
 
+    /**
+     * 用户点「取消」。真正掐掉在途下载：取消协程 + 断开所有在途连接，避免取消后
+     * 后台还在偷偷把包下完（那样下次点安装会命中已完整的文件，跳过选源直接装）。
+     *
+     * 已经进入安装阶段（[Job.Installing]）时没有可断的连接，协程也已在 commit 阶段，
+     * 此时只把界面状态清掉 —— 系统安装器那一步无法从这里撤回，用户可在系统确认框取消。
+     */
+    fun cancel(id: String) {
+        /* 先断连接再取消协程：read 卡在 socket 上时，只有 disconnect 能立刻打断它；
+           协程 cancel 负责把检查点之后的步骤（校验 / 安装）也一并停掉。 */
+        tokens.remove(id)?.cancel()
+        tasks.remove(id)?.cancel()
+        put(id, null)
+    }
+
+    /** 系统安装器回报「用户取消」时走这里；没有在途下载可掐，只清状态 */
     fun cancelled(id: String) {
+        tokens.remove(id)?.cancel()
+        tasks.remove(id)?.cancel()
         put(id, null)
     }
 

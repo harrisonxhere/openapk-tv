@@ -68,6 +68,7 @@
     <string name="job_downloading">Downloading %1$d%%</string>
     <string name="job_checking">Checking signature</string>
     <string name="job_installing">Installing</string>
+    <string name="action_cancel">Cancel</string>
     <string name="action_install_size">Install · %1$s</string>
     <string name="action_update_size">Update · %1$s</string>
     <string name="action_update">Update</string>

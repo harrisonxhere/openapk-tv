@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
         UpdateIndex.init(this)
         Summaries.init(this)
         CatalogIndex.init(this)
+        Hero.init(this)
         /* 包安装广播：PackageInstaller 的终态在部分 TV ROM 上不会回传，
            靠它把「正在安装」收掉（见 Installer.installingPkg 的注释） */
         Installer.init(applicationContext)
