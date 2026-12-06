@@ -12,16 +12,21 @@
 """
 import io
 import math
+import os
 import re
 import xml.etree.ElementTree as ET
 
-from PIL import Image
+from PIL import Image, ImageDraw
 import resvg_py
 
 A = "{http://schemas.android.com/apk/res/android}"
 DENSITY = ("xxxhdpi", "xxhdpi", "xhdpi", "hdpi", "mdpi", "ldpi", "nodpi", "anydpi")
 DRAW_EXT = ("png", "webp", "jpg", "jpeg", "xml")
 OUT_W, OUT_H = 640, 360
+
+# @color/xxx 的解析范围：只读颜色定义文件，别把翻译串拖进来
+COLOR_FILE = re.compile(r"/res/values[^/]*/(?:colors?|color_[^/]*)\.xml$", re.I)
+MAX_COLOR_FILES = 12
 
 
 def av(node, name, default=None):
@@ -84,12 +89,14 @@ class Resolver:
         return (same, dens, p)
 
     def drawable(self, ref):
-        if not ref or not ref.startswith("@drawable/"):
+        m = re.match(r"@(drawable|mipmap|raw)/", ref or "")
+        if not m:
             return None
-        name = ref[len("@drawable/"):]
+        kind = m.group(1)
+        name = ref.split("/", 1)[1]
         hits = [p for p in self.paths
-                if re.search(r"/res/drawable(?:-[^/]+)?/%s\.(?:%s)$" %
-                             (re.escape(name), "|".join(DRAW_EXT)), p, re.I)]
+                if re.search(r"/res/%s(?:-[^/]+)?/%s\.(?:%s)$" %
+                             (kind, re.escape(name), "|".join(DRAW_EXT)), p, re.I)]
         return sorted(hits, key=self._rank)[0] if hits else None
 
     def color(self, ref):
@@ -97,14 +104,21 @@ class Resolver:
             return None
         if ref.startswith("#"):
             return ref
+        if ref.startswith("@android:color/"):
+            return {"white": "#FFFFFFFF", "black": "#FF000000",
+                    "transparent": "#00000000"}.get(ref.rsplit("/", 1)[-1])
         if not ref.startswith("@color/"):
             return None
         name = ref[len("@color/"):]
         if self._colors is None:
             self._colors = {}
-            files = [p for p in self.paths
-                     if re.search(r"/res/values[^/]*/[^/]+\.xml$", p)]
-            for p in sorted(files, key=lambda x: 0 if x.startswith(self.res_prefix) else 1):
+            # 只认 values*/colors.xml 这类文件。**不能**扫 values-*/ 下的所有 xml：
+            # strings_*.xml 有几百个翻译文件，逐个下载解析会让一个 @color/xxx 挂十几分钟
+            # （2026-12-06 卡在 adaway 的 tv_banner.xml，20 分钟只走完 51 个仓库）。
+            files = [p for p in self.paths if COLOR_FILE.search(p)]
+            files.sort(key=lambda x: (0 if x.startswith(self.res_prefix) else 1,
+                                      0 if "/res/values/" in x else 1, x))
+            for p in files[:MAX_COLOR_FILES]:
                 try:
                     root = ET.fromstring(self.read(p).decode("utf-8", "replace"))
                 except Exception:
@@ -115,13 +129,84 @@ class Resolver:
         return self._colors.get(name)
 
 
+def _inline_gradient(path_node, res, vw, vh, gid):
+    """<path><aapt:attr name="android:fillColor"><gradient .../></aapt:attr></path> → SVG def。
+
+    现代 adaptive icon 的背景几乎都用这种内联渐变，只读 android:fillColor 属性会拿到
+    None，退成黑色 —— HydraVPN 那种「黑底黑图」就是这么来的。
+    """
+    grad = None
+    for ch in path_node:
+        # <aapt:attr name="..."> 的 name 是**不带命名空间**的属性，av() 读不到
+        if ch.tag.split("}")[-1] != "attr" or (ch.get("name") or av(ch, "name")) != "android:fillColor":
+            continue
+        for g in ch:
+            if g.tag.split("}")[-1] == "gradient":
+                grad = g
+                break
+    if grad is None:
+        return None
+
+    stops = []
+    for it in grad:
+        if it.tag.split("}")[-1] != "item":
+            continue
+        try:
+            off = float(av(it, "offset", "0"))
+        except ValueError:
+            off = 0.0
+        stops.append((off, _svg_color(res.color(av(it, "color")) or "#000000")))
+    if not stops:
+        stops = [(0.0, _svg_color(res.color(av(grad, "startColor")) or "#000000")),
+                 (1.0, _svg_color(res.color(av(grad, "endColor")) or "#ffffff"))]
+    stop_svg = "".join('<stop offset="%g" stop-color="%s"/>' % (o, c) for o, c in stops)
+
+    kind = av(grad, "type", "linear")
+    ident = "g%d" % gid
+    if kind == "radial":
+        cx = float(av(grad, "centerX", vw / 2) or vw / 2)
+        cy = float(av(grad, "centerY", vh / 2) or vh / 2)
+        r = float(av(grad, "gradientRadius", max(vw, vh) / 2) or max(vw, vh) / 2)
+        return ('<radialGradient id="%s" gradientUnits="userSpaceOnUse" cx="%g" cy="%g" r="%g">'
+                '%s</radialGradient>' % (ident, cx, cy, r, stop_svg))
+    if av(grad, "startX") is not None or av(grad, "endX") is not None:
+        x1, y1 = float(av(grad, "startX", 0) or 0), float(av(grad, "startY", 0) or 0)
+        x2, y2 = float(av(grad, "endX", vw) or vw), float(av(grad, "endY", 0) or 0)
+    else:
+        # 只给了 angle：Android 里 0=左→右、90=下→上，投影到视口对角线
+        a = math.radians(float(av(grad, "angle", "0") or 0))
+        dx, dy = math.cos(a), -math.sin(a)
+        x1, y1 = vw / 2 - dx * vw / 2, vh / 2 - dy * vh / 2
+        x2, y2 = vw / 2 + dx * vw / 2, vh / 2 + dy * vh / 2
+    return ('<linearGradient id="%s" gradientUnits="userSpaceOnUse" x1="%g" y1="%g" x2="%g" y2="%g">'
+            '%s</linearGradient>' % (ident, x1, y1, x2, y2, stop_svg))
+
+
+def _svg_color(s):
+    """Android 的 #AARRGGBB → SVG 认的 rgba()。
+
+    resvg 按 SVG 规范把 8 位 hex 当 #RRGGBBAA，直接用 Android 的写法会得到
+    「几乎全透明」——HydraVPN 图标背景就是这么消失的。
+    """
+    if not s or not str(s).startswith("#"):
+        return s
+    h = str(s)[1:]
+    if len(h) == 8:
+        a = int(h[0:2], 16) / 255.0
+        return "rgba(%d,%d,%d,%.3f)" % (int(h[2:4], 16), int(h[4:6], 16), int(h[6:8], 16), a)
+    if len(h) == 4:
+        a = int(h[0], 16) / 15.0
+        return "rgba(%d,%d,%d,%.3f)" % (int(h[1] * 2, 16), int(h[2] * 2, 16), int(h[3] * 2, 16), a)
+    return s
+
+
 def _svg_of(xml_bytes, res):
     """<vector> → SVG 字符串。只做属性映射，不重写 pathData。"""
     root = ET.fromstring(xml_bytes)
     vw = float(av(root, "viewportWidth") or re.sub(r"\D", "", av(root, "width", "320")) or 320)
     vh = float(av(root, "viewportHeight") or re.sub(r"\D", "", av(root, "height", "180")) or 180)
-    out = ['<svg xmlns="http://www.w3.org/2000/svg" width="%g" height="%g" viewBox="0 0 %g %g">' %
-           (vw, vh, vw, vh)]
+    defs = []
+    out = []
 
     def walk(node):
         for child in node:
@@ -130,9 +215,19 @@ def _svg_of(xml_bytes, res):
                 d = av(child, "pathData")
                 if not d:
                     continue
-                fill = res.color(av(child, "fillColor", "#000000")) or "#000000"
+                # Android 的 path 默认**不填充**；缺 fillColor 时当黑色会糊成一团
+                # （HydraVPN 的图标就是这么变成黑圆块的）。
+                fill = _svg_color(res.color(av(child, "fillColor"))) or "none"
+                g = _inline_gradient(child, res, vw, vh, len(defs) + 1)
+                if g:
+                    defs.append(g)
+                    fill = "url(#g%d)" % len(defs)
                 alpha = av(child, "fillAlpha")
                 extra = ' fill-opacity="%s"' % alpha if alpha else ""
+                stroke = _svg_color(res.color(av(child, "strokeColor")))
+                if stroke:
+                    extra += ' stroke="%s" stroke-width="%s"' % (
+                        stroke, av(child, "strokeWidth", "1"))
                 out.append('<path d="%s" fill="%s"%s/>' % (d, fill, extra))
             elif tag == "group":
                 tx, ty = dp(av(child, "translateX", "0"), 1), dp(av(child, "translateY", "0"), 1)
@@ -149,8 +244,11 @@ def _svg_of(xml_bytes, res):
                 walk(child)
 
     walk(root)
-    out.append("</svg>")
-    return "\n".join(out)
+    head = '<svg xmlns="http://www.w3.org/2000/svg" width="%g" height="%g" viewBox="0 0 %g %g">' % (
+        vw, vh, vw, vh)
+    if defs:
+        head += "<defs>%s</defs>" % "".join(defs)
+    return "\n".join([head] + out + ["</svg>"])
 
 
 def _raster_of(xml_bytes, res, w, h):
@@ -164,7 +262,20 @@ def _raster_of(xml_bytes, res, w, h):
 def _bitmap_of(path, res, w, h):
     raw = res.read(path)
     if path.lower().endswith(".xml"):
-        return _raster_of(raw, res, w, h)
+        # adaptive icon 的背景经常是 <shape>，不能一律当 vector 走 _svg_of（会得到空白）
+        root = ET.fromstring(raw)
+        tag = root.tag.split("}")[-1]
+        if tag == "vector":
+            return _raster_of(raw, res, w, h)
+        if tag == "shape":
+            return _shape_image(root, w, h, res, 2)
+        if tag == "layer-list":
+            img = _layer_list(root, res, 2)
+            return img.resize((w, h), Image.LANCZOS) if img.size != (w, h) else img
+        if tag == "bitmap":
+            p = res.drawable(av(root, "src"))
+            return _bitmap_of(p, res, w, h) if p else None
+        raise ValueError("unsupported drawable root: %s" % tag)
     im = Image.open(io.BytesIO(raw)).convert("RGBA")
     return im.resize((w, h), Image.LANCZOS) if im.size != (w, h) else im
 
@@ -273,17 +384,136 @@ def _layer_list(root, res, scale):
         elif solid is not None:
             color = res.color(av(solid, "color"))
             layer = Image.new("RGBA", (iw, ih), _rgb(color) + (255,)) if color else None
+        elif ref and ref.startswith("@color/"):
+            # <item android:drawable="@color/xxx"/> 是「一块纯色」图层
+            color = res.color(ref)
+            layer = Image.new("RGBA", (iw, ih), _rgb(color) + (255,)) if color else None
         elif path:
             layer = _bitmap_of(path, res, iw, ih)
         else:
             continue
         if layer is None:
             continue
+        # <shape android:shape="oval"> 是圆/椭圆，不是方框；带 <corners> 的矩形要切圆角。
+        # 不处理的话 cleanmytv 那种「navy 底 + 红色圆点」会画成红色方块。
+        if shape is not None:
+            kind = av(shape, "shape", "rectangle")
+            radius = 0
+            corners = shape.find("corners")
+            if corners is not None:
+                radius = min(dp(av(corners, "radius"), scale, 0), min(iw, ih) // 2)
+            if kind == "oval" or radius:
+                mask = Image.new("L", (iw, ih), 0)
+                d = ImageDraw.Draw(mask)
+                if kind == "oval":
+                    d.ellipse([0, 0, iw - 1, ih - 1], fill=255)
+                else:
+                    d.rounded_rectangle([0, 0, iw - 1, ih - 1], radius=radius, fill=255)
+                layer.putalpha(mask)
         canvas.paste(layer, (x, y), layer)
 
     if (W, H) != (OUT_W, OUT_H):
         canvas = canvas.resize((OUT_W, OUT_H), Image.LANCZOS)
     return canvas
+
+
+def _shape_image(shape_root, w, h, res, scale):
+    """单个 <shape> → 图层。oval 是椭圆，带 <corners> 的矩形切圆角。"""
+    solid = shape_root.find("solid")
+    grad = shape_root.find("gradient")
+    if grad is not None:
+        img = _gradient_layer(w, h,
+                              res.color(av(grad, "startColor")) or "#ffffff",
+                              res.color(av(grad, "endColor")) or "#000000",
+                              av(grad, "angle", "0"))
+    elif solid is not None:
+        c = res.color(av(solid, "color"))
+        if not c:
+            return None
+        img = Image.new("RGBA", (w, h), _rgb(c) + (255,))
+    else:
+        return None
+    kind = av(shape_root, "shape", "rectangle")
+    radius = 0
+    corners = shape_root.find("corners")
+    if corners is not None:
+        radius = min(dp(av(corners, "radius"), scale, 0), min(w, h) // 2)
+    if kind == "oval" or radius:
+        mask = Image.new("L", (w, h), 0)
+        d = ImageDraw.Draw(mask)
+        if kind == "oval":
+            d.ellipse([0, 0, w - 1, h - 1], fill=255)
+        else:
+            d.rounded_rectangle([0, 0, w - 1, h - 1], radius=radius, fill=255)
+        img.putalpha(mask)
+    return img
+
+
+def render_icon(paths, xml_path, fetch, out_path, size=256):
+    """把矢量 launcher 图标渲染成 size×size 的 PNG。
+
+    - `<adaptive-icon>`：背景 + 前景各画一层，再裁掉 108dp 画布四周 18dp 安全区
+    - `<vector>`：直接按 viewport 比例渲染到目标尺寸（24dp 的小图标也能放大不糊）
+    """
+    prefix = xml_path.rpartition("/res/")[0]
+    prefix = prefix + "/" if prefix else ""
+    res = Resolver(set(paths), fetch, prefix)
+    data = res.read(xml_path)
+    root = ET.fromstring(data)
+    tag = root.tag.split("}")[-1]
+
+    if tag == "adaptive-icon":
+        canvas = Image.new("RGBA", (108, 108), (0, 0, 0, 0))
+        bg = root.find("background")
+        fg = root.find("foreground")
+        bref = av(bg, "drawable") if bg is not None else None
+        if bref and bref.startswith("@color/"):
+            c = res.color(bref)
+            if c:
+                canvas.paste(Image.new("RGBA", (108, 108), _rgb(c) + (255,)), (0, 0))
+        elif bref:
+            p = res.drawable(bref)
+            if p:
+                canvas.alpha_composite(_bitmap_of(p, res, 108, 108))
+        fref = av(fg, "drawable") if fg is not None else None
+        p = res.drawable(fref) if fref else None
+        if p:
+            canvas.alpha_composite(_bitmap_of(p, res, 108, 108))
+        m = 18          # 108dp 画布里 72dp 是可见安全区
+        canvas = canvas.crop((m, m, 108 - m, 108 - m))
+    elif tag == "vector":
+        canvas = _raster_of(data, res, size, size)
+    elif tag == "layer-list":
+        canvas = _layer_list(root, res, 2)
+    elif tag == "bitmap":
+        # mipmap-anydpi/ic_launcher.xml 常是 <bitmap android:src="@drawable/...">，
+        # 本质还是位图，直接取 src 缩放
+        p = res.drawable(av(root, "src"))
+        if not p:
+            raise ValueError("bitmap without src")
+        canvas = _bitmap_of(p, res, size, size)
+    elif tag == "animated-vector":
+        p = res.drawable(av(root, "drawable"))
+        if not p or not p.endswith(".xml"):
+            raise ValueError("animated-vector without drawable")
+        canvas = _raster_of(res.read(p), res, size, size)
+    elif tag == "shape":
+        canvas = _shape_image(root, size, size, res, 2)
+    else:
+        raise ValueError("unsupported icon root: %s" % tag)
+    if canvas is None:
+        raise ValueError("empty icon")
+    if canvas.size != (size, size):
+        canvas = canvas.resize((size, size), Image.LANCZOS)
+    # 全透明 / 纯白等于没画出来：宁可不要图标，也别在列表里放一个白方块
+    if canvas.split()[3].getextrema()[1] == 0:
+        raise ValueError("blank transparent icon")
+    rgb = canvas.convert("RGB")
+    if all(lo == hi for lo, hi in rgb.getextrema()) and rgb.getextrema()[0][0] >= 240:
+        raise ValueError("blank white icon")
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    canvas.save(out_path, "PNG", optimize=True)
+    return canvas.size
 
 
 def render_banner(paths, xml_path, fetch, out_path, scale=2):
@@ -302,6 +532,26 @@ def render_banner(paths, xml_path, fetch, out_path, scale=2):
         img = _raster_of(data, res, W, H)
     elif tag == "layer-list":
         img = _layer_list(root, res, scale)
+    elif tag == "shape":
+        # 不少仓库的 tv_banner.xml 根节点直接就是 <shape>，没有 layer-list 包一层
+        size = root.find("size")
+        w = dp(av(size, "width"), scale, 0) if size is not None else 0
+        h = dp(av(size, "height"), scale, 0) if size is not None else 0
+        img = _shape_image(root, w or OUT_W, h or OUT_H, res, scale)
+        if img is None:
+            raise ValueError("empty shape banner")
+    elif tag == "inset":
+        # <inset> 只负责把子 drawable 缩进，横幅场景忽略缩进量、按整幅渲染
+        child = next(iter(root), None)
+        ct = child.tag.split("}")[-1] if child is not None else ""
+        if ct == "shape":
+            img = _shape_image(child, OUT_W, OUT_H, res, scale)
+        elif ct == "vector":
+            img = _raster_of(ET.tostring(child), res, OUT_W, OUT_H)
+        else:
+            raise ValueError("unsupported inset child: %s" % ct)
+        if img is None:
+            raise ValueError("empty inset banner")
     else:
         raise ValueError("unsupported banner root: %s" % tag)
     if img.mode == "RGBA":

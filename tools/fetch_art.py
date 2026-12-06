@@ -82,6 +82,14 @@ ICON_RANK = [
     (re.compile(r"(^|/)(ic_launcher|app[-_]?icon|logo)\.(png|webp)$", re.I), 80),
     (re.compile(r"(^|/)icon\.(png|webp)$", re.I), 70),
 ]
+# 矢量图标：位图找不到时退而栅格化。adaptive-icon 是首选（自带背景），
+# 其次是 drawable 里的 ic_launcher / app_icon 矢量。TV-only 应用常常只有矢量图标。
+VECTOR_ICON_RANK = [
+    (re.compile(r"mipmap[^/]*/ic_launcher\.xml$", re.I), 100),
+    (re.compile(r"drawable[^/]*/ic_launcher\.xml$", re.I), 90),
+    (re.compile(r"drawable[^/]*/(app[-_]?icon|ic_app|launcher_icon)\.xml$", re.I), 80),
+    (re.compile(r"drawable[^/]*/logo\.xml$", re.I), 60),
+]
 
 
 # ---------------------------------------------------------------- README 预览图
@@ -250,12 +258,34 @@ def pick_readme_previews(repo, cache_dims, skip=(), limit=3):
     return (wide + square)[:limit], bool(cache_dims.pop("!fail", 0))
 
 
+_RAW_URL = re.compile(
+    r"https?://raw\.githubusercontent\.com/([^/]+)/([^/]+)/(?:refs/heads/)?[^/]+/(.+)", re.I
+)
+
+
+def shot_key(url):
+    """同一张图的不同 ref 写法算同一个键：`.../HEAD/a.png` 与 `.../main/a.png` 是同一张。
+
+    目录里混着两种来源 —— 脚本写 HEAD，人工补的常常写 main（见 §36 的 MyDouyin），
+    只按完整 URL 去重会让同一张图在详情页出现两次。
+    """
+    m = _RAW_URL.match(url)
+    if not m:
+        return url.lower()
+    return "%s/%s/%s" % (m.group(1).lower(), m.group(2).lower(), m.group(3).lower())
+
+
 def merge_shots(front, back):
     """README 图排前面（作者自己挑的展示图），fastlane 截图补后面，去重后截到 5 张。"""
-    out = []
+    out, seen = [], set()
     for u in list(front) + list(back):
-        if u and u not in out:
-            out.append(u)
+        if not u:
+            continue
+        k = shot_key(u)
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(u)
     return out[:MAX_SHOTS]
 
 
@@ -445,6 +475,21 @@ def pick_icon(entries):
     return best[2] if best else None
 
 
+def pick_vector_icon(entries):
+    """位图图标缺失时挑一个矢量图标（adaptive-icon 优先）。返回仓库内路径。"""
+    best = None
+    for e in entries:
+        if e.get("type") != "blob" or not e["path"].lower().endswith(".xml"):
+            continue
+        for rx, rank in VECTOR_ICON_RANK:
+            if rx.search(e["path"]):
+                cand = (rank, -len(e["path"]), e["path"])
+                if best is None or cand > best:
+                    best = cand
+                break
+    return best[2] if best else None
+
+
 # ---------------------------------------------------------------- 抓取
 
 
@@ -563,7 +608,7 @@ def fetch_tree(repo, lim, tries=3):
 
 
 def one(app, lim, rec_in, with_art, force=False, repick=False, readme=False, readme_only=False,
-        banner_from_feature=False):
+        banner_from_feature=False, icon_only=False):
     """返回 (id, patch, rec)。
 
     rec 是这个仓库的缓存记录，**由 worker 拿副本改、交回主线程合并** —— 多线程直接往
@@ -577,9 +622,9 @@ def one(app, lim, rec_in, with_art, force=False, repick=False, readme=False, rea
     repo = app["repo"]
     art = app.get("art") or {}
     rec = copy.deepcopy(rec_in) if rec_in else {}
-    need_shots = False if readme_only else (force or repick or not art.get("shots"))
-    need_banner = with_art and not art.get("banner")
-    need_icon = with_art and not art.get("icon")
+    need_shots = False if (readme_only or icon_only) else (force or repick or not art.get("shots"))
+    need_banner = with_art and not icon_only and not art.get("banner")
+    need_icon = with_art and (force or not art.get("icon"))
     # README 预览图只取一次，结果进缓存；--force 才重取（README 改图不频繁）
     need_readme = readme and (force or "readme" not in rec)
     if not (need_shots or need_banner or need_icon or need_readme):
@@ -631,6 +676,19 @@ def one(app, lim, rec_in, with_art, force=False, repick=False, readme=False, rea
         i = pick_icon(entries)
         if i:
             patch["icon"] = RAW % (repo, urllib.parse.quote(i))
+        else:
+            # 没有位图图标就栅格化矢量图标：TV-only 应用十有八九只给了 ic_launcher.xml
+            v = pick_vector_icon(entries)
+            if v:
+                import vector_banner as VB
+                name = app["id"] + "-icon.png"
+                try:
+                    VB.render_icon([e["path"] for e in entries], v,
+                                   lambda p: fetch_raw_bytes(p, repo),
+                                   os.path.join(ROOT, "data", "art", name))
+                    patch["icon"] = SELF_ART % name
+                except Exception as e:
+                    print("  ! %s 矢量图标失败 %s: %s" % (repo, v, e), file=sys.stderr)
     if sha:
         rec["sha"] = sha
     # 合并而不是覆盖：只跑 --readme 时 patch 里没有 banner/icon，别把旧 patch 冲掉
@@ -663,7 +721,8 @@ def fetch_raw_bytes(path, repo, tries=3):
     raise last
 
 
-def detect_banner_mode(ids=None, write=False, token="", limit=0, top=0, dry_run=False, force=False):
+def detect_banner_mode(ids=None, write=False, token="", limit=0, top=0, dry_run=False, force=False,
+                       workers=4):
     """横幅专项入口：找出仓库里的位图 / 矢量横幅。
 
     默认只报告；`--write` 时把 `<vector>` / `<layer-list>` 横幅栅格化到 data/art/
@@ -687,52 +746,68 @@ def detect_banner_mode(ids=None, write=False, token="", limit=0, top=0, dry_run=
 
     print("横幅检测：%d 个仓库%s%s" % (len(apps), "（写回）" if write else "", "（试跑）" if dry_run else ""))
     n_vec = n_raster = n_wrote = 0
-    for a in apps:
+
+    def plan(a):
+        """worker：取树 → 判矢量/位图 → 需要时渲染 PNG。只碰文件，不动 doc/cache。"""
         if a.get("artSrc") == "overlay":
-            continue
+            return None
         try:
-            sha, entries = fetch_tree(a["repo"], lim)
+            _, entries = fetch_tree(a["repo"], lim)
         except urllib.error.HTTPError as e:
-            print("  ! %-38s HTTP %s" % (a["id"], e.code))
-            continue
+            return a, {"err": "HTTP %s" % e.code}
         except Exception as e:
-            print("  ! %-38s %s" % (a["id"], e))
-            continue
+            return a, {"err": str(e)}
         paths = [e["path"] for e in entries]
         vec = sorted({p for p in paths if VECTOR_BANNER.search(p)})
         raster = pick_banner(entries, allow_feature=True)
         cur = (a.get("art") or {}).get("banner") or ""
         name = a["id"] + "-banner.png"
         self_hosted = "/data/art/" in cur
-        if vec:
-            n_vec += 1
-        if raster:
-            n_raster += 1
-        action = ("已自托管" if self_hosted and not force else
-                  ("栅格化 → " + name if write else "待栅格化")) if vec else (
-            "位图 " + raster.rsplit("/", 1)[-1] if raster else "无素材")
-        print("  %-38s 矢量=%d 位图=%s 当前=%s | %s" %
-              (a["id"], len(vec), "有" if raster else "无", "有" if cur else "无", action))
-
+        info = {"vec": len(vec), "raster": raster, "cur": cur, "name": name,
+                "self_hosted": self_hosted}
         if not (write and vec and (force or not self_hosted)):
-            continue
+            return a, info
         out = os.path.join(ROOT, "data", "art", name)
-
-        def fetch(p, repo=a["repo"]):
-            return fetch_raw_bytes(p, repo)
-
         try:
-            size = VB.render_banner(paths, vec[0], fetch, out)
+            info["size"] = VB.render_banner(
+                paths, vec[0], lambda p, repo=a["repo"]: fetch_raw_bytes(p, repo), out)
         except Exception as e:
-            print("    ! 渲染失败 %s: %s" % (vec[0], e), file=sys.stderr)
-            continue
-        url = SELF_ART % name
-        a.setdefault("art", {})["banner"] = url
-        rec = cache.setdefault(a["repo"], {})
-        rec.setdefault("patch", {})["banner"] = url
-        rec["ts"] = int(time.time())
-        n_wrote += 1
-        print("    ok %dx%d → %s" % (size[0], size[1], name))
+            info["err"] = "渲染失败 %s: %s" % (vec[0], e)
+            return a, info
+        info["url"] = SELF_ART % name
+        return a, info
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = [ex.submit(plan, a) for a in apps]
+        for f in as_completed(futs):
+            got = f.result()
+            if not got:
+                continue
+            a, info = got
+            if "err" in info and "vec" not in info:      # 取树就失败
+                print("  ! %-38s %s" % (a["id"], info["err"]))
+                continue
+            vec, raster, cur = info["vec"], info["raster"], info["cur"]
+            if vec:
+                n_vec += 1
+            if raster:
+                n_raster += 1
+            action = ("已自托管" if info["self_hosted"] and not force else
+                      ("栅格化 → " + info["name"] if write else "待栅格化")) if vec else (
+                "位图 " + raster.rsplit("/", 1)[-1] if raster else "无素材")
+            print("  %-38s 矢量=%d 位图=%s 当前=%s | %s" %
+                  (a["id"], vec, "有" if raster else "无", "有" if cur else "无", action))
+            if info.get("err"):
+                print("    ! %s" % info["err"], file=sys.stderr)
+                continue
+            if not info.get("url"):
+                continue
+            a.setdefault("art", {})["banner"] = info["url"]
+            rec = cache.setdefault(a["repo"], {})
+            rec.setdefault("patch", {})["banner"] = info["url"]
+            rec["ts"] = int(time.time())
+            n_wrote += 1
+            print("    ok %dx%d → %s" % (info["size"][0], info["size"][1], info["name"]))
 
     print("\n完成：矢量横幅 %d，位图候选 %d，写回 %d" % (n_vec, n_raster, n_wrote))
     if write and n_wrote and not dry_run:
@@ -751,14 +826,38 @@ def save_json(path, obj, indent=None):
     os.replace(tmp, path)
 
 
+def default_token():
+    """token 来源：环境变量 > 家目录文件（--token 仍然优先）。
+
+    本机把 PAT 放在 ~/.gh_token 或 ~/.gh_token.txt 里，省得每条命令前 export；
+    读不到就返回空串，退回匿名 60 次/小时。
+    """
+    v = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+    if v:
+        return v
+    home = os.path.expanduser("~")
+    for name in (".gh_token", ".gh_token.txt", ".config/gh_token"):
+        try:
+            with open(os.path.join(home, name), encoding="utf-8") as f:
+                v = f.read().strip()
+        except OSError:
+            continue
+        if v:
+            return v
+    return ""
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=0, help="最多处理多少个仓库（0 = 不限）")
     ap.add_argument("--sample", type=int, default=0, help="按星标取前 N 个做抽样自检")
     ap.add_argument("--top", type=int, default=0, help="只在星标前 N 名里补（重复跑幂等，适合定时任务）")
     ap.add_argument("--ids", nargs="*", default=None, help="只处理这些 id")
+    ap.add_argument("--ids-file", default="", help="从文件读 id（一行一个），上千条时避免命令行超长")
+    ap.add_argument("--vector-icon", action="store_true",
+                    help="只补缺图标的条目：位图找不到就把矢量 ic_launcher 栅格化自托管")
     ap.add_argument("--workers", type=int, default=4)
-    ap.add_argument("--token", default=os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "")
+    ap.add_argument("--token", default=default_token())
     ap.add_argument("--art", action="store_true", help="连空的 banner / icon 一起补")
     ap.add_argument("--shots-only", action="store_true", help="（默认行为）只补截图")
     ap.add_argument("--refresh", action="store_true", help="忽略缓存重新取树")
@@ -777,12 +876,17 @@ def main():
     ap.add_argument("--write", action="store_true", help="配合 --detect-banner 写回目录；--force 可重渲已自托管的")
     args = ap.parse_args()
 
+    if args.ids_file:
+        with open(args.ids_file, encoding="utf-8") as f:
+            extra = [x.strip() for x in f if x.strip()]
+        args.ids = list(args.ids or []) + extra
+
     if args.detect_banner:
         detect_banner_mode(args.ids, args.write, args.token, args.limit, args.top, args.dry_run,
-                           args.force)
+                           args.force, args.workers)
         return
 
-    with_art = args.art and not args.shots_only and not args.readme_only
+    with_art = (args.art or args.vector_icon) and not args.shots_only and not args.readme_only
     readme = args.readme or args.readme_only
     readme_only = args.readme_only
     with open(CATALOG, encoding="utf-8") as f:
@@ -813,6 +917,10 @@ def main():
         need_readme = readme and (args.refresh or args.force or "readme" not in rec)
         if args.readme_only:
             if need_readme:
+                todo.append(a)
+            continue
+        if args.vector_icon:
+            if args.force or not art.get("icon"):
                 todo.append(a)
             continue
         if (not has_shots or repick or need_readme
@@ -881,7 +989,7 @@ def main():
             futs[ex.submit(one, a, lim, cache.get(a["repo"]), with_art,
                            args.force or (args.refresh and readme_only),
                            a["id"] in repick_set, readme, readme_only,
-                           args.banner_from_feature)] = a
+                           args.banner_from_feature, args.vector_icon)] = a
         for f in as_completed(futs):
             a = futs[f]
             try:
