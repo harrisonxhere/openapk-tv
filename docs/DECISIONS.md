@@ -2047,3 +2047,43 @@ prefer last ok mirror: https://ghproxy.imciel.com/
 - 没有做「连续失败 N 次就降级」：现在靠「别的源成功即覆盖」自愈，够用
 - 没有给用户「重置记忆」的开关：设置里切换下载源（自动/直连/镜像）本来就会改变
   候选列表，记忆只在镜像档生效
+
+---
+
+## 46. 收录 FongMi TV 官方版，并标清与 WebHTV 的冲突（2026-12-07）
+
+用户要收 FongMi TV。上游 `FongMi/TV` 只有源码（无 Release、无 tag），官方 APK 发在
+**`FongMi/Release`**（7,899★），所以条目指向后者。
+
+### 46.1 拆包核对
+
+`leanback-arm64_v8a.apk`（5.9.3）：
+
+```
+package com.fongmi.android.tv  versionCode 593  minSdk 24  targetSdk 37
+leanback-launchable-activity: com.fongmi.android.tv.ui.activity.HomeActivity
+native-code: arm64-v8a      cert 7223de1a…
+```
+
+v7a 包同 versionCode 593、同签名。两个都收，`abi` 分别写 arm64-v8a / armeabi-v7a。
+
+### 46.2 冲突是硬性的
+
+`webhtv-webhtv` 的包名同样是 `com.fongmi.android.tv`，签名 `dafec676…`，和官方版**不同**。
+同包名 + 不同签名 → 系统只允许存在一个，覆盖安装必然 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。
+
+处理分三层：
+
+1. **条目文案**：两个条目的 `note` / `desc` 都写明了「同包名不同签名，只能装一个，
+   装之前先卸载另一个」
+2. **不误判「已安装」**：`Device.installedAs` 里已有 `Catalog.sibling()` 判据——装的是
+   WebHTV 时，FongMi 条目会因为证书对不上、sibling 命中而返回 null，显示「安装」而不是「打开」
+3. **不白下 55 MB**：`Installer.start` 新增前置检查，`sibling` 命中直接
+   `Job.Failed(held_sibling)`，把提示提前到点击那一刻，不用等下载完
+   `checkSignature` 才报错；`held_sibling` 文案也改成「同包名、签名不同、只能留一个」
+
+### 46.3 配图
+
+官方 leanback banner 是 `FongMi/TV:app/src/leanback/res/drawable/ic_banner.png`
+（320×180，白底 + 立方体 logo），放大到 640×360 自托管；图标直接用仓库里的
+`mipmap-xxxhdpi/ic_launcher.png`（512，白底圆角 + 立方体）。

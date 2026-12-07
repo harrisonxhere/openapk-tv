@@ -242,6 +242,14 @@ object Installer {
             return
         }
         val targetPkg = apk.pkg ?: app.pkg
+        /* 同包名的另一个条目已经装着（FongMi 官方版 vs WebHTV，签名不同）：
+           覆盖安装必然被系统拒，55 MB 下完再报错太浪费，这里直接拦住。 */
+        Device.installed(appCtx, targetPkg)?.let { inst ->
+            Catalog.sibling(app, inst)?.let { other ->
+                put(app.id, Job.Failed(str(R.string.held_sibling, app.name, other.repo)))
+                return
+            }
+        }
         /* 选中的包和电视上那份不是同一个包名（Aerial lite → standard）：覆盖安装必然被系统
            以 `specified package` 拒绝。这里先问一句，确认后走「卸旧 → 装新」。
            注意判据是「要装的包没装、旧包名装了」——两个都在时按正常更新处理，别误卸。 */
