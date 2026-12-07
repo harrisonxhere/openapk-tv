@@ -2343,6 +2343,8 @@ private fun BoxScope.DetailScreen(
                 )
                 is Job.Migrate -> JobDialog(
                     title = str(if (job.conflict) R.string.conflict_title else R.string.migrate_title),
+                    thumb = if (job.conflict) job.otherIcon else null,
+                    thumbLabel = if (job.conflict) job.otherName else null,
                     body = job.message,
                     note = if (job.conflict) str(R.string.conflict_note) else str(R.string.migrate_note),
                     primary = str(if (job.conflict) R.string.conflict_go else R.string.migrate_go),
@@ -3391,6 +3393,9 @@ private fun JobDialog(
     secondary: String?,
     onSecondary: (() -> Unit)?,
     onDismiss: () -> Unit,
+    /* 冲突弹窗用：把「电视上现在装着的那一个」显示成缩略图 + 名字 */
+    thumb: String? = null,
+    thumbLabel: String? = null,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -3401,38 +3406,69 @@ private fun JobDialog(
                     Box(Modifier.fillMaxSize().background(Color(0xA6000000)))
 
                     Column(
-                        Modifier.width(620.dp)
-                            .cardShadow(RoundedCornerShape(22.dp), 34.dp)
-                            .clip(RoundedCornerShape(22.dp))
+                        Modifier.width(720.dp)
+                            .cardShadow(RoundedCornerShape(24.dp), 34.dp)
+                            .clip(RoundedCornerShape(24.dp))
                             .background(C.Card)
-                            .padding(horizontal = 26.dp, vertical = 26.dp),
+                            .padding(horizontal = 34.dp, vertical = 32.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
-                                Modifier.size(30.dp).background(Color(0x24E7B24C), CircleShape),
+                                Modifier.size(34.dp).background(Color(0x24E7B24C), CircleShape),
                                 contentAlignment = Alignment.Center,
-                            ) { Ico(Icons.Shield, 15.dp, Color(0xFFE7B24C)) }
-                            Spacer(Modifier.width(11.dp))
-                            T(title, 20.sp, weight = FontWeight.Bold, tight = true)
+                            ) { Ico(Icons.Shield, 17.dp, Color(0xFFE7B24C)) }
+                            Spacer(Modifier.width(13.dp))
+                            T(title, 23.sp, weight = FontWeight.Bold, tight = true)
                         }
-                        Spacer(Modifier.height(12.dp))
-                        T(body, 12.5.sp, color = C.Fg2, line = 1.65f)
+                        if (thumb != null) {
+                            val bmp = art(thumb, 240)
+                            Row(
+                                Modifier.padding(top = 20.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier.size(104.dp, 59.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(C.Fg.copy(alpha = 0.07f)),
+                                ) {
+                                    if (bmp != null) {
+                                        Image(
+                                            bmp, null, Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop,
+                                            filterQuality = FilterQuality.High,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(15.dp))
+                                Column {
+                                    T(str(R.string.conflict_installed), 12.5.sp, color = C.Fg3)
+                                    Spacer(Modifier.height(4.dp))
+                                    T(
+                                        thumbLabel.orEmpty(), 18.sp, weight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(20.dp))
+                        T(body, 15.sp, color = C.Fg2, line = 1.8f)
                         if (note != null) {
-                            Spacer(Modifier.height(10.dp))
-                            T(note, 12.sp, color = C.Fg3, line = 1.55f)
+                            Spacer(Modifier.height(14.dp))
+                            T(note, 13.5.sp, color = C.Fg3, line = 1.7f)
                         }
-                        Spacer(Modifier.height(24.dp))
+                        Spacer(Modifier.height(30.dp))
 
                         val focus = remember { FocusRequester() }
                         LaunchedEffect(Unit) { delay(120); runCatching { focus.requestFocus() } }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             DarkBtn(
                                 primary, Modifier.weight(1f),
-                                requester = focus, dot = false, onClick = onPrimary,
+                                requester = focus, dot = false,
+                                height = 52.dp, textSize = 14.5.sp, onClick = onPrimary,
                             )
                             if (secondary != null) GhostBtn(
                                 secondary, null,
-                                modifier = Modifier.weight(1f), height = 46.dp,
+                                modifier = Modifier.weight(1f), height = 52.dp,
                                 onClick = { onSecondary?.invoke() },
                             )
                         }
@@ -3482,13 +3518,15 @@ private fun DarkBtn(
     requester: FocusRequester? = null,
     /** 左侧那个深色圆底座（放图标或进度环）。纯文字按钮（弹窗里的确认键）传 false，否则是个空点 */
     dot: Boolean = true,
+    height: androidx.compose.ui.unit.Dp = 46.dp,
+    textSize: androidx.compose.ui.unit.TextUnit = 13.sp,
     onClick: () -> Unit,
 ) {
     /* 禁用时不进焦点链、按了也不响应。以前只是把文字调淡，焦点照样能落上来、OK 照样跑 onClick ——
        「更新全部 · 0 款」点一下就提示「已加入 0 个更新任务」 */
     Focusable({ if (enabled) onClick() }, modifier.focusProperties { canFocus = enabled }, requester) { f ->
         Row(
-            Modifier.fillMaxWidth().height(46.dp).ring(f, 13.dp, 1.01f)
+            Modifier.fillMaxWidth().height(height).ring(f, 13.dp, 1.01f)
                 .background(
                     when {
                         f -> C.BtnBg.copy(alpha = 0.92f)
@@ -3513,7 +3551,7 @@ private fun DarkBtn(
                 }
                 Spacer(Modifier.width(8.dp))
             }
-            T(text, 13.sp, color = C.BtnFg.copy(alpha = if (enabled) 1f else 0.5f), weight = FontWeight.SemiBold, maxLines = 1)
+            T(text, textSize, color = C.BtnFg.copy(alpha = if (enabled) 1f else 0.5f), weight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }

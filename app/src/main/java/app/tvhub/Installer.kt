@@ -54,7 +54,14 @@ sealed interface Job {
      * [conflict] 是另一种情况：同包名、不同签名的两个条目（FongMi 官方版 vs WebHTV），
      * 系统同样只允许留一个，走的是同一套「卸载 → 自动接着装」的流程，只是文案不同。
      */
-    data class Migrate(val message: String, val oldPkg: String, val conflict: Boolean = false) : Job
+    data class Migrate(
+        val message: String,
+        val oldPkg: String,
+        val conflict: Boolean = false,
+        /* 冲突时把「电视上现在装着的那一个」带进对话框，给用户看图标和名字 */
+        val otherName: String? = null,
+        val otherIcon: String? = null,
+    ) : Job
 }
 
 object Installer {
@@ -252,6 +259,8 @@ object Installer {
                 put(app.id, Job.Migrate(
                     str(R.string.conflict_body, other.name, other.repo, app.name),
                     targetPkg, conflict = true,
+                    otherName = other.name,
+                    otherIcon = other.art.banner ?: other.art.icon,
                 ))
                 return
             }

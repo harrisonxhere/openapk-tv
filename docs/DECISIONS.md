@@ -2090,3 +2090,14 @@ v7a 包同 versionCode 593、同签名。两个都收，`abi` 分别写 arm64-v8
 官方 leanback banner 是 `FongMi/TV:app/src/leanback/res/drawable/ic_banner.png`
 （320×180，白底 + 立方体 logo），放大到 640×360 自托管；图标直接用仓库里的
 `mipmap-xxxhdpi/ic_launcher.png`（512，白底圆角 + 立方体）。
+### 46.4 冲突弹窗（2026-12-07 晚）
+
+第一版只有一行文字 + 「关闭」，用户要求两件事，都做了：
+
+- **显示被替换的那个应用**：`Job.Migrate` 多带 `otherName` / `otherIcon`，对话框在标题下
+  渲染 104×59 的缩略图（优先 banner）+「电视上现在装的是 / FongMi TV」
+- **排版放大**：宽度 620→720dp，内边距 26→34/32，标题 20→23sp，正文 12.5→15sp
+  （行高 1.65→1.8），备注 12→13.5sp，按钮高度 46→52dp、字号 13→14.5sp
+  （`DarkBtn` 新增 `height` / `textSize` 参数，默认值不变，其它调用点不受影响）
+
+正文同时去掉和缩略图重复的「这台电视上装的是 X」，只保留「它和要装的 Y 包名相同…」。
