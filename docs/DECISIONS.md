@@ -1959,3 +1959,26 @@ README 预览图通道已耗尽（1929 个缺截图的条目里只有 22 个没�
 
 `shots` 保持仓库原图（landing / annotations / tts / 两张手机截图），`feature` 仍是
 fastlane 的 featureGraphic —— 详情页大图优先用截图，不受影响。
+
+---
+
+## 43. OrionTV 的桌面卡片与横幅（2026-12-07）
+
+用户对比电视桌面和目录里的 OrionTV，问为什么长得不一样。查过 APK 之后：
+
+- APK **确实声明了** `android:banner`，资源是 `drawable/tv_banner`（`res/gU.png`，400×240），
+  内容是**整块绿色 + 白色 A + 小圆点**
+- 但电视桌面没用这张 banner，而是按图标主色生成了**深绿卡片**（采样 `#213A2E`），
+  把绿色方形图标（`#00BB5E`）居中放进去
+
+所以两边不一样不是配错图：目录里原来根本没有 banner，卡片走 `NameCard` 兜底，
+把 1024 的方形图标按 16:9 裁着铺满，看起来就是「放大的绿色方块」。
+
+### 43.1 处理
+
+`data/art/orion-lib-oriontv-banner.png`：640×360，底色按桌面卡片采样做深绿渐变，
+中间放图标（62% 高度、16% 圆角、带投影），和桌面上看到的一致。图标本身不动
+（`assets/images/icon.png`，绿色方形），它和桌面卡片里那块小方图是同一张。
+
+仓库 `assets/tv_icons/icon-*.png` 里还有几张 5:3 的 TV 图（800×480 那张是深藏青 + 白 A），
+但和 APK 里实际用的 `tv_banner` 不是同一版，没有采用。
