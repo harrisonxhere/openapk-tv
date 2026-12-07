@@ -93,9 +93,9 @@
     <string name="self_pkg_changed_manual">Package changed to %1$s — uninstall this app, then install the downloaded APK again.</string>
     <string name="held_key_changed">This file is signed with a different key than the one OpenAPK TV recorded for %1$s. Held for review.</string>
     <string name="conflict_installed">Currently installed</string>
-    <string name="conflict_title">Only one build can stay</string>
-    <string name="conflict_body">It uses the same package name as %3$s but a different signature, so Android cannot overwrite it. Continuing uninstalls it first, then installs this one.</string>
-    <string name="conflict_note">Uninstalling clears the other build settings and history. The install continues automatically afterwards.</string>
+    <string name="conflict_title">Package conflict</string>
+    <string name="conflict_body">Same package name as %1$s, different signature. Only one can stay.</string>
+    <string name="conflict_note">Uninstalling clears its settings and history.</string>
     <string name="conflict_go">Uninstall and install</string>
     <string name="held_sibling">This TV already has %1$s from %2$s — same package name, different signature, so only one can stay. Uninstall it first.</string>
     <string name="held_other_build">The %1$s on this TV came from someone else\'s build. Android won\'t update it with this file.</string>
