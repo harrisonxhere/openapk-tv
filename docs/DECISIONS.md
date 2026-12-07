@@ -1831,3 +1831,93 @@ maripànaTokana 5→3、AnstelleTV 5→3、OpenAPK TV 5→3、MyDouyin 5→4。
 `--limit 10`：Lantern、CloudStream 各补到 1 张截图；
 `--readme-only --limit 50`：HaloTV 补 4 张、MyDouyin 补到 5 张（去重后 4）。
 限额消耗 0 —— 全部命中缓存，没有打 API。
+
+---
+
+## 40. 收录 ApexDrama（2026-12-07）
+
+用户要求把 `Sxuan-Coder/open-apex-drama` 加进目录。前一天核查后原本没加，这次按用户
+明确要求收录，第 3,590 条。
+
+### 40.1 判据比 BT 还弱一档，必须写清楚
+
+拆 `ApexDrama-v1.8.2-arm64-v8a.apk`（Flutter，`com.apex.apexduanju`）：
+
+```
+sdkVersion:'24'  targetSdkVersion:'36'
+launchable-activity: com.apex.apexduanju.MainActivity
+uses-feature: android.hardware.faketouch      # 要求触摸屏
+```
+
+没有 `LEANBACK_LAUNCHER`、没有 `android.software.leanback`、APK 里没有 `tv_banner`
+资源、仓库也没有 TV 截图。所以它**不是** TV 应用，连 §32 的 BT 都不如（BT 至少有
+tv banner + 强制横屏 + 横屏截图）。
+
+实测在 1080p 电视上能跑：Flutter 的响应式布局把界面摊成横屏网格，遥控方向键能移焦点，
+但搜索输入得接鼠标。收它的理由只有「用户要」，`desc` 里把这层边界写明了，别让下载的人
+以为是电视专用版。
+
+### 40.2 两个 ABI 包的 versionCode 不一样
+
+| 产物 | ABI | versionCode | minSdk | 体积 |
+|---|---|---|---|---|
+| `ApexDrama-v1.8.2-arm64-v8a.apk` | arm64-v8a | 2182 | 24 | 42.7 MB |
+| `ApexDrama-v1.8.2-armeabi-v7a.apk` | armeabi-v7a | 1182 | 24 | 39.6 MB |
+
+Flutter `--split-per-abi` 的惯例（32 位 +1000、64 位 +2000）。顶层 `versionCode` 取
+arm64 的 2182。`needsInstall()` 先比 `versionName`（两边都是 1.8.2 → 相等），只有解析
+不出数字才退回 `versionCode`，所以 32 位设备装完 1182 不会一直提示「更新」。
+`pickApk()` 靠 `abiRank()` 按 `Build.SUPPORTED_ABIS` 排序，32 位设备上 arm64 排 99、
+v7a 排 0，不会选错。
+
+### 40.3 配图
+
+- `icon`：`assets/images/logo-transparent-sizes/logo-transparent-512.png`（爆米花吉祥物，透明底）
+- `banner`：仓库没有横幅，从 `docs/screenshots/desktop-home.jpg`（480×320）裁掉 Windows
+  标题栏和左侧图标栏，再中心裁 16:9，放大到 640×360 自托管到 `data/art/`
+- `shots`：`docs/screenshots/desktop-{home,detail,player,rank}.jpg` 四张，**只有 480×320**，
+  详情页会偏软；mobile-* 是 360×800 竖图，没要
+
+分类 `room=Streaming` / `group=video` / `sub=Streaming`，与 BT、MyDouyin 同类。
+
+---
+
+## 41. 矢量横幅/图标：为什么在构建期栅格化（2026-12-07）
+
+用户问过「XML 必须要转换吗，不能直接渲染吗」。结论是：能，但不该。
+
+### 41.1 客户端渲染的代价
+
+`art.banner` 是 URL，Coil 只认位图；`tv_banner.xml` 是 drawable 资源，不是图片格式。
+要在客户端渲染得实现：`<vector>` 的 pathData / group 变换 / clip-path，`<layer-list>`
+的层叠与 gravity 摆位，`<bitmap android:src="@drawable/...">` 的递归取文件（还要再发请求），
+`?attr/` 的主题取值，dp→px 与 density 选择，外加不可信 XML 的防护。等于把
+`tools/vector_banner.py` 搬进 Kotlin，而且从「一次转换」变成「每个条目首屏多几次往返」。
+
+TV 横幅固定 640×360、图标 256×256，没有「跟随主题」或「无限缩放」的需求，不值。
+
+### 41.2 全量补图结果（2026-12-06 夜）
+
+| 项 | 之前 | 之后 |
+|---|---|---|
+| banner | 1533 | 2188 |
+| icon | 2555 | 3249 |
+| 有截图的条目 | 1351 | 1660 |
+| 截图张数 | 3350 | 4512 |
+| 三项齐全 | 538 | 997 |
+
+`data/art` 新增 893 张 PNG（13 MB）。458 个仓库的矢量横幅、423 个矢量图标是这轮栅格化来的。
+README 预览图通道已耗尽（1929 个缺截图的条目里只有 22 个没探过），剩余缺口是仓库真的没素材。
+
+### 41.3 渲染器踩的坑（都已修）
+
+1. `@color/xxx` 解析会把 `values-*/*.xml` 全部下载（几百个 `strings_*.xml`），一个横幅挂
+   十几分钟 → 只读 `values*/colors.xml`，最多 12 个文件
+2. `<aapt:attr name="android:fillColor">` 内联渐变不认 → 生成 SVG `<defs>`；注意 `name`
+   属性不带命名空间，`av()` 读不到
+3. Android `#AARRGGBB` 直接给 SVG 会被当 `#RRGGBBAA`（几乎全透明）→ `_svg_color()` 转 rgba()
+4. path 缺 `fillColor` 时默认填黑是错的（Android 默认不填充）→ 改 none，并补 stroke
+5. `<shape android:shape="oval">` / `<corners>` 画成方框 → 加 mask
+6. 自适应图标背景常是 `<shape>`，`_bitmap_of` 只认 vector → 按根节点分发
+7. `<item android:drawable="@color/x">` 纯色图层、`@android:color/white` 解析不到 → 补上
+8. 空白守卫：全透明/纯白图标直接报错，不写 URL（清掉 12 个历史空白图标）
