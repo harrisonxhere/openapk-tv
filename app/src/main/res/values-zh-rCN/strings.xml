@@ -94,6 +94,10 @@
     <string name="self_pkg_changed">包名已变为 %1$s，已交给系统安装器安装；装好后请卸载旧版。</string>
     <string name="self_pkg_changed_manual">包名已变为 %1$s，无法覆盖升级。请卸载本应用后再安装已下载的 APK。</string>
     <string name="held_key_changed">此文件的签名密钥与 OpenAPK TV 为 %1$s 记录的不一致，已暂停更新等待确认。</string>
+    <string name="conflict_title">两个版本只能留一个</string>
+    <string name="conflict_body">这台电视上装的是 %1$s（%2$s），它和要装的 %3$s 包名相同、签名不同，系统不允许覆盖安装。继续会先卸载它，再装这个版本。</string>
+    <string name="conflict_note">卸载会清掉原来那个应用的设置和观看记录，卸载完成后会自动接着装。</string>
+    <string name="conflict_go">卸载并安装</string>
     <string name="held_sibling">这台电视上装的是同包名的 %2$s（%1$s），签名不同，两个只能留一个。请先卸载它，再装这个版本。</string>
     <string name="held_other_build">这台电视上的 %1$s 来自其他人的构建版本，Android 不会用此文件更新它。</string>
     <string name="held_title">更新已暂停</string>

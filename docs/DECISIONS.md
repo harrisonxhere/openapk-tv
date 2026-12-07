@@ -2078,9 +2078,12 @@ v7a 包同 versionCode 593、同签名。两个都收，`abi` 分别写 arm64-v8
    装之前先卸载另一个」
 2. **不误判「已安装」**：`Device.installedAs` 里已有 `Catalog.sibling()` 判据——装的是
    WebHTV 时，FongMi 条目会因为证书对不上、sibling 命中而返回 null，显示「安装」而不是「打开」
-3. **不白下 55 MB**：`Installer.start` 新增前置检查，`sibling` 命中直接
-   `Job.Failed(held_sibling)`，把提示提前到点击那一刻，不用等下载完
-   `checkSignature` 才报错；`held_sibling` 文案也改成「同包名、签名不同、只能留一个」
+3. **不白下 55 MB，且能一键换过去**：`Installer.start` 新增前置检查，`sibling` 命中
+   直接进 `Job.Migrate(conflict = true)`，把提示提前到点击那一刻，不用等下载完
+   `checkSignature` 才报错。对话框两个键：「卸载并安装」/「关闭」——前者复用换包名
+   那条 `uninstallThenInstall()`（卸载 → 等 `PACKAGE_REMOVED` → 自动接着装），
+   不会只给一个「关闭」让用户自己去设置里卸。
+   `held_sibling` 文案也改成「同包名、签名不同、只能留一个」，作为下载后兜底
 
 ### 46.3 配图
 

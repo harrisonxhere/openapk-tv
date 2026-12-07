@@ -2342,10 +2342,10 @@ private fun BoxScope.DetailScreen(
                     onDismiss = { Installer.clear(app.id) },
                 )
                 is Job.Migrate -> JobDialog(
-                    title = str(R.string.migrate_title),
+                    title = str(if (job.conflict) R.string.conflict_title else R.string.migrate_title),
                     body = job.message,
-                    note = str(R.string.migrate_note),
-                    primary = str(R.string.migrate_go),
+                    note = if (job.conflict) str(R.string.conflict_note) else str(R.string.migrate_note),
+                    primary = str(if (job.conflict) R.string.conflict_go else R.string.migrate_go),
                     onPrimary = { Installer.uninstallThenInstall(ctx, app, job.oldPkg) },
                     secondary = str(R.string.held_close),
                     onSecondary = { Installer.clear(app.id) },

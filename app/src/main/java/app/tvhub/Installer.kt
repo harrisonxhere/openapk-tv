@@ -50,8 +50,11 @@ sealed interface Job {
     /**
      * 上游换过包名，电视上装的是旧包名的那一份：Android 不允许跨包名覆盖安装，
      * 只能先卸旧再装新。等用户确认（卸载会丢掉旧版的设置）。
+     *
+     * [conflict] 是另一种情况：同包名、不同签名的两个条目（FongMi 官方版 vs WebHTV），
+     * 系统同样只允许留一个，走的是同一套「卸载 → 自动接着装」的流程，只是文案不同。
      */
-    data class Migrate(val message: String, val oldPkg: String) : Job
+    data class Migrate(val message: String, val oldPkg: String, val conflict: Boolean = false) : Job
 }
 
 object Installer {
@@ -246,7 +249,10 @@ object Installer {
            覆盖安装必然被系统拒，55 MB 下完再报错太浪费，这里直接拦住。 */
         Device.installed(appCtx, targetPkg)?.let { inst ->
             Catalog.sibling(app, inst)?.let { other ->
-                put(app.id, Job.Failed(str(R.string.held_sibling, app.name, other.repo)))
+                put(app.id, Job.Migrate(
+                    str(R.string.conflict_body, other.name, other.repo, app.name),
+                    targetPkg, conflict = true,
+                ))
                 return
             }
         }
