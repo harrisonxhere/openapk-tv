@@ -1976,9 +1976,11 @@ fastlane 的 featureGraphic —— 详情页大图优先用截图，不受影响
 
 ### 43.1 处理
 
-`data/art/orion-lib-oriontv-banner.png`：640×360，底色按桌面卡片采样做深绿渐变，
-中间放图标（62% 高度、16% 圆角、带投影），和桌面上看到的一致。图标本身不动
-（`assets/images/icon.png`，绿色方形），它和桌面卡片里那块小方图是同一张。
+一开始按桌面卡片复刻了一张深绿版，用户要求直接用仓库那张绿色的，最终采用官方图：
 
-仓库 `assets/tv_icons/icon-*.png` 里还有几张 5:3 的 TV 图（800×480 那张是深藏青 + 白 A），
-但和 APK 里实际用的 `tv_banner` 不是同一版，没有采用。
+- `assets/tv_icons/icon-400x240.png` 是**唯一一张绿色版**（400×240），
+  与 APK 里 `drawable/tv_banner` 同款；其余 800×480 / 1280×768 / 1920×720 / 3840×1440
+  全是深藏青 `#000018` + 白 A
+- `data/art/orion-lib-oriontv-banner.png`：从 400×240 居中裁到 16:9（400×225，上下各去 7px；
+  logo bbox 是 x104-294 / y34-208，不会切到），再放大到 640×360
+- 图标仍用 `assets/images/icon.png`（绿色方形，与桌面卡片里那块小方图同一张）
