@@ -2174,3 +2174,27 @@ banner: res/OA.png             (640×360，深底 + 图标 + Couch TV 字标)
 
 `note` 里写明「APK 内的应用名是 Couch TV，仓库叫 couch-tv，早期条目名误写成 Home」，
 搜索 Home 也能靠描述命中。
+
+---
+
+## 49. 另一个 Home：Ansub/tv-detox（2026-12-07）
+
+用户在修完 Couch TV 之后说「还有一个 tv-detox，也叫 home」。拆了
+`Ansub/tv-detox` 的 `tvhome.apk`（v1.5.7，54 KB）：
+
+```
+package com.ansub.tvhome  versionCode 20
+application-label: 'Home'          ← 这个名字是对的，没写错
+icon: drawable-anydpi-v26/icon.xml  → 背景 #1C1C1E + 白色房子描边
+banner: drawable/banner.xml         → 320×180，同款深底 + 白房子
+```
+
+所以条目名 Home 保持不变，真正有问题的是**配图**：
+
+- 原来没有 `icon` 字段（列表里走的是自绘横幅）
+- 横幅是早期管线从 `banner.xml` 渲染的，**只剩 fill 丢了 stroke**：
+  渲出来是粉底 + 黑色实心房子，和 APK 里那个「深底白线房子」完全不是一张图
+
+处理：按 XML 里的 pathData / strokeWidth / strokeColor 重画 512 图标和 640 横幅，
+自托管为 `ansub-tv-detox-icon.png` / `ansub-tv-detox-banner-v2.png`（换名避开缓存），
+`desc` 末尾补一句「APK 里就叫 Home，仓库是 Ansub/tv-detox，和 Couch TV 是两回事」。
