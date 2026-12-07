@@ -2145,3 +2145,32 @@ if (ratio >= 0.7 && attempt < 2) { attempt++; delay(500ms * attempt); continue }
 **没有实测到「80% 断流」这个场景**：模拟器上没法稳定制造这种失败（试过在下载中
 掐网络，但 UI 自动化在搜索页老是误触屏幕键盘，没跑到下载那一步）。成功路径也没重跑，
 改动只是把原来的 for 体包了一层 while，编译通过、逻辑与旧版一致。
+
+---
+
+## 48. Couch TV 的条目名和图标是错的（2026-12-07）
+
+用户反馈：首页「最近更新」里那个叫 **Home** 的应用，装完显示 **Couch TV**，图标也不对。
+
+查 `Seagey/couch-tv` 的 APK（`couch-tv-home.apk`，v0.13.35）：
+
+```
+package app.couchtv.launcher  versionCode 51
+application-label: 'Couch TV'
+application-icon: res/CF.xml   (adaptive, 32×32 矢量：橙底 #F2441B + 沙发)
+banner: res/OA.png             (640×360，深底 + 图标 + Couch TV 字标)
+```
+
+三处都错：
+
+| 项 | 原来 | 现在 |
+|---|---|---|
+| `name` | Home | Couch TV |
+| `icon` | `lg/app/icon.png`（80×80，一张几乎全灰的远程器草图，不是 launcher 图标） | 自托管 512，按 APK 里的矢量重绘 |
+| `banner` | `docs/screens/banner.png` | 自托管 640×360，直接取 APK 的 `res/OA.png` |
+
+顺带把版本从 v0.13.8 / code 24 / 29.7 MB 更新到 v0.13.35 / code 51 / 39.0 MB
+（catalog 停在打包那天，更新索引那边早就是新的）。
+
+`note` 里写明「APK 内的应用名是 Couch TV，仓库叫 couch-tv，早期条目名误写成 Home」，
+搜索 Home 也能靠描述命中。
