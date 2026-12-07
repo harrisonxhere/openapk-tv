@@ -4047,23 +4047,27 @@ private fun hsv(h: Float, s: Float, v: Float): Color =
 
 @Composable
 fun AppIcon(app: App, size: Dp, modifier: Modifier = Modifier) {
-    val url = app.art.icon
-    val bmp = art(url, 192)
-    /* 确实没有图标（没填 / 下挂了）就整块留空：行内右侧已有应用名 */
+    /* 列表里统一用横幅（16:9）：方形图标在 60dp 行高里只有 34dp 见方，
+       信息量比横幅差一截。没有横幅时才退回图标，按 16:9 居中裁切。 */
+    val url = app.art.banner ?: app.art.icon
+    val bmp = art(url, 480)
     val absent = remember(url, Images.epoch) { url == null || Images.knownBad(url) }
+    val w = size * 16f / 9f
     if (absent) {
-        Box(modifier.size(size))
+        Box(modifier.size(w, size))
         return
     }
     val appear by animateFloatAsState(if (bmp != null) 1f else 0f, tween(180), label = "appIconIn")
     Box(
-        modifier.size(size).clip(tileShape(size))
+        modifier.size(w, size).clip(tileShape(size))
             .background(C.Fg.copy(alpha = 0.07f)),
         contentAlignment = Alignment.Center,
     ) {
-        /* 裁留白 + 按面积归一，行与行的图标视觉尺寸才一致 */
         if (bmp != null) {
-            FitIcon(bmp, size, fill = 0.86f, modifier = Modifier.graphicsLayer { alpha = appear })
+            Image(
+                bmp, null, Modifier.fillMaxSize().graphicsLayer { alpha = appear },
+                contentScale = ContentScale.Crop, filterQuality = FilterQuality.High,
+            )
         }
     }
 }
