@@ -1927,3 +1927,35 @@ README 预览图通道已耗尽（1929 个缺截图的条目里只有 22 个没�
 6. 自适应图标背景常是 `<shape>`，`_bitmap_of` 只认 vector → 按根节点分发
 7. `<item android:drawable="@color/x">` 纯色图层、`@android:color/white` 解析不到 → 补上
 8. 空白守卫：全透明/纯白图标直接报错，不写 URL（清掉 12 个历史空白图标）
+
+---
+
+## 42. Readest 的电视卡片与配图（2026-12-07）
+
+用户在电视桌面上看到 Readest 是「棕金渐变底 + 浅色书本」，问这个图标在哪。结论：
+**APK 里没有这张图**，是启动器合成的。
+
+### 42.1 卡片怎么来的
+
+`com.bilingify.readest` 有 `leanback-launchable-activity`，所以电视桌面会出卡片；
+但它没有 `android:banner`，桌面就拿 adaptive icon 拼：
+
+- 底色：启动器按图标主色算出的渐变（棕金，不是 APK 里的资源）
+- 图案：`ic_launcher_monochrome` 单色层，灰度书本 + 书签
+
+源文件在仓库 `apps/readest-app/src-tauri/icons/android/mipmap-xxxhdpi/ic_launcher_monochrome.png`
+（192×192，模式 `LA`）。同目录的 `ic_launcher.png` / `ic_launcher_foreground.png` 是彩色细节版
+（米白书页 + 棕书脊），跟桌面卡片不是一套。
+
+### 42.2 目录改成同一套视觉
+
+原来 `art.icon` 用 `fastlane/.../images/icon.png`（透明底彩色书），放进列表会被应用按主色
+配一块浅底，和桌面卡片不一致。改成自托管：
+
+- `data/art/readest-readest-tv-icon.png`：512×512，渐变 `#C99333 → #8B5A14`，
+  单色层按 72/108 安全区居中
+- `data/art/readest-readest-banner.png`：640×360，同一渐变 + 左上柔光，右侧书本，
+  左侧 `Readest` 字标 + 「电子书阅读器 · EPUB / PDF」
+
+`shots` 保持仓库原图（landing / annotations / tts / 两张手机截图），`feature` 仍是
+fastlane 的 featureGraphic —— 详情页大图优先用截图，不受影响。
