@@ -2221,3 +2221,25 @@ banner: drawable/banner.xml         → 320×180，同款深底 + 白房子
 
 顺带确认：横幅加载完以后那块显示的是 640×360 的深底 banner（`#1C1C1E` + 白房子），
 和用户给的真实截图一致。
+
+---
+
+## 51. DumbTV 的横幅与图标（2026-12-07）
+
+条目原来只有一条 `banner`，指向仓库的 `docs/assets/social-preview.png`（1280×640，2:1），
+没有 `icon`。拆 `dumbtv-home.apk`（launcher-v1.13，144 KB）：
+
+```
+package tv.dumbtv.home   versionCode 14   label 'dumbtv'
+icon: drawable/icon.xml    48×48 矢量：深底 #111214 + 白框电视 + 蓝底座 #3D8BFF
+banner: drawable/banner.xml 320×180 矢量：同款，但只有电视轮廓、没有字
+```
+
+处理：
+
+- **icon**：按 `icon.xml` 的 pathData 重画 512（深底圆角方块 + 白框 + 蓝条）
+- **banner**：APK 里那张矢量横幅太空（只有一个轮廓），改用仓库的 `social-preview.png`——
+  它是有 logo、标语和电视插画的正式卡片。1280×640 是 2:1，补边到 16:9：
+  用首行/末行像素向上/下延伸 40px（背景是渐变色，平铺会有接缝，取行扩展才无缝），
+  再缩到 640×360
+- 版本顺带从 launcher-v1.11 / code 12 / 127 KB 更新到 launcher-v1.13 / code 14 / 144 KB
