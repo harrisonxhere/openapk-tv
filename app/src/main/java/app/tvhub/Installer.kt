@@ -381,37 +381,59 @@ object Installer {
             // but a half-downloaded .part is kept across candidates/retries so a
             // flaky TV network can resume instead of starting over every time.
             val candidates = Mirror.candidates(apk.url)
+            /* 已经下到多少字节。**不能用 .part 的长度**：分片下载会把文件预分配到全长，
+               长度从第一秒起就等于总大小。只能记进度回调里的值。 */
+            val got = java.util.concurrent.atomic.AtomicLong(0)
             for ((i, candidate) in candidates.withIndex()) {
                 token.check()
                 val next = candidates.getOrNull(i + 1)
-                try {
-                    fetchApk(ctx, candidate, part, apk.size, token, progress)
-                    token.check()
-                    if (!part.renameTo(file)) throw IOException(str(R.string.err_save))
-                    /* 记住这个源：下次直接把它排到第一位，别再从头试一遍 */
-                    Mirror.recordOk(candidate)
-                    meta.delete()
-                    return@withContext
-                } catch (e: Cancelled) {
-                    throw e
-                } catch (e: RangeUnsupported) {
-                    /* 这个源的分片走不通。**不在同源退回单流**：gh.ddlc.top / ghproxy.imciel.com
-                      这类源分片能跑 3–5 MB/s、普通 GET 却会卡满 60 s（2026-12-03 实测），
-                      硬退单流等于把 6 秒的看门狗换成 60 秒的读超时。直接换下一个候选：
-                      快源留给分片，全场景源（gh-proxy.org）留给单流。 */
-                    token.check()   /* 断连后的异常别被当成「这个源不行」再换源 */
-                    sawRangeUnsupported = true
-                    part.delete()
-                    meta.delete()
-                    lastFailure = e.message
-                    if (next != null) toastSwitch(candidate, next)
-                } catch (e: Exception) {
-                    /* 取消会主动 disconnect，read 抛 SocketException 落到这里。
-                       不 token.check() 的话会被当成网络失败，继续试下一个源，
-                       还弹「已切换下载源」——用户刚点完取消就看到换源提示。 */
-                    token.check()
-                    lastFailure = e.message
-                    if (next != null) toastSwitch(candidate, next)
+                var attempt = 0
+                while (true) {
+                    try {
+                        fetchApk(ctx, candidate, part, apk.size, token) { d, t ->
+                            got.set(d)
+                            progress(d, t)
+                        }
+                        token.check()
+                        if (!part.renameTo(file)) throw IOException(str(R.string.err_save))
+                        /* 记住这个源：下次直接把它排到第一位，别再从头试一遍 */
+                        Mirror.recordOk(candidate)
+                        meta.delete()
+                        return@withContext
+                    } catch (e: Cancelled) {
+                        throw e
+                    } catch (e: RangeUnsupported) {
+                        /* 这个源的分片走不通。**不在同源退回单流**：gh.ddlc.top / ghproxy.imciel.com
+                          这类源分片能跑 3–5 MB/s、普通 GET 却会卡满 60 s（2026-12-03 实测），
+                          硬退单流等于把 6 秒的看门狗换成 60 秒的读超时。直接换下一个候选：
+                          快源留给分片，全场景源（gh-proxy.org）留给单流。 */
+                        token.check()   /* 断连后的异常别被当成「这个源不行」再换源 */
+                        sawRangeUnsupported = true
+                        part.delete()
+                        meta.delete()
+                        lastFailure = e.message
+                        if (next != null) toastSwitch(candidate, next)
+                        break
+                    } catch (e: Exception) {
+                        /* 取消会主动 disconnect，read 抛 SocketException 落到这里。
+                           不 token.check() 的话会被当成网络失败，继续试下一个源，
+                           还弹「已切换下载源」——用户刚点完取消就看到换源提示。 */
+                        token.check()
+                        lastFailure = e.message
+                        /* 快下完时别急着换源：公共镜像经常在最后几片断流，而 .part/.meta
+                           都还在，重试同一个源是从断点接着下；换源则要从头再来一遍
+                           （不同镜像的 Range 可能不认，还得清空重下）。 */
+                        val ratio = if (apk.size > 0) got.get().toDouble() / apk.size else 0.0
+                        if (ratio >= RESUME_RETRY_RATIO && attempt < RESUME_RETRIES) {
+                            attempt++
+                            Log.i(TAG, "retry same mirror at ${(ratio * 100).toInt()}% (try $attempt): " +
+                                hostOf(candidate))
+                            delay(500L * attempt)
+                            continue
+                        }
+                        if (next != null) toastSwitch(candidate, next)
+                        break
+                    }
                 }
             }
             /* 所有候选都撑不起分片：拿首选源走一次纯单流（不带 Range，不会再触发看门狗）。
@@ -618,6 +640,13 @@ object Installer {
 
         fetchSingle(url, part, expectedSize, token, progress)
     }
+
+    /** 下到多少比例以后，失败先重试同一个源，而不是换源。
+     *  公共镜像的断流大多发生在收尾（最后几片），这时换源等于从 0 重来。 */
+    private const val RESUME_RETRY_RATIO = 0.7
+
+    /** 高进度时同一个源最多再试几次（不含第一次） */
+    private const val RESUME_RETRIES = 2
 
     /** 分片下载：预分配整文件，[laneCount] 条连接从同一个片队列里抢活干。
      *  任何一条看到非 206 就抛 [RangeUnsupported]，由 [fetchApk] 退回单流。 */
