@@ -2001,3 +2001,49 @@ fastlane 的 featureGraphic —— 详情页大图优先用截图，不受影响
 
 行高 60dp 不变，缩略图从 34×34 变成 60×34。`HotRow`（每日发现）本来就是 104×58 横幅，
 `NameCard`（无横幅兜底卡）仍用图标 + 主色渐变，这两处没动。
+
+---
+
+## 45. 记住上次成功的下载镜像（2026-12-07）
+
+用户反馈：每次下载都从 gh-proxy.org 开始，A 失败换 B、B 失败换 C，下次又从 A 开始。
+公共反代的可用性一周能翻几次，等于每次都先白等一轮超时。
+
+### 45.1 做法
+
+`Mirror` 里加一层「上次成功」记忆：
+
+- `Mirror.init(ctx)` 在 `MainActivity.onCreate` 调一次，把 appContext 和已存的
+  `last_ok` 读进内存
+- `candidates()` 排序改成「last_ok 排第一，其余保持原顺序，原链永远最后」
+- `Installer.download` 在 `part.renameTo(file)` 成功之后调 `Mirror.recordOk(candidate)`；
+  单流兜底那条路也记。只认 `proxies` 里的 base，直连原链不记
+- 存储走 SharedPreferences（`mirror.xml` / `last_ok`），不新增依赖
+
+自愈逻辑：记忆的源挂了照样往下试，**别的源一旦成功就把记忆改写过去**，
+不需要用户手动重置；列表里删掉的旧域名会被 `ok !in proxies` 忽略。
+
+### 45.2 实测（模拟器，2026-12-07 16:20）
+
+第一次下载 Aerial tv 3.3 MB：
+
+```
+switch mirror: gh-proxy.org → gh.ddlc.top
+switch mirror: gh.ddlc.top → ghproxy.imciel.com
+remember ok mirror: https://ghproxy.imciel.com/
+```
+
+重启进程后：
+
+```
+prefer last ok mirror: https://ghproxy.imciel.com/
+```
+
+第二次下载直接从 imciel 开始（没有「→ imciel」的换源日志），它这次失败了才继续
+往下走 gh-proxy.org → gh.ddlc.top → gh-proxy.com —— 顺序符合预期。
+
+### 45.3 没做的
+
+- 没有做「连续失败 N 次就降级」：现在靠「别的源成功即覆盖」自愈，够用
+- 没有给用户「重置记忆」的开关：设置里切换下载源（自动/直连/镜像）本来就会改变
+  候选列表，记忆只在镜像档生效

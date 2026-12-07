@@ -365,6 +365,8 @@ object Installer {
                     fetchApk(ctx, candidate, part, apk.size, token, progress)
                     token.check()
                     if (!part.renameTo(file)) throw IOException(str(R.string.err_save))
+                    /* 记住这个源：下次直接把它排到第一位，别再从头试一遍 */
+                    Mirror.recordOk(candidate)
                     meta.delete()
                     return@withContext
                 } catch (e: Cancelled) {
@@ -397,6 +399,7 @@ object Installer {
                     fetchSingle(candidates.first(), part, apk.size, token, progress)
                     token.check()
                     if (part.renameTo(file)) {
+                        Mirror.recordOk(candidates.first())
                         meta.delete()
                         return@withContext
                     }

@@ -1,5 +1,6 @@
 package app.tvhub
 
+import android.content.Context
 import android.content.res.Resources
 import java.util.Locale
 
@@ -88,8 +89,51 @@ object Mirror {
         else -> systemIsSimplifiedChinese()
     }
 
-    /** Ordered list to try: mirrors first (when in use), original URL last. */
+    /** Ordered list to try: mirrors first (when in use), original URL last.
+     *
+     *  顺序不是死的：上一次**完整下完**的那个镜像排第一（见 [recordOk]）。
+     *  公共反代的速度今天和下周能差一个数量级，每次从 gh-proxy.org 重试一遍
+     *  等于让用户先白等一轮超时。记住上次成功的那个，失败时再顺着原顺序往下试，
+     *  一旦别的源成功就把记忆改写过去 —— 不需要人工干预。 */
     fun candidates(url: String): List<String> =
         if (!githubHosted(url) || !usingMirror()) listOf(url)
-        else proxies.map { it + url } + url
+        else ordered().map { it + url } + url
+
+    /* ---------------- 上次成功的镜像 ---------------- */
+
+    private const val PREFS = "mirror"
+    private const val KEY_LAST_OK = "last_ok"
+
+    @Volatile private var appCtx: Context? = null
+    @Volatile private var lastOk: String? = null
+
+    /** 在 Application/Activity 启动时调一次，之后 [candidates] 就能读到记忆值 */
+    fun init(ctx: Context) {
+        val c = ctx.applicationContext
+        appCtx = c
+        lastOk = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LAST_OK, null)
+    }
+
+    /** 上次成功过的镜像排第一，其余保持原顺序（列表里已经没有的忽略） */
+    private fun ordered(): List<String> {
+        val ok = lastOk ?: return proxies
+        if (ok !in proxies) return proxies
+        if (!loggedOrder) {
+            loggedOrder = true
+            android.util.Log.i("Mirror", "prefer last ok mirror: $ok")
+        }
+        return listOf(ok) + proxies.filter { it != ok }
+    }
+
+    @Volatile private var loggedOrder = false
+
+    /** 记录这次是哪个镜像下完的。只认 [proxies] 里的 base，原链直连不记。 */
+    fun recordOk(candidate: String) {
+        val base = proxies.firstOrNull { candidate.startsWith(it) } ?: return
+        if (base == lastOk) return
+        lastOk = base
+        android.util.Log.i("Mirror", "remember ok mirror: $base")
+        appCtx?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            ?.edit()?.putString(KEY_LAST_OK, base)?.apply()
+    }
 }
