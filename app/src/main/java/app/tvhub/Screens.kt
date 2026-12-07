@@ -3985,17 +3985,26 @@ private fun NameCard(app: App) {
        只按 raw == null 判断会把「加载中」当成「没有图」，于是先闪一版文字再跳成图标 */
     val absent = remember(url, Images.epoch) { url == null || Images.knownBad(url) }
     val icon = remember(raw) { raw?.let { trimIcon(it) } }
-    val hue = remember(icon, app.id) { iconHue(icon, app.id) }
+    val hueOrNull = remember(icon) { iconHueOrNull(icon) }
+    val neutral = icon != null && hueOrNull == null
+    val hue = remember(hueOrNull, app.id) {
+        hueOrNull ?: ICON_FALLBACK_HUES[Math.floorMod(app.id.hashCode(), ICON_FALLBACK_HUES.size)]
+    }
+    /* 单色图标（白线稿 / 深色方块）没有色相，用图标自己的均值做中性底，
+       否则会出现「绿底黑方块」这种明显不搭的兜底卡 */
+    val mean = remember(icon) { icon?.let { meanColor(it) } ?: C.TileBase }
     val dark = C.dark
     /* 图到位时淡入，避免硬切；这个 appear 同时驱动骨架色 → 彩色的过渡 */
     val appear by animateFloatAsState(if (icon != null) 1f else 0f, tween(180), label = "iconIn")
 
     /* 确实没图：彩色渐变 + 应用名。加载中：中性骨架底。到位：淡入彩色 */
-    val colorTop = hsv(hue, if (dark) 0.50f else 0.30f, if (dark) 0.38f else 1f)
-    val colorBottom = hsv(hue, if (dark) 0.40f else 0.15f, if (dark) 0.20f else 1f)
+    val colorTop = if (neutral) lerp(mean, if (dark) Color(0xFF16161A) else Color.White, if (dark) 0.42f else 0.82f)
+    else hsv(hue, if (dark) 0.50f else 0.30f, if (dark) 0.38f else 1f)
+    val colorBottom = if (neutral) lerp(mean, if (dark) Color.Black else Color.White, if (dark) 0.55f else 0.94f)
+    else hsv(hue, if (dark) 0.40f else 0.15f, if (dark) 0.20f else 1f)
     /* 图标背后的柔光，避免大面积纯色看起来发平 */
-    val glow = hsv(hue, if (dark) 0.72f else 0.60f, if (dark) 0.62f else 1f)
-        .copy(alpha = if (dark) 0.26f else 0.26f)
+    val glow = if (neutral) mean.copy(alpha = 0.22f)
+    else hsv(hue, if (dark) 0.72f else 0.60f, if (dark) 0.62f else 1f).copy(alpha = 0.26f)
     /* 加载中停在骨架色；确实没图(absent)直接彩色；到位随 appear 淡入。
        absent 优先于 loading——坏图会被 knownBad 标掉，此时两个都是 true，要按彩色兜底算 */
     val tint = if (absent) 1f else appear
@@ -4053,9 +4062,14 @@ private fun NameCard(app: App) {
  * 没有图标、或图标本身就是灰阶时，用 id 散列从一组低饱和色相里挑一个，
  * 保证同一屏里不会出现一堆一模一样的蓝色块。
  */
-private fun iconHue(b: ImageBitmap?, seed: String): Float {
-    val fallback = ICON_FALLBACK_HUES[Math.floorMod(seed.hashCode(), ICON_FALLBACK_HUES.size)]
-    if (b == null) return fallback
+private fun iconHue(b: ImageBitmap?, seed: String): Float =
+    iconHueOrNull(b) ?: ICON_FALLBACK_HUES[Math.floorMod(seed.hashCode(), ICON_FALLBACK_HUES.size)]
+
+/** 图标的主色相。**近灰/近黑的图标返回 null**——白线稿、深色单色图标没有色相可提，
+ *  硬套一个随机色相会得到一张「绿底上摆着黑方块」的兜底卡，看起来像渲染错了。
+ *  这类图标由调用方改用中性灰底（见 [NameCard]）。 */
+private fun iconHueOrNull(b: ImageBitmap?): Float? {
+    if (b == null) return null
     return runCatching {
         val n = 24
         val bm = Bitmap.createScaledBitmap(b.asAndroidBitmap(), n, n, true)
@@ -4078,11 +4092,11 @@ private fun iconHue(b: ImageBitmap?, seed: String): Float {
                 w += k
             }
         }
-        if (w < 0.6f) return@runCatching fallback
+        if (w < 0.6f) return@runCatching null
         var deg = Math.toDegrees(Math.atan2(hy.toDouble(), hx.toDouble())).toFloat()
         if (deg < 0f) deg += 360f
         deg
-    }.getOrDefault(fallback)
+    }.getOrNull()
 }
 
 /** 图标取不到颜色时的候选色相：蓝、紫、青、绿、橙、玫红…避开荧光黄绿 */
