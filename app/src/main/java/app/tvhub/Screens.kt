@@ -2345,6 +2345,7 @@ private fun BoxScope.DetailScreen(
                     title = str(if (job.conflict) R.string.conflict_title else R.string.migrate_title),
                     thumb = if (job.conflict) job.otherIcon else null,
                     thumbLabel = if (job.conflict) job.otherName else null,
+                    focusSecondary = job.conflict,
                     body = job.message,
                     note = if (job.conflict) str(R.string.conflict_note) else str(R.string.migrate_note),
                     primary = str(if (job.conflict) R.string.conflict_go else R.string.migrate_go),
@@ -3396,6 +3397,8 @@ private fun JobDialog(
     /* 冲突弹窗用：把「电视上现在装着的那一个」显示成缩略图 + 名字 */
     thumb: String? = null,
     thumbLabel: String? = null,
+    /* 有破坏性主键时（卸载再装）默认落在「取消」上，别让用户顺手按了 OK 就把应用卸了 */
+    focusSecondary: Boolean = false,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -3459,16 +3462,21 @@ private fun JobDialog(
                         Spacer(Modifier.height(30.dp))
 
                         val focus = remember { FocusRequester() }
-                        LaunchedEffect(Unit) { delay(120); runCatching { focus.requestFocus() } }
+                        val focusAlt = remember { FocusRequester() }
+                        LaunchedEffect(Unit) {
+                            delay(120)
+                            runCatching { (if (focusSecondary) focusAlt else focus).requestFocus() }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             DarkBtn(
                                 primary, Modifier.weight(1f),
-                                requester = focus, dot = false,
+                                requester = if (focusSecondary) null else focus, dot = false,
                                 height = 52.dp, textSize = 14.5.sp, onClick = onPrimary,
                             )
                             if (secondary != null) GhostBtn(
                                 secondary, null,
                                 modifier = Modifier.weight(1f), height = 52.dp,
+                                requester = if (focusSecondary) focusAlt else null,
                                 onClick = { onSecondary?.invoke() },
                             )
                         }
