@@ -2238,8 +2238,8 @@ banner: drawable/banner.xml 320×180 矢量：同款，但只有电视轮廓、�
 处理：
 
 - **icon**：按 `icon.xml` 的 pathData 重画 512（深底圆角方块 + 白框 + 蓝条）
-- **banner**：APK 里那张矢量横幅太空（只有一个轮廓），改用仓库的 `social-preview.png`——
-  它是有 logo、标语和电视插画的正式卡片。1280×640 是 2:1，补边到 16:9：
-  用首行/末行像素向上/下延伸 40px（背景是渐变色，平铺会有接缝，取行扩展才无缝），
-  再缩到 640×360
+- **banner**：先用过仓库的 `social-preview.png`（带 logo 和标语，补边到 16:9），
+  但用户放了张安装后的截图——电视上真实显示的就是 `banner.xml` 那张「深底 + 白框电视 +
+  蓝底座」，和社交图完全是两种东西。改回按 `banner.xml` 重画 640×360，和桌面对齐。
+  （`social-preview.png` 适合当宣传图，不适合当「这个应用长什么样」的答案。）
 - 版本顺带从 launcher-v1.11 / code 12 / 127 KB 更新到 launcher-v1.13 / code 14 / 144 KB
