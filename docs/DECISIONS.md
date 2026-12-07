@@ -1872,11 +1872,17 @@ v7a 排 0，不会选错。
 
 ### 40.3 配图
 
-- `icon`：`assets/images/logo-transparent-sizes/logo-transparent-512.png`（爆米花吉祥物，透明底）
-- `banner`：仓库没有横幅，从 `docs/screenshots/desktop-home.jpg`（480×320）裁掉 Windows
-  标题栏和左侧图标栏，再中心裁 16:9，放大到 640×360 自托管到 `data/art/`
+- `icon`：自托管 `data/art/sxuan-coder-open-apex-drama-icon.png`，深色渐变底 + 爆米花贴右下
+- `banner`：自托管 `...-banner-v2.png`，640×360，深底 + 红柔光 + 左侧「ApexDrama」字标
 - `shots`：`docs/screenshots/desktop-{home,detail,player,rank}.jpg` 四张，**只有 480×320**，
   详情页会偏软；mobile-* 是 360×800 竖图，没要
+
+配图为什么不用仓库现成的：`assets/images/logo-transparent*.png` 与 `mipmap-*/ic_launcher.png`
+**都是被裁过的**——alpha bbox 的右边界和下边界正好等于画布边缘（512/1254/192 都一样），
+爆米花桶的右侧和底部是缺的。直接当图标用，应用会给透明图配一块由主色推导的浅色底，
+显示出来就是「半个爆米花」。所以图标改成自带深色底、让裁切边落在画布边缘（读作出血）；
+横幅原本是 `desktop-home.jpg` 截图的裁剪，Windows 窗口那套网格看着不像横幅，也换成
+自己排的版。banner 换了文件名（`-v2`），避免 Coil 命中旧 URL 的磁盘缓存。
 
 分类 `room=Streaming` / `group=video` / `sub=Streaming`，与 BT、MyDouyin 同类。
 
