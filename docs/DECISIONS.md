@@ -1981,6 +1981,7 @@ fastlane 的 featureGraphic —— 详情页大图优先用截图，不受影响
 - `assets/tv_icons/icon-400x240.png` 是**唯一一张绿色版**（400×240），
   与 APK 里 `drawable/tv_banner` 同款；其余 800×480 / 1280×768 / 1920×720 / 3840×1440
   全是深藏青 `#000018` + 白 A
-- `data/art/orion-lib-oriontv-banner.png`：从 400×240 居中裁到 16:9（400×225，上下各去 7px；
-  logo bbox 是 x104-294 / y34-208，不会切到），再放大到 640×360
+- `data/art/orion-lib-oriontv-banner-v3.png`：**补边**而不是裁切——底色是纯色 `#00BB5E`，
+  左右各补 13px 成 426×240（16:9），再放大到 640×360。logo 上下边距保持原图的
+  14.4% / 13.3%，和 400×240 原图一致（裁切版只剩 12.1% / 10.7%，看着像被切了）
 - 图标仍用 `assets/images/icon.png`（绿色方形，与桌面卡片里那块小方图同一张）
