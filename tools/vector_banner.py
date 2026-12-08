@@ -230,11 +230,22 @@ def _svg_of(xml_bytes, res):
                         stroke, av(child, "strokeWidth", "1"))
                 out.append('<path d="%s" fill="%s"%s/>' % (d, fill, extra))
             elif tag == "group":
+                # Android VectorDrawable 的 group 变换顺序（对应 matrix 乘法）：
+                #   T(tx+px,ty+py) * R(rotate) * S(sx,sy) * T(-px,-py)
+                # 即「先把 pivot 移到原点 → 缩放/旋转 → 移回 pivot 再平移」。
+                # 忽略 pivot 会让以中心缩放的图标整体偏到左上（AirPlay Server 的
+                # banner 内层 group pivot=480,480 就是这种情况）。
+                px, py = dp(av(child, "pivotX", "0"), 1), dp(av(child, "pivotY", "0"), 1)
                 tx, ty = dp(av(child, "translateX", "0"), 1), dp(av(child, "translateY", "0"), 1)
                 sx, sy = av(child, "scaleX", "1"), av(child, "scaleY", "1")
-                tr = "translate(%s,%s)" % (tx, ty)
+                rot = av(child, "rotate", "0")
+                tr = "translate(%s,%s)" % (tx + px, ty + py)
+                if rot != "0":
+                    tr += " rotate(%s)" % rot
                 if sx != "1" or sy != "1":
                     tr += " scale(%s,%s)" % (sx, sy)
+                if px or py:
+                    tr += " translate(%s,%s)" % (-px, -py)
                 out.append('<g transform="%s">' % tr)
                 walk(child)
                 out.append("</g>")

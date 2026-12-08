@@ -2402,3 +2402,36 @@ raw 素材（banner/icon）、release APK 下载；api.github.com 当时恰好�
 
 两个 catalog 各删掉这一条，语义 diff 确认无其他变化。art-cache 里按 repo
 索引的记录没动（孤儿缓存不影响运行）；updates-state 里本来就没有该条目。
+
+---
+
+## 60. 三张电视桌面横幅修正 + vector group pivot bug（2026-12-08）
+
+用户一次贴了三张电视桌面卡片，逐个对照真实来源修正：
+
+### AirPlay Server（jqssun/android-airplay-server）
+截图是白底 + 正中灰投屏图标。catalog 的 `banner` 本来就指向自托管 PNG，
+但那张图图标偏在左上——根因是 `tools/vector_banner.py` 的 group 转换漏了
+`pivotX/pivotY`：仓库 `drawable/banner.xml` 的内层 group 用 pivot=480,480
+做 0.5× 缩放，工具按原点缩放导致整体偏移。按 Android VectorDrawable 的
+变换顺序 `T(tx+px,ty+py) * R * S * T(-px,-py)` 修正工具，重渲染后图标
+中心从 (231,90) 移到 (321,180) 即画布正中。URL 没变，PNG 覆盖即生效。
+
+### ReFreezer（DJDoubleD/refreezer）
+截图是深灰黑底 + 居中蓝冰箱、无文字。仓库没有 `android:banner` 声明——
+电视桌面实际是把 adaptive icon（前景 `ic_launcher_foreground.png` 蓝冰箱 +
+背景色 `#1C1C14`）渲染成卡片。catalog 的 banner 却指向 `assets/banner.png`
+（白底黑字宣传图，1754×500）。按截图采样对角渐变（左上 #40403A → 右下
+#1C1C14）+ 裁掉前景透明边的蓝冰箱居中（高占 55%）合成 640×360 自托管图，
+两个 catalog 的 banner 都改过去。
+
+### Immich TV（giejay/Immich-Android-TV）
+截图是白底 + 彩色风车 + 浅蓝 `immich` 字标。这个条目原来**没有 banner**
+（只有 icon——绿底机器人，和电视上完全不符）。仓库 `AndroidManifest.xml`
+声明 `android:banner="@mipmap/icon_banner_v2"`，那张 1000×500 JPG 正是截图
+那张。居中裁到 16:9（只裁左右白边、不切字标）存为自托管 PNG，两个 catalog
+补上 banner。
+
+三个条目的 art-cache：AirPlay 的 patch 本就指向同 URL（内容更新即生效）；
+ReFreezer patch 里的旧 banner URL 和 Immich 的空 patch 都不动（catalog 的
+banner 非空时 fetch_art 不会覆盖）。
