@@ -2483,3 +2483,23 @@ catalog 的 banner 都改成该文件的新 URL；因为文件名是新的，真
 放大存为自托管 `data/art/ahxn00-owntv-banner.png`（640×360）。两个 catalog
 的 banner 和 art-cache patch 同步换到新 URL，避免 fetch_art 重跑覆盖回旧配色。
 只改 OwnTV 本体（`ahxn00-owntv`），同仓库派生的 SportioTV / OwnTV Fanart 不动。
+
+---
+
+## 64. BLT 补横幅；Zangetsu 核对无需改动（2026-12-08）
+
+用户同时贴了两张电视桌面卡片。
+
+### Zangetsu（`spyou-zangetsu`）
+截图是黑底 + 红白弧线 + 白色 `ZANGETSU` 字标。catalog 的 banner 本来就指向
+仓库 `drawable-xhdpi/tv_banner.png`（320×180），下载对比完全一致，**不需要改**。
+
+### BLT（`kkkunny-blt`）
+截图是粉红渐变底 + 居中白色 bilibili 风格字标和电视耳朵。仓库没有
+`android:banner`， Manifest 只声明了 `ic_launcher`，电视桌面实际把 512×512
+`assets/images/icon.png` 合成成横幅卡片；catalog 也只有 icon、没有 banner。
+
+按图标采样竖向渐变（顶部 `#FF6F9E` → 底部 `#FF2F70`）铺 640×360 画布，
+把官方图标居中缩放到 82% 高度，边缘做羽化消除底色接缝，存为自托管
+`data/art/kkkunny-blt-banner.png`。两个 catalog 补上 banner；art-cache 的 patch
+是空的且 catalog banner 非空，fetch_art 不会覆盖。
