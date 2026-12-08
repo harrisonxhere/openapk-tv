@@ -1265,10 +1265,14 @@ private fun PosterCard(
                     .clip(tileShape(96.dp)).background(C.Card),
             ) {
                 if (bmp != null) {
+                    /* 和详情页的身份框用同一套 Fit：整张横幅完整可见、留白由卡片底色承担。
+                       Crop 会把「方图/主体居中的横幅」放大到只剩图标一块（纯粹直播那条就是），
+                       详情页 Fit 看着正常、列表页却像被裁过，两处观感不一致。
+                       16:9 的正经横幅在 16:9 卡片里 Fit/Crop 等价，不受影响。 */
                     Image(
                         bmp, null,
                         Modifier.fillMaxSize().graphicsLayer { scaleX = if (f) 1.03f else 1f; scaleY = scaleX },
-                        contentScale = ContentScale.Crop, filterQuality = FilterQuality.High,
+                        contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
                     )
                 } else if (artLoading(a.art.banner, raw)) {
                     SkeletonTile(Modifier.fillMaxSize())
