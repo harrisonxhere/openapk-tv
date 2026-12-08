@@ -4112,7 +4112,7 @@ private fun hsv(h: Float, s: Float, v: Float): Color =
 @Composable
 fun AppIcon(app: App, size: Dp, modifier: Modifier = Modifier) {
     /* 列表里统一用横幅（16:9）：方形图标在 60dp 行高里只有 34dp 见方，
-       信息量比横幅差一截。没有横幅时才退回图标，按 16:9 居中裁切。 */
+       信息量比横幅差一截。没有横幅时才退回图标。 */
     val url = app.art.banner ?: app.art.icon
     val bmp = art(url, 480)
     val absent = remember(url, Images.epoch) { url == null || Images.knownBad(url) }
@@ -4121,6 +4121,11 @@ fun AppIcon(app: App, size: Dp, modifier: Modifier = Modifier) {
         Box(modifier.size(w, size))
         return
     }
+    /* 只有横版图能 Crop 铺满：方图（没横幅走图标兜底，或上游把方形封面当 banner 填，
+       如 JellyBox Player 的 cover_sample.png）按 16:9 居中裁切只剩中间一条，底部字标
+       直接被切掉 —— 极简TV 就是这样。这类改用 Fit 完整显示，两侧留底色，与详情页一致。
+       判据用载入后的真实宽高比，不做目录侧识别：上游什么时候换成方图都不用再改数据。 */
+    val wide = bmp != null && bmp.width >= bmp.height * 1.3f
     val appear by animateFloatAsState(if (bmp != null) 1f else 0f, tween(180), label = "appIconIn")
     Box(
         modifier.size(w, size).clip(tileShape(size))
@@ -4130,7 +4135,8 @@ fun AppIcon(app: App, size: Dp, modifier: Modifier = Modifier) {
         if (bmp != null) {
             Image(
                 bmp, null, Modifier.fillMaxSize().graphicsLayer { alpha = appear },
-                contentScale = ContentScale.Crop, filterQuality = FilterQuality.High,
+                contentScale = if (wide) ContentScale.Crop else ContentScale.Fit,
+                filterQuality = FilterQuality.High,
             )
         }
     }
