@@ -2454,3 +2454,18 @@ banner 非空时 fetch_art 不会覆盖）。
 解法：复制出 `accrescent-accrescent-banner-v2.png`，两个 catalog 的 banner
 URL 换成 v2（新文件名 → 新 SHA-1 缓存 key → 强制全新下载），art-cache patch
 同步改，避免 fetch_art 重跑覆盖回旧 URL。图内容不变。
+
+---
+
+## 62. HTV 横幅改用电视桌面那张（2026-12-08）
+
+用户贴了电视桌面上的 HTV 卡片：紫蓝渐变圆角横幅，中间白色对话气泡 + 播放
+三角。仓库里没有这个 `android:banner`，APK 的 adaptive icon 也只是蓝底
+「HTV」字标；catalog 的 banner 却指向 `social-preview.png`（深色宣传图 +
+截图），和电视桌面完全不符。
+
+按截图采样渐变（左上约 `#7672C2` → 右下约 `#242879`），重画 640×360 自托管
+图 `data/art/htwmedia-htv-banner.png`：紫色对角渐变圆角底 + 居中白色气泡
+播放键，保持图标不变（截图里的蓝底 HTV 字标是桌面图标，不该动）。两个
+catalog 的 banner 都改成该文件的新 URL；因为文件名是新的，真机不会命中
+旧 URL 的 SHA-1 磁盘缓存或 bad 记录。
