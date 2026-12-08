@@ -2263,3 +2263,27 @@ banner: drawable/banner.xml 320×180 矢量：同款，但只有电视轮廓、�
 
 版本没动：更新索引里已经是 v2.9.0（tag/url/size 都对），只是 catalog 的 versionCode
 还是 2008000，等下次全量抓取会一起刷过去，这次只补图。
+
+---
+
+## 53. StreamBox 横幅换成电视桌面那张（2026-12-08）
+
+用户贴了电视桌面上的卡片：黑底 + 红色播放标 + 白色 StreamBox 字标，说「图标不对」。
+
+条目的 `banner` 原来指向 `design/streambox-v3/assets/hero.jpg`（设计稿的宣传图），
+和电视上那张不是一回事。真正的来源是 APK 里的 `res/drawable/streambox_banner.xml`：
+
+```xml
+<layer-list>  160×90dp
+  solid  @color/streambox_icon_background   → #000000
+  bitmap streambox_logo   40×40dp, top 13dp, 居中
+  vector streambox_wordmark 104×18dp, bottom 13dp, 居中
+</layer-list>
+```
+
+按这张图 4× 还原成 640×360：黑底、logo 160×160 落在 (240,52)、
+wordmark 416×72 落在 (112,236)。wordmark 是 Arial Bold 描边的矢量
+（作者为了避开 OEM 字体差异），用 resvg 渲。
+
+`icon` 没动：仓库里那张 `mipmap-xxxhdpi/ic_launcher.png` 就是纯红标，
+本来就是应用图标；电视桌面上看到的是 banner，不是 icon。
