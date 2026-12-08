@@ -2387,3 +2387,18 @@ APK 的 label，对应 `eanya-tonic-cctv-viewer`（name 是 CCTV Viewer，note/d
 内容就是截图那张白底云朵电视图。给两个 catalog 的 art 补上该 raw URL。
 art-cache 里这个仓库 patch 为空 `{}`，fetch_art 重跑时 `need_b=false`
 且 `covers=true`，会复用空 patch、不会覆盖手填的 banner。icon 未动。
+
+---
+
+## 59. Mangayomi 下架：上游仓库 404（2026-12-08）
+
+用户发现 Mangayomi 仓库访问不了。实测四个入口全部 404：仓库主页、
+raw 素材（banner/icon）、release APK 下载；api.github.com 当时恰好也限额
+403（换 release 直链核对不受影响）。第三方镜像站标注「上游仓库不再可访问
+（GitHub 404），原因未确认，Discord 邀请已过期，避免下载未经验证的包」。
+
+该条目（`kodjodevf-mangayomi`，name Mangayomi，v0.9.97）的横幅、图标和
+3 个 APK 下载链接全挂在这个仓库上，留着只会让用户点下载吃 404。用户选择下架。
+
+两个 catalog 各删掉这一条，语义 diff 确认无其他变化。art-cache 里按 repo
+索引的记录没动（孤儿缓存不影响运行）；updates-state 里本来就没有该条目。
