@@ -2313,3 +2313,25 @@ LEANBACK activity 都声明了），所以这就是电视桌面真实显示的�
 
 `icon` 没动：`samples/common/.../ic_launcher.png` 本来就是应用图标；
 这次改的是电视桌面用的 banner。两个 catalog 各只有这一条变化，语义 diff 已核对。
+
+---
+
+## 55. Accrescent 横幅换成 APK 里真实那张（2026-12-08）
+
+用户贴了电视桌面的 Accrescent 卡片：亮紫圆 + 白月牙 + 白字标，说图标不对。
+之前那张自托管 banner 是 12-06 批量补图时按图标自己拼的——深紫 `#3f0060`、
+无高光、字标是普通文本，跟电视上那张不是一回事。
+
+真正的来源是 `app/src/main/res/drawable/tv_banner.xml`（`AndroidManifest.xml` 里
+`android:banner="@drawable/tv_banner"`）。320×180 viewport，包含：
+
+- 底 `#1a1a1a` 满幅
+- 紫圆 `#5a008a` + `<aapt:attr>` 内联 radial 白色高光（alpha 0.3）
+- 月牙 `#f2f2f1` 三层（主体 + 白色高光 alpha 0.8 + 黑色阴影 alpha 0.3）
+- 白色 `Accrescent` 字标矢量路径（两个 "e" 用圆点替代）
+
+`tools/vector_banner.py` 的 `_inline_gradient` 正好支持这种 Android 专有内联
+radial gradient，2× 栅格化成 640×360 直接覆盖同名自托管 PNG。catalog 主文件的
+`banner` URL 本来就指向这个路径、不用改；source catalog 原来 `art` 是空的，
+补齐 icon/banner 与其他修过的条目一致。icon 未动：仓库里的 `ic_launcher` 前景
+（紫底 + 白月牙）本来就是应用图标，电视桌面用的是 banner。
