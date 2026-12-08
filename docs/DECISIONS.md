@@ -2372,3 +2372,18 @@ URL），两个 catalog 都只改这一条。art-cache 的 patch 里只有 shots
 
 另：用户同轮贴的 Accrescent 卡片与 §55 渲染的横幅（亮紫圆 + 白月牙 +
 两个 e 被圆点的字标）一致，确认无误、无需改动。
+
+---
+
+## 58. 电视浏览器（CCTV Viewer）补上真实横幅（2026-12-08）
+
+用户贴了电视桌面卡片：白底 + 紫粉渐变云朵 + 云下小电视 + 紫粉渐变
+「电视浏览器」字标。catalog 里没有叫「电视浏览器」的条目——这个名字是
+APK 的 label，对应 `eanya-tonic-cctv-viewer`（name 是 CCTV Viewer，note/desc
+写着「电视浏览器，一款简易电视视频收看软件」）。该条目 `art` 只有 icon、
+没有 banner，所以 TV 端列表/搜索卡片显示不出正确横幅。
+
+真实来源是仓库 `app/src/main/res/drawable/logo.png`（432×243，正好 16:9），
+内容就是截图那张白底云朵电视图。给两个 catalog 的 art 补上该 raw URL。
+art-cache 里这个仓库 patch 为空 `{}`，fetch_art 重跑时 `need_b=false`
+且 `covers=true`，会复用空 patch、不会覆盖手填的 banner。icon 未动。
