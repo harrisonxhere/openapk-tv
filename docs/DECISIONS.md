@@ -2435,3 +2435,22 @@ raw 素材（banner/icon）、release APK 下载；api.github.com 当时恰好�
 三个条目的 art-cache：AirPlay 的 patch 本就指向同 URL（内容更新即生效）；
 ReFreezer patch 里的旧 banner URL 和 Immich 的空 patch 都不动（catalog 的
 banner 非空时 fetch_art 不会覆盖）。
+
+---
+
+## 61. Accrescent 详情页仍走兜底：换 URL 绕过真机缓存（2026-12-08）
+
+用户贴了详情页标题行截图：左侧身份框显示的是紫圆白月牙方形图标（NameCard
+兜底），不是 §55 渲染的「深灰底 + 紫圆月牙 + Accrescent 字标」横幅。
+确认只有 Accrescent 这样、其他应用详情页正常，说明不是网络系统性问题。
+
+排查：线上 catalog 的 banner URL 正确、URL HEAD 200、blankArt 对这张图
+亮度差 114（不误判）、代码无特例。根因判断是**真机端缓存**——§55 只覆盖了
+同名 PNG 内容、URL 一直没变：
+
+- `Images.load` 里 `file.exists()` 就直接 decode，磁盘上是旧/损坏文件就不会重下；
+- `Images.bad` 按 URL hash 记录失败，一旦这个 URL 曾被标 bad 就一直走兜底。
+
+解法：复制出 `accrescent-accrescent-banner-v2.png`，两个 catalog 的 banner
+URL 换成 v2（新文件名 → 新 SHA-1 缓存 key → 强制全新下载），art-cache patch
+同步改，避免 fetch_art 重跑覆盖回旧 URL。图内容不变。
