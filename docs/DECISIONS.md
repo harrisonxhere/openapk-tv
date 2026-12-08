@@ -2563,3 +2563,28 @@ catalog 的 `art` 原本是空对象。仓库已有官方
 - 官方 TV 横幅/图标从 APK 提取（320×180 / 192×192），自托管
   `data/art/xbmc-kodi-banner.png`、`xbmc-kodi-icon.png`。
 - `room=Video`、`group=video`、`sub=Video`，与 Kodi HDR Edition 同区。
+
+## 67. 新收录的应用「搜不到」：两层缓存（2026-12-08）
+
+补完官方 Kodi 后有「怎么搜不到」的反馈。两端的失败原因不同，都不是目录数据的问题：
+
+**电视端**：目录是启动期变量（`CatalogIndex` 拉签名过的远端快照），冷启动必拉一次；
+但待机切回来走 `refreshIfStale(6h)`，最多 6 小时内不刷新。刚 push 完立刻回电视搜，
+拿到的还是旧目录。
+实测（模拟器 `app.openapk`）：`am force-stop` 再启动，`files/catalog/catalog.json`
+从 06:37 的旧快照换成新的，条目 3,591 且含 `xbmc-kodi`。所以**完全退出重开即可**，
+不需要发版。
+
+**网页版**：`CATALOG_TTL` 原来是 6 小时，且源是 main 分支的
+`assets/catalog.json`（4.9 MB）。Cloudflare 按 URL 缓存 —— 文件名永远不变，所以
+每次收录都要等最多 6 小时才在站内搜得到。改了两处：
+- `CATALOG_URL` 换成 release 的 `catalog.json.gz`（984 KB，改动 push 后 CI 自动重签发布，
+  和电视端同一个文件）；
+- `CATALOG_TTL` 6h → 15min。
+
+换 URL 顺带解决了「已经缓存了旧内容」这件事：缓存键变了，新地址第一次请求就是新数据，
+不用等旧条目过期（CF 的 `cacheTtl` 是写入时定的，改代码不会让已有条目提前失效）。
+实测部署后 `openapktv.com/apps/xbmc-kodi` 200、站内搜 `kodi` 能列出官方 Kodi。
+
+教训：目录文件名不变 + 边缘缓存 = 收录延迟。电视端用 ETag 判断内容变化，不受影响；
+web 端只能靠短 TTL。
