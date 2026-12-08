@@ -2287,3 +2287,29 @@ wordmark 416×72 落在 (112,236)。wordmark 是 Arial Bold 描边的矢量
 
 `icon` 没动：仓库里那张 `mipmap-xxxhdpi/ic_launcher.png` 就是纯红标，
 本来就是应用图标；电视桌面上看到的是 banner，不是 icon。
+
+---
+
+## 54. SceneView TV 横幅换成电视桌面那张（2026-12-08）
+
+用户贴了电视桌面上的卡片：浅白底 + 蓝色立方体 + `SceneView / 3D Viewer` 字标，
+说图标不对。条目的 `banner` 原来指向官网的 `hero-circuit-2560.webp`（电路板宣传图），
+和电视上那张完全不是一回事。
+
+真正的来源是 `samples/android-tv-demo/src/main/res/drawable/tv_banner.xml`：
+
+```xml
+<vector 320×180dp>  #F9F9FF 全幅底
+  cube      三面 #C9D9FF / #005BC1 / #004494，放大 1.2×
+  wordmark  "SceneView" Inter ExtraBold 描边，#FF1A1B20
+  subtitle  "3D Viewer" Inter SemiBold 描边
+</vector>
+```
+
+`AndroidManifest.xml` 里 `android:banner="@drawable/tv_banner"`（application 和
+LEANBACK activity 都声明了），所以这就是电视桌面真实显示的那张。仓库里颜色全是
+硬编码，不依赖 `@color`，用 `tools/vector_banner.py` 的 vector 分支 2× 栅格化成
+640×360 的自托管 PNG。截图外圈圆角灰框是 launcher 焦点框，不在图标文件里。
+
+`icon` 没动：`samples/common/.../ic_launcher.png` 本来就是应用图标；
+这次改的是电视桌面用的 banner。两个 catalog 各只有这一条变化，语义 diff 已核对。
