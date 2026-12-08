@@ -2355,3 +2355,20 @@ radial gradient，2× 栅格化成 640×360 直接覆盖同名自托管 PNG。ca
 
 `compileDebugKotlin` 通过；模拟器导航受无网络所限没能精确复现该条目，
 但两处 scale 已统一。
+
+---
+
+## 57. TizenTube 横幅换成仓库官方 banner（2026-12-08）
+
+用户贴了电视桌面的 TizenTube 卡片：浅蓝渐变底 + 播放圆标 + 紫色
+`TizenTube` 字标 + 绿色 `android tv` 胶囊标签。catalog 里这条的 `banner`
+却指向 Chromium 示例资源 `.../custom_tabs_client/.../cover.jpg`（随手找的占位图），
+与电视上那张完全无关；`shots[0]` 倒是一直指向仓库的官方 banner。
+
+改为 `.github/assets/TizenTube Cobalt Banner.png`（2002×855，与 shots[0] 同一个
+URL），两个 catalog 都只改这一条。art-cache 的 patch 里只有 shots、没有 banner 键，
+不会被覆盖。icon 未动：Chromium 默认蓝色圆形图标本来就是应用的 launcher icon，
+电视桌面显示的是 banner。
+
+另：用户同轮贴的 Accrescent 卡片与 §55 渲染的横幅（亮紫圆 + 白月牙 +
+两个 e 被圆点的字标）一致，确认无误、无需改动。
