@@ -2503,3 +2503,17 @@ catalog 的 banner 都改成该文件的新 URL；因为文件名是新的，真
 把官方图标居中缩放到 82% 高度，边缘做羽化消除底色接缝，存为自托管
 `data/art/kkkunny-blt-banner.png`。两个 catalog 补上 banner；art-cache 的 patch
 是空的且 catalog banner 非空，fetch_art 不会覆盖。
+
+---
+
+## 65. Sakura animation 补横幅（2026-12-08）
+
+用户贴了桌面卡片并说明应用是 Sakura animation（条目
+`peacefulprogram-sakura-animation`，桌面 label「看动漫」）：青绿渐变底 +
+白色胶片播放图标 + `Videos by Your Company` 字标。目录原来只有 icon 和截图，
+缺 banner。
+
+Manifest 里 LEANBACK activity 明确声明
+`android:banner="@drawable/app_icon_your_company"`，对应 PNG 是 432×243
+（约 16:9），下载后与截图一致。直接把两个 catalog 的 banner 指向该官方
+raw URL，不另存自托管图；art-cache 的 patch 为空，不会被 fetch_art 覆盖。
