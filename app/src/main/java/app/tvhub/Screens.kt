@@ -4126,15 +4126,31 @@ fun AppIcon(app: App, size: Dp, modifier: Modifier = Modifier) {
        直接被切掉 —— 极简TV 就是这样。这类改用 Fit 完整显示，两侧留底色，与详情页一致。
        判据用载入后的真实宽高比，不做目录侧识别：上游什么时候换成方图都不用再改数据。 */
     val wide = bmp != null && bmp.width >= bmp.height * 1.3f
+    /* 衬底跟详情页同一套：取横幅左右边缘色做横向渐变（edgeColors，见详情页大图）。
+       之前这里铺 7% 前景灰，深色主题下就是两道黑边，方图像被夹在窄缝里 —— 同样是「居中
+       完整显示」，看着却和详情页不是一回事。换成边缘色后两侧自然融进图里，整块缩略图
+       就是详情页那张卡按比例缩小。 */
+    val edges = remember(bmp, wide) {
+        /* 以行底色为主、边缘色只掺三成：缩略图左右各留十几 dp 的衬底，边缘色直接铺会是一块
+           比图还亮的色斑（极简TV 的边缘是浅粉，整块衬底就成了粉盒子）；掺进行底色之后是
+           「深色卡片带一点同色光」，和详情页那张深色卡托着图标的关系一致 */
+        if (bmp != null && !wide) {
+            val e = edgeColors(bmp)
+            lerp(C.RowBg, e.first, 0.28f) to lerp(C.RowBg, e.second, 0.28f)
+        } else C.BlurBase to C.BlurBase
+    }
     val appear by animateFloatAsState(if (bmp != null) 1f else 0f, tween(180), label = "appIconIn")
     Box(
         modifier.size(w, size).clip(tileShape(size))
-            .background(C.Fg.copy(alpha = 0.07f)),
+            .background(Brush.horizontalGradient(listOf(edges.first, edges.second))),
         contentAlignment = Alignment.Center,
     ) {
         if (bmp != null) {
             Image(
-                bmp, null, Modifier.fillMaxSize().graphicsLayer { alpha = appear },
+                bmp, null,
+                /* 方图再缩进来 9%：四周都留出衬底，图不顶到卡片边，与详情页的留白比例对齐 */
+                Modifier.fillMaxSize().padding(if (wide) 0.dp else size * 0.09f)
+                    .graphicsLayer { alpha = appear },
                 contentScale = if (wide) ContentScale.Crop else ContentScale.Fit,
                 filterQuality = FilterQuality.High,
             )
