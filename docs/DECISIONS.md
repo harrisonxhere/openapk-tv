@@ -2469,3 +2469,17 @@ URL 换成 v2（新文件名 → 新 SHA-1 缓存 key → 强制全新下载）�
 播放键，保持图标不变（截图里的蓝底 HTV 字标是桌面图标，不该动）。两个
 catalog 的 banner 都改成该文件的新 URL；因为文件名是新的，真机不会命中
 旧 URL 的 SHA-1 磁盘缓存或 bad 记录。
+
+---
+
+## 63. OwnTV 横幅换成电视桌面那张（2026-12-08）
+
+用户贴了 OwnTV 电视桌面卡片：深墨绿底，左侧奶油色小电视（青色播放键 +
+右上红点），右侧 `Own` 白色、`TV` 青色字标。仓库 `extras/brand/tv-banners/`
+有 8 套配色横幅，截图对应 `banner_eggshell.png`；catalog 原来指到
+`banner_olive_cream.png`（橄榄绿版），配色不符。
+
+官方横幅是 1920×384（5:1），按中心裁成 16:9 后正好完整保留居中的字标，
+放大存为自托管 `data/art/ahxn00-owntv-banner.png`（640×360）。两个 catalog
+的 banner 和 art-cache patch 同步换到新 URL，避免 fetch_art 重跑覆盖回旧配色。
+只改 OwnTV 本体（`ahxn00-owntv`），同仓库派生的 SportioTV / OwnTV Fanart 不动。
