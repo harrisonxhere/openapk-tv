@@ -2517,3 +2517,49 @@ Manifest 里 LEANBACK activity 明确声明
 `android:banner="@drawable/app_icon_your_company"`，对应 PNG 是 432×243
 （约 16:9），下载后与截图一致。直接把两个 catalog 的 banner 指向该官方
 raw URL，不另存自托管图；art-cache 的 patch 为空，不会被 fetch_art 覆盖。
+
+---
+
+## 66. 四张电视桌面横幅 + 手工收录官方 Kodi（2026-12-08）
+
+### ShonenX（`roshancodespace-shonenx`）
+catalog 原 banner 指向 `docs/public/hero_mockup.jpg`（宣传合成图），和电视桌面
+不符。仓库没有 `android:banner`，桌面实际是黑底 + 官方图标里的白色弧线标志。
+按官方 `assets/images/app_icon.png` 取纯黑底居中合成 640×360，自托管
+`data/art/roshancodespace-shonenx-banner.png`；art-cache 的旧 banner patch
+同步换 URL，避免补图覆盖回 hero_mockup。
+
+### SimpleTV（`potato-66-simpletv`）
+没有 banner，只有 icon/截图。APK 的 `android:banner` 指向
+`@drawable/ic_logo`，正是截图那张：奶油底 `#F8F9EA` + 青绿电视 + `SimpleTV`
+字标，512×512 vector。用 `vector_banner` 的 `_svg_of` 渲染成 512 方图，居中
+贴在 640×360 同色奶油底上，自托管 `data/art/potato-66-simpletv-banner.png`。
+不能直接把 512 方图拉伸成 16:9，会压扁字标。
+
+### Image Compressor（`abue-ammar-image-compressor`）
+没有 banner。官方 `src-tauri/icons/icon.png` 是透明底的黑色图片+星星线条，
+电视桌面是深灰径向渐变 + 白色同款图标。按 alpha 通道反白，居中合成 640×360，
+底色从中心 `#5E5E5E` 过渡到边缘 `#242424`，自托管
+`data/art/abue-ammar-image-compressor-banner.png`。
+
+### ImmichFrame（`immichframe-immichframe-android`）
+catalog 的 `art` 原本是空对象。仓库已有官方
+`res/mipmap-xxxhdpi/immich_banner.png`（640×360，白底 + 彩色风车 + 蓝紫
+`immich frame` 字标），与截图一致。两个 catalog 补上官方 banner 和
+`immich_frame.webp` icon。
+
+### 官方 Kodi（`xbmc-kodi`，第 3,591 条）
+官方 `xbmc/xbmc` 的 GitHub Release 没有 `.apk` 附件（最新 `21.3-Omega`
+是 0 assets），所以自动链路永远收不到。按 §18/§31 的手工条目先例补：
+- 版本 `v21.3-Omega` / versionName `21.3` / versionCode `2103000` / minSdk 21，
+  发布日期取镜像 `Last-Modified: 2025-12-13`。
+- APK 用 Kodi 官方镜像，arm64-v8a 与 armeabi-v7a 两个包，Range 实测 206。
+  URL 不在 github.com，`Mirror.candidates()` 对非 GitHub 地址只返回原链，
+  不会被拼上 gh-proxy 前缀。
+- 证书 `CN=XBMC Foundation`，SHA-256
+  `f517b44b…99b8d5`，两个包一致。
+- `skipUpdates: true`：`fetch_updates.py` 只调度未标记的条目，否则每天去查
+  GitHub 会得到 0 asset，永远误报更新。
+- 官方 TV 横幅/图标从 APK 提取（320×180 / 192×192），自托管
+  `data/art/xbmc-kodi-banner.png`、`xbmc-kodi-icon.png`。
+- `room=Video`、`group=video`、`sub=Video`，与 Kodi HDR Edition 同区。
