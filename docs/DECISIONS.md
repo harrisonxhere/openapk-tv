@@ -2830,3 +2830,6 @@ fr = `Appli de streaming qui exécute les plugins Stremio et CloudStream`。
 - 网站 `locales.ts` 与 TV 完全同序（去掉「跟随系统」这一项：简体中文 → 繁體中文 → English → Français → … → Español）。默认语言由 `DEFAULT_LOCALE` 常量决定，不靠数组首位，`routes.ts` 用的是 `filter(code !== DEFAULT_LOCALE)`，所以把 `en` 挪到第 3 位不影响 `/` 的无前缀路由。
 
 **不要动**：`api/summaries-export.tsx` 的 `LOCALES` 顺序——它决定快照字段顺序、参与 `revision` 哈希，改了等于所有端全量重下一次快照。它与 `locales.ts` 只是集合相同，顺序无关。
+
+**落地（2026-12-10 16:40）**：网站已部署（`wrangler deploy`，Version `839c0aeb`），`/api/summaries-export` 变成 13 语、`revision=3cb3dcc01ab1`；TV 提交 `a582472` 触发 `update-index`（due 轮），重签的快照已是 13 语（ja 3446 / ko 3446 / it 3445，`apps=3556`），资产 ETag 由 `0x8DF56825199C9C0` 变为 `0x8DF56997C784A13`。
+**注意**：快照只带**应用简介**，界面新增的日/韩/意三种语言要等下一次 APK 发版（`release.yml`）才会到用户手上。
