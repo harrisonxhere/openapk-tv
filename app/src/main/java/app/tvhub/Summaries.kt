@@ -169,12 +169,26 @@ object Summaries {
      *
      * 用 `Locale.getDefault()` 而不是系统 Locale：`L.init()` 之后进程默认 Locale 就是
      * App 内选定的界面语言，简介要跟着界面走（用户在设置页切成英文，简介也该是英文）。
+     *
+     * 回退链：精确 tag → 语言码 → 繁中转简中 → 英文。繁中必须先看 `zh-TW`：
+     * `Locale("zh","TW").language` 是 `zh`，只按 language 取会把繁体用户送进简体稿。
      */
     fun text(a: App): String? {
         val one = map[a.id] ?: return null
-        val lang = Locale.getDefault().language.lowercase(Locale.ROOT)
-        return one[if (lang == "zh") "zh" else "en"]
+        val loc = Locale.getDefault()
+        val tag = loc.toLanguageTag().replace('_', '-')
+        // Locale("in","ID") 是 Android 资源限定符的旧码，部分版本会原样保留 language
+        val lang = loc.language.lowercase(Locale.ROOT).let { if (it == "in") "id" else it }
+
+        one[tag]?.let { return it }
+        if (tag.equals("pt-BR", true)) one["pt"]?.let { return it }
+        if (lang == "zh") {
+            if (tag.startsWith("zh-Hant", true)) one["zh-TW"]?.let { return it }
+            return one["zh"] ?: one["en"]
+        }
+        return one[lang] ?: one["en"]
     }
 
-    private val LOCALES = arrayOf("zh", "en")
+    /** 与网站 locales.ts / 导出接口 / fetch_summaries.py 的清单一一对应，顺序不要动 */
+    private val LOCALES = arrayOf("zh", "en", "zh-TW", "es", "pt", "ru", "id", "hi", "de", "fr", "ja", "ko", "it")
 }

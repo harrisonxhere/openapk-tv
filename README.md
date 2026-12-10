@@ -43,7 +43,7 @@ If you are on 1.0.8 or 1.0.9, you can also just tap "Check for updates" — it d
 - Downloads straight from GitHub, or through a mirror when GitHub is slow or blocked — chosen automatically from your system language, overridable in Settings
 - My Apps shows what's installed, with updates for apps in the catalog
 - Light and dark themes
-- English and Simplified Chinese, following the system or picked by hand
+- English, Simplified and Traditional Chinese, Spanish, Portuguese, Russian, Indonesian, Hindi, German, French, Japanese, Korean and Italian — the same thirteen languages as the website, following the system or picked by hand
 - When an app looks abandoned, its page points to a maintained fork if one ships a newer TV build
 
 ## Screenshots

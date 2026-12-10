@@ -826,6 +826,13 @@ object L {
  * 支持的语言表。下标 0 固定是「跟随系统」，其余就是 [Prefs.lang] 能取到的 1..n。
  * 加一门语言：这里追加一行（BCP-47 tag + 对应的 Locale + 母语名），再补一份
  * values-xx/strings.xml，设置页的语言选择会自动多一项，UI 不用改。
+ *
+ * 这里的顺序只是**下标**顺序，不是设置页的显示顺序（显示顺序见 [Langs.picker]，按语种名排序）。
+ * [Prefs.lang] 存的就是这个下标——**只能往后追加**，中间插一行会让老用户存下的数字指向另一种语言。
+ *
+ * 语言清单与网站（openapk-web/app/lib/locales.ts）一一对应：站点做 SEO 的 13 种语言
+ * 就是 App 里可选的全部语言，两边不再各留一套。繁中用 `zh-TW`、
+ * 印尼用 `in`（Android 资源限定符的旧码，`values-in` 才是能生效的那个目录名）。
  */
 data class Lang(val tag: String, val locale: Locale?, val endonym: String)
 
@@ -834,7 +841,41 @@ object Langs {
         Lang("system", null, ""),
         Lang("zh-CN", Locale.SIMPLIFIED_CHINESE, "简体中文"),
         Lang("en", Locale.ENGLISH, "English"),
+        Lang("zh-TW", Locale.TRADITIONAL_CHINESE, "繁體中文"),
+        Lang("es", Locale("es", "ES"), "Español"),
+        Lang("pt-BR", Locale("pt", "BR"), "Português (Brasil)"),
+        Lang("ru", Locale("ru", "RU"), "Русский"),
+        Lang("id", Locale("in", "ID"), "Bahasa Indonesia"),
+        Lang("hi", Locale("hi", "IN"), "हिन्दी"),
+        Lang("de", Locale("de", "DE"), "Deutsch"),
+        Lang("fr", Locale("fr", "FR"), "Français"),
+        Lang("ja", Locale("ja", "JP"), "日本語"),
+        Lang("ko", Locale("ko", "KR"), "한국어"),
+        Lang("it", Locale("it", "IT"), "Italiano"),
     )
+
+    /** 弹层实际显示顺序，元素是 [all] 里的**真实下标**，不是位置。
+     *
+     *  规则只有一条：跟随系统固定第一，其余按语言**英文名**字母序
+     *  （Chinese (Simplified) → Chinese (Traditional) → English → French → German → …）。
+     *  中文的 C 本来就靠前，简繁中文自然落在最上面，不必为它写特例。
+     *
+     *  顺序与存储解耦：[Prefs.lang] 存的仍是 [all] 的下标，所以调顺序不会让老用户串语言，
+     *  以后加语言也只在下面按字母插一行，`all` 末尾照旧追加。 */
+    private val PICKER_TAGS = listOf(
+        "system",
+        "zh-CN", "zh-TW",                              // Chinese (Simplified) / (Traditional)
+        "en",                                          // English
+        "fr", "de", "hi", "id", "it", "ja", "ko",      // French → Korean
+        "pt-BR", "ru", "es",                           // Portuguese → Spanish
+    )
+
+    val picker: List<Int> = run {
+        val byTag = all.withIndex().associate { it.value.tag to it.index }
+        val ordered = PICKER_TAGS.mapNotNull { byTag[it] }
+        // 兜底：加了语言却忘了写进 PICKER_TAGS 时也要显示出来，不能被静默吞掉
+        ordered + all.indices.filter { it !in ordered }
+    }
 
     fun locale(i: Int): Locale? = all.getOrNull(i)?.locale
 

@@ -3231,21 +3231,26 @@ private fun LangPickerDialog(current: Int, onDismiss: () -> Unit, onPick: (Int) 
                         }
                         Spacer(Modifier.height(12.dp))
 
-                        val reqs = remember { Langs.all.indices.map { FocusRequester() } }
+                        /* 按 Langs.picker 显示（跟随系统 + 13 语，顺序 ≠ 存储下标），两处用同一个列表：
+                           reqs 按显示位置建，比较和回写用的是真实下标 */
+                        val reqs = remember { Langs.picker.map { FocusRequester() } }
                         LaunchedEffect(Unit) {
                             delay(90)
-                            runCatching { reqs.getOrNull(current)?.requestFocus() }
+                            runCatching { reqs.getOrNull(Langs.picker.indexOf(current))?.requestFocus() }
                         }
                         LazyColumn(
-                            Modifier.fillMaxWidth().heightIn(max = (7 * 52).dp),
+                            /* 14 项（跟随系统 + 13 语）一屏放得下，不留滚动条。
+                               行高 40dp×14 加 13 道 2dp 间距 = 586dp；上限必须把间距算进去，
+                               否则 LazyColumn 会按行高总和截断、最后一项露出半截。加页头约 90dp 共约 676dp */
+                            Modifier.fillMaxWidth().heightIn(max = (14 * 40 + 13 * 2).dp),
                             contentPadding = PaddingValues(horizontal = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            itemsIndexed(Langs.all) { i, _ ->
+                            itemsIndexed(Langs.picker) { pos, i ->
                                 LangRow(
                                     label = Langs.label(i),
                                     checked = i == current,
-                                    requester = reqs[i],
+                                    requester = reqs[pos],
                                 ) { onPick(i) }
                             }
                         }
@@ -3266,7 +3271,7 @@ private fun LangRow(
 ) {
     Focusable(onClick, Modifier.fillMaxWidth(), requester = requester) { f ->
         Row(
-            Modifier.fillMaxWidth().height(52.dp)
+            Modifier.fillMaxWidth().height(40.dp)
                 .background(if (f) C.HiBg else Color.Transparent, RoundedCornerShape(12.dp))
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,

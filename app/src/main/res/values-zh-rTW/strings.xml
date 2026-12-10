@@ -1,0 +1,389 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenAPK TV</string>
+
+    <string name="tab_discover">發現</string>
+    <string name="tab_categories">分類</string>
+    <string name="tab_search">搜尋</string>
+    <string name="tab_mine">我的應用</string>
+    <string name="tab_settings">設定</string>
+
+    <!-- DateTimeFormatter pattern：年月日为字面量，不能用单引号（Android 资源转义冲突） -->
+    <string name="fmt_date">yyyy年M月d日</string>
+    <string name="fmt_short_date">M月d日</string>
+    <string name="fmt_month_year">yyyy年M月</string>
+
+    <string name="abi_arm64">ARM 64 位</string>
+    <string name="abi_arm32">ARM 32 位</string>
+    <string name="abi_x86_64">x86 64 位</string>
+
+    <string name="accent_sage">鼠尾草綠</string>
+    <string name="accent_red">畫廊紅</string>
+    <string name="accent_ochre">赭黃</string>
+    <string name="accent_plum">梅紫</string>
+    <string name="accent_none">無</string>
+
+    <string name="theme_match">跟隨電視</string>
+    <string name="theme_light">淺色</string>
+    <string name="theme_dark">深色</string>
+    <string name="theme_warm">暖夜</string>
+
+    <!-- 分类名由 Data.kt 的 roomNames 映射到这些键，覆盖 catalog 内全部 18 个分类 -->
+    <string name="room_launchers">桌面啟動器</string>
+    <string name="room_screensavers">螢幕保護</string>
+    <string name="room_vpn">VPN 與網路</string>
+    <string name="room_streaming">線上影片</string>
+    <string name="room_stores">應用商店</string>
+    <string name="room_games">遊戲</string>
+    <string name="room_music">音樂</string>
+    <string name="room_video">影片播放器</string>
+    <string name="room_local_players">本機播放器</string>
+    <string name="room_home">智慧家居</string>
+    <string name="room_photos">相片</string>
+    <string name="room_reading">閱讀</string>
+    <string name="room_learning">學習</string>
+    <string name="room_chat">聊天與社交</string>
+    <string name="room_ai">人工智慧</string>
+    <string name="room_browsers">瀏覽器</string>
+    <string name="room_files">檔案與下載</string>
+    <string name="room_tools">工具</string>
+    <string name="room_other">其他</string>
+
+    <!-- 12 个一级分类。键与 catalog.json 的 group 字段一致，显示名只放这里，加语言不用改数据 -->
+    <string name="group_video">影視</string>
+    <string name="group_photos">相片</string>
+    <string name="group_music">音樂</string>
+    <string name="group_games">遊戲</string>
+    <string name="group_reading">閱讀</string>
+    <string name="group_social">社交</string>
+    <string name="group_browser">瀏覽</string>
+    <string name="group_home">家居</string>
+    <string name="group_desktop">桌面</string>
+    <string name="group_stores">應用商店</string>
+    <string name="group_ai">AI 工具</string>
+    <string name="group_system">系統</string>
+    <string name="group_other">其他</string>
+    <!-- 房间页二级分类 chips 的第一个（不筛选） -->
+    <string name="sub_all">全部</string>
+
+    <string name="needs_android">需要 %1$s</string>
+    <string name="job_downloading">正在下載 %1$d%%</string>
+    <string name="job_checking">正在校驗簽名</string>
+    <string name="job_installing">正在安裝</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_install_size">安裝 · %1$s</string>
+    <string name="action_update_size">更新 · %1$s</string>
+    <string name="action_update">更新</string>
+    <string name="action_open">打開</string>
+
+    <string name="err_allow_install">請先允許 OpenAPK TV 安裝應用，然後再次點擊安裝。</string>
+    <string name="err_generic">出了點問題，請重試。</string>
+    <string name="err_no_apk">這個版本沒有提供本應用的安裝檔，請到專案主頁下載。</string>
+    <string name="err_download_http">下載失敗（HTTP %1$d），請重試。</string>
+    <string name="err_download_cut">下載中斷，請重試。</string>
+    <string name="err_save">無法儲存下載檔案，請清理空間後重試。</string>
+    <string name="err_blocked">這台電視攔截了 Android 的安裝介面。請重試，或在電腦上用 adb 安裝這個 APK。</string>
+    <string name="err_conflict">已安裝的版本由其他簽名者簽發。請先卸載，再從這裡安裝。</string>
+    <string name="err_storage">這台電視儲存空間不足。</string>
+    <string name="err_incompatible">此安裝檔無法在這台電視上運行。</string>
+    <string name="err_pkg_changed">包名不同，無法覆蓋升級。請先卸載舊版，再重新安裝。</string>
+    <string name="migrate_title">這次更新換成了另一個應用包</string>
+    <string name="migrate_body">%1$s 的新版改了包名（%2$s → %3$s）。Android 不允許跨包名覆蓋升級，只能先卸載舊版。</string>
+    <string name="migrate_note">卸載會清掉舊版的設定，卸載完成後會自動接著裝新版。</string>
+    <string name="migrate_go">卸載舊版並安裝</string>
+    <string name="self_pkg_changed">包名已變為 %1$s，已交給系統安裝器安裝；裝好後請卸載舊版。</string>
+    <string name="self_pkg_changed_manual">包名已變為 %1$s，無法覆蓋升級。請卸載本應用後再安裝已下載的 APK。</string>
+    <string name="held_key_changed">此檔案的簽名密鑰與 OpenAPK TV 為 %1$s 記錄的不一致，已暫停更新等待確認。</string>
+    <string name="conflict_installed">電視上現在裝的是</string>
+    <string name="conflict_title">包名衝突</string>
+    <string name="conflict_body">與 %1$s 同包名、簽名不同，只能留一個。</string>
+    <string name="conflict_note">卸載會清空它的設定和記錄。</string>
+    <string name="conflict_go">卸載並安裝</string>
+    <string name="held_sibling">這台電視上裝的是同包名的 %2$s（%1$s），簽名不同，兩個只能留一個。請先卸載它，再裝這個版本。</string>
+    <string name="held_other_build">這台電視上的 %1$s 來自其他人的構建版本，Android 不會用此檔案更新它。</string>
+    <string name="held_title">更新已暫停</string>
+    <string name="held_uninstall">先卸載再裝</string>
+    <string name="held_try">仍然嘗試</string>
+    <string name="held_close">關閉</string>
+    <string name="held_uninstall_note">卸載會移除這台電視上的該應用及其資料，然後重新安裝這個檔案。</string>
+    <!-- 「仅 Wi-Fi 下载」拦下时的说明层：和签名无关，不提卸载 -->
+    <string name="action_held">簽名不同</string>
+    <string name="failed_title">安裝失敗</string>
+
+    <string name="by_maker">作者 %1$s</string>
+    <string name="by_maker_fork">作者 %1$s · 派生自 %2$s</string>
+    <string name="fork_line">由 %1$s 維護的分支，更新於 %2$s</string>
+    <string name="view_fork">查看分支</string>
+    <string name="fact_version">版本</string>
+    <string name="fact_licence">許可證</string>
+    <string name="fact_stars">星號</string>
+    <string name="licence_unknown">見倉庫</string>
+    <string name="view_app">查看應用</string>
+    <string name="row_tv">為電視打造</string>
+    <string name="row_tv_sub">提供電視版封面的應用</string>
+    <string name="row_recent">最近更新</string>
+    <string name="row_recent_sub">GitHub 上的新版本</string>
+    <string name="shelf_all">全部</string>
+    <string name="shelf_sub">精選 %1$d 款</string>
+    <string name="row_starred">星號最多</string>
+    <string name="row_categories">分類</string>
+    <string name="row_categories_sub">按用途瀏覽</string>
+    <!-- 中文只有 other 一种复数规则 -->
+    <plurals name="apps">
+        <item quantity="other">%1$d 款應用</item>
+    </plurals>
+    <string name="categories_summary">%1$d 個分類，%2$s 款應用</string>
+    <string name="status_update_ready">有可用更新</string>
+    <string name="status_installed">已安裝</string>
+
+    <string name="releases">版本記錄</string>
+    <string name="latest_month">最新，%1$s</string>
+    <string name="archived_note">開發者已歸檔此專案，預計不再更新。</string>
+    <string name="uninstall">卸載</string>
+    <string name="prov_released">發佈時間</string>
+    <string name="prov_download">下載大小</string>
+    <string name="prov_signing">簽名密鑰</string>
+    <string name="sig_unrecorded">尚未記錄。Android 仍會按已安裝版本校驗更新。</string>
+    <string name="sig_checked">安裝前會與開發者的密鑰比對</string>
+    <string name="sig_mismatch">與開發者的密鑰不一致，更新已暫停。</string>
+    <string name="sig_sibling">這台電視裝的是 %1$s 構建版本，卸載後才能切換。</string>
+    <string name="sig_matches">與開發者的密鑰一致</string>
+    <string name="file_picked_any">已選擇適配所有電視的安裝檔</string>
+    <string name="file_picked_abi">已選擇適配本電視的安裝檔（%1$s）</string>
+    <string name="installed_version">已安裝版本 %1$s</string>
+    <string name="needs_space">需要 %1$s，這台電視可用 %2$s。</string>
+
+    <string name="search_hint_editing">輸入應用名稱或用途</string>
+    <string name="search_hint">搜尋應用</string>
+    <string name="search_press_ok">按確定鍵輸入</string>
+    <string name="search_ok_edit">按確定鍵修改</string>
+    <string name="search_try">試試</string>
+    <string name="search_clear">清除</string>
+    <string name="search_none">沒有匹配“%1$s”的應用</string>
+    <plurals name="search_results">
+        <item quantity="other">“%2$s”共 %1$d 個結果</item>
+    </plurals>
+    <string name="search_tip">換個短一點的詞，或試試應用用途，比如“影片播放器”。</string>
+    <string name="search_matches">匹配：</string>
+
+    <string name="mine_title">我的應用</string>
+    <plurals name="updates_ready">
+        <item quantity="other">%1$d 個更新可用</item>
+    </plurals>
+    <string name="held_count">%1$d 個已暫停待確認</string>
+    <string name="from_shelf_count">%1$d 個來自 OpenAPK TV</string>
+    <plurals name="other_apps">
+        <item quantity="other">這台電視上還有 %1$d 個其他應用</item>
+    </plurals>
+    <string name="update_all">全部更新</string>
+    <string name="section_from_shelf">來自 OpenAPK TV</string>
+    <string name="mine_empty">從 OpenAPK TV 安裝的應用會顯示在這裡，並提示更新。</string>
+    <string name="find_app">去找應用</string>
+    <string name="held_sub">%1$s · 簽名密鑰不同</string>
+    <string name="update_held">更新已暫停</string>
+    <string name="review">查看</string>
+    <string name="up_to_date">已是最新</string>
+    <string name="details">詳情</string>
+    <string name="section_other">這台電視上的其他應用</string>
+    <string name="not_in_list">未收錄在 OpenAPK TV 目錄中</string>
+
+    <string name="set_accent">強調色</string>
+    <string name="set_accent_help">影響焦點框、當前按鈕和已安裝應用旁的圓點。按確定鍵切換下一種。</string>
+    <string name="set_appearance">外觀</string>
+    <string name="set_appearance_help">淺色把書架掛在白牆上，深色掛在炭灰牆面上，適合夜晚；跟隨電視則使用系統深色設定。按確定鍵切換。</string>
+    <string name="set_install">允許 OpenAPK TV 安裝應用</string>
+    <string name="allowed">已允許</string>
+    <string name="not_allowed">尚未允許</string>
+    <string name="set_install_help">Android 只需授權一次。之後 OpenAPK TV 就能安裝和更新應用，每次安裝仍會單獨確認。</string>
+    <string name="set_apk">安裝檔類型</string>
+    <string name="apk_auto">自動 · %1$s</string>
+    <string name="set_apk_help">很多應用會為不同晶片提供不同安裝檔，OpenAPK TV 會挑選適配這台電視的版本。本機支援：%1$s。</string>
+    <string name="set_key">應用簽名密鑰變更時</string>
+    <string name="set_key_value">暫停更新</string>
+    <string name="set_key_help">每個版本都由開發者簽名。若新檔案由他人簽名，OpenAPK TV 會保留當前版本，不予安裝。</string>
+    <string name="set_catalog">應用目錄</string>
+    <string name="catalog_value">%1$s 款應用 · %2$s</string>
+    <string name="catalog_help">收錄 GitHub 上所有提供 APK、且近三年內發佈過版本的 Android TV 應用。核對日期 %1$s。此版本將目錄內建在應用中。</string>
+    <string name="set_stars">隱藏星號數低於</string>
+    <string name="set_stars_help">讓太新或太少人用的應用不出現在「發現」中。當前隱藏 %1$s 款。搜尋仍可按準確名稱找到它們。</string>
+    <string name="set_cache">下載快取</string>
+    <string name="cache_value">%1$s · 清除</string>
+    <string name="set_cache_help">已下載的 APK 會儲存在這裡，重裝時無需再次下載。按確定鍵清除。</string>
+    <string name="set_about">關於</string>
+    <string name="about_help">本應用為獨立修改版，2026-11-14 首次修改，依 GPL-3.0 開源，完整許可、原始碼與聲明見專案倉庫。應用名稱、相片和安裝檔歸各專案所有，均來自其 GitHub 倉庫。</string>
+    <string name="settings_footer">版本 %1$s · %2$s 款應用</string>
+
+    <!-- 关于页（独立页面，从设置进入） -->
+    <string name="about_tagline">GitHub 開源 TV 應用的策展式入口</string>
+    <string name="about_cat">目錄</string>
+    <string name="about_cat_value">%1$s 款應用 · %2$s 個分類</string>
+    <string name="about_build">版本</string>
+    <string name="about_build_value">v%1$s</string>
+    <string name="about_license">許可</string>
+    <string name="about_license_value">GPL-3.0-only · 原始碼公開</string>
+    <string name="about_source">資料來源</string>
+    <string name="about_source_value">各專案 GitHub Releases · 每日採集</string>
+    <string name="about_repo">專案倉庫</string>
+    <string name="about_repo_value">github.com/harrisonxhere/openapk-tv</string>
+    <string name="about_repo_url">https://github.com/harrisonxhere/openapk-tv</string>
+    <string name="about_device">裝置</string>
+    <string name="about_device_value">%1$s · Android %2$s（API %3$d）</string>
+    <string name="about_credits">圖示與標識為本專案自製；字體 Geist（OFL-1.1）；標識內的機器人頭形取自 Android 品牌資源（CC BY 3.0），僅用於說明這是一款 Android 應用。</string>
+    <string name="about_no_browser">裝置上沒有可用的瀏覽器</string>
+
+    <!-- 下载源（三档，见 Mirror.kt） -->
+    <string name="set_mirror">下載來源</string>
+    <string name="source_auto">自動</string>
+    <string name="source_github">GitHub</string>
+    <string name="source_mirror">境內鏡像</string>
+    <string name="src_direct">直連 GitHub</string>
+    <string name="src_mirror">走境內鏡像</string>
+    <string name="set_source_auto_sub">自動 · 當前%1$s</string>
+    <string name="set_source_github_sub">始終直連 GitHub，不經代理</string>
+    <string name="set_source_mirror_sub">始終走境內鏡像，失敗回退 GitHub</string>
+    <string name="ask_mirror_title">改用境內鏡像？</string>
+    <string name="ask_mirror_body">系統語言已切換為簡體中文。在中國大陸網路下，GitHub 常常連不上，或者只有幾十 KB/s。要把封面與安裝檔的下載來源換成境內鏡像嗎？</string>
+    <string name="ask_mirror_note">直連地址仍作回退，APK 簽名校驗不受影響。</string>
+    <string name="ask_mirror_yes">改為境內鏡像</string>
+    <string name="ask_mirror_no">保持直連</string>
+    <string name="toast_source">下載來源：%1$s</string>
+    <string name="err_download_all">所有下載來源均失敗，請檢查網路後重試。</string>
+    <string name="dl_switch_source">%1$s 無響應，正在切換到 %2$s</string>
+
+    <!-- v8 玻璃浮层设计 -->
+    <string name="hero_kick">編輯精選 · 本周</string>
+    <string name="hero_install">安裝</string>
+    <string name="sec_daily">每日發現</string>
+    <string name="sec_daily_sub">四個分類，各挑一款</string>
+    <string name="sec_pick">精選</string>
+    <string name="sec_sub">%1$d 款 · %2$s</string>
+    <string name="sec_sort_all">按%1$s · 目錄共 %2$s 款</string>
+    <string name="sort_stars">星號</string>
+    <string name="sort_date">更新時間</string>
+    <string name="chip_read">閱讀</string>
+    <string name="chip_music">音樂</string>
+    <string name="hint_enter_room">OK 進入分類</string>
+    <string name="cats_sub">按分類瀏覽 · 目錄共 %1$s 款</string>
+    <string name="tile_count">目錄 %1$d 款 · 精選 %2$d</string>
+    <string name="room_sub">精選 %1$d 款 · 目錄 %2$d 款</string>
+    <string name="group_sub">%1$d 款 · 全庫 %2$d 款</string>
+    <string name="room_empty">這個分類下暫時沒有應用</string>
+    <string name="mine_sub">%1$d 款已安裝 · %2$d 項可更新</string>
+    <string name="badge_update">更新</string>
+    <string name="badge_latest">最新</string>
+    <string name="storage_local">本地儲存</string>
+    <!-- 存储条三段：第一段是「已用减去缓存」，也就是应用之外的其他占用，不是应用本身 -->
+    <string name="storage_apps">其他 %1$s</string>
+    <string name="storage_cache">快取 %1$s</string>
+    <string name="storage_free">可用 %1$s</string>
+    <string name="update_all_n">更新全部 · %1$d 款</string>
+    <string name="settings_title">設定</string>
+    <string name="settings_sub">外觀 / 更新 / 儲存</string>
+    <string name="search_ph">搜尋應用 · 作者 · 房間</string>
+    <string name="recent_search">最近搜尋</string>
+    <string name="search_hot">熱門搜尋</string>
+    <string name="search_clear_history">清除搜尋記錄</string>
+    <string name="search_kb_tip">用遙控器方向鍵逐個選字母，按 OK 輸入；接上藍牙鍵盤可以直接打字。\n可以搜應用名、作者、分類，也可以直接搜用途。</string>
+    <string name="key_space">空格</string>
+    <string name="key_del">刪 除</string>
+    <string name="detail_kick">應用詳情</string>
+    <string name="detail_history">更新脈絡</string>
+    <string name="detail_now">最新 · %1$d 天前</string>
+    <string name="detail_total">共 %1$d 個版本</string>
+    <string name="detail_cadence_days">約每 %1$d 天一版 · 活躍</string>
+    <string name="detail_cadence_months">約每 %1$d 個月一版</string>
+    <string name="detail_single">單次發佈</string>
+    <string name="detail_signed_ok">簽名校驗通過</string>
+    <string name="detail_signed_no">社區自構建</string>
+    <string name="detail_source">來源 GitHub Release · 安裝前核對證書指紋</string>
+    <string name="detail_more">也可以看看</string>
+    <string name="detail_same_room">同房間 · %1$s</string>
+    <string name="detail_maintained">持續維護</string>
+    <string name="detail_archived">已歸檔</string>
+    <string name="detail_count">%1$s 款</string>
+    <string name="shot_view_of">%1$d / %2$d</string>
+    <string name="shot_view_hint">◀ ▶ 切換 · 返回 關閉</string>
+    <string name="shot_view_close">返回 關閉</string>
+    <string name="tag_signed">官方簽名</string>
+    <string name="tag_unsigned">未簽名</string>
+    <string name="tag_universal">通用架構</string>
+    <string name="meta_size">體積</string>
+    <string name="meta_updated">更新</string>
+    <string name="back">返回</string>
+    <string name="set_theme">外觀主題</string>
+    <string name="set_theme_sub">只影響這台電視</string>
+    <string name="seg_dark">深色</string>
+    <string name="seg_warm">暖夜</string>
+    <string name="seg_light">淺色</string>
+    <string name="set_language">介面語言</string>
+    <string name="set_language_sub">跟隨系統，或固定一種</string>
+    <string name="lang_system">跟隨系統</string>
+    <string name="lang_picker_sub">%1$d 個選項 · 按 OK 切換，返回鍵取消</string>
+    <string name="set_nettools">顯示 VPN 與網路工具</string>
+    <string name="set_nettools_sub">關閉時目錄裡隱藏這 %1$d 款，首頁、分類、搜尋都不出現</string>
+    <string name="toast_nettools_shown">已顯示 %1$d 款網路工具 · 分類 › 系統</string>
+    <string name="toast_nettools_hidden">已隱藏 %1$d 款網路工具</string>
+    <string name="set_cache_sub">已快取安裝檔 %1$s</string>
+    <string name="set_check">檢查更新</string>
+    <string name="set_check_sub">當前 v%1$s · 今天已檢查</string>
+    <string name="set_check_version">當前 v%1$s · 點一下檢查</string>
+    <string name="set_check_new">發現新版本 %1$s</string>
+    <string name="set_check_new_sub">點一下更新 · %1$s</string>
+    <string name="set_check_dl">下載中 %1$d%%</string>
+    <string name="set_check_dl_unknown">正在下載…</string>
+    <string name="set_check_install">正在安裝…</string>
+    <string name="set_check_failed">更新失敗 · %1$s</string>
+    <string name="set_check_checking">正在檢查…</string>
+    <string name="set_check_retry">檢查失敗 · 點一下重試</string>
+    <!-- 目录同步：数据来自 updates release，与 App 自身更新是两条独立的链路 -->
+    <string name="set_catalog_off">遠端目錄未配置</string>
+    <string name="set_catalog_never">尚未同步 · 按確定鍵檢查</string>
+    <string name="set_catalog_checking">正在檢查…</string>
+    <string name="set_catalog_failed">上次同步失敗 · 正在用內建目錄</string>
+    <string name="set_catalog_ok">同步於 %1$s</string>
+    <string name="ago_now">剛剛</string>
+    <string name="ago_min">%1$d 分鐘前</string>
+    <string name="ago_hour">%1$d 小時前</string>
+    <string name="ago_day">%1$d 天前</string>
+    <string name="toast_catalog_done">目錄已是最新</string>
+    <string name="toast_catalog_updated">目錄已更新</string>
+    <string name="toast_catalog_fail">目錄拉取失敗 · 繼續用內建</string>
+    <string name="toast_uptodate">已是最新版本（v%1$s）</string>
+    <string name="set_about_sub">版本 %1$s · GPL-3.0</string>
+    <string name="set_reset">恢復預設設定</string>
+    <string name="set_reset_sub">不影響已安裝應用</string>
+    <string name="reset_title">恢復預設設定？</string>
+    <string name="reset_body">外觀、語言、下載來源和這一頁的開關都會回到初始狀態，已安裝的應用不受影響。</string>
+    <string name="reset_yes">恢復預設</string>
+    <string name="mine_go_discover">去發現頁看看</string>
+    <string name="toast_sort_stars">已按星號排序</string>
+    <string name="toast_sort_date">已按更新時間排序</string>
+    <string name="toast_filter">篩選面板 · 下一版</string>
+    <string name="toast_updated_all">已加入 %1$d 個更新任務</string>
+    <string name="toast_cleared">已清理 %1$s 快取</string>
+    <string name="toast_checked">已是最新版本</string>
+    <string name="toast_reset">已恢復預設設定</string>
+    <string name="toast_lang">介面語言 · %1$s</string>
+
+    <!-- 主推卡卖点：目录里的 note 是英文原文，10-foot 下换成中文短句 -->
+    <string name="hero_note_free">開源免費應用</string>
+    <string name="hero_note_localsend">開源跨平臺的 AirDrop 替代，裝置間安全互傳檔案</string>
+    <string name="hero_note_v2rayng">Android 平臺網路代理客戶端，支援多種協議</string>
+    <string name="hero_note_newpipe">輕量開源影片前端，無廣告後臺播放</string>
+    <string name="hero_note_smarttube">為電視打造的影片客戶端，去廣告與手勢操控</string>
+    <string name="hero_note_obtainium">從專案源直接獲取更新，跳過應用商店</string>
+    <string name="hero_note_unciv">開源文明 V 復刻，回合制策略博弈</string>
+    <string name="hero_note_flclash">基於 Clash Meta 的多平臺代理客戶端</string>
+    <string name="hero_note_shadowsocks">Android 平臺 Shadowsocks 代理客戶端</string>
+    <string name="hero_note_hiddify">多平臺代理客戶端，支援 Sing-box 與 X-ray</string>
+    <string name="hero_note_mytv">電視直播客戶端，安裝即可觀看</string>
+
+    <string-array name="hot_words">
+        <item>clash</item>
+        <item>播放器</item>
+        <item>YouTube</item>
+        <item>下載</item>
+        <item>閱讀</item>
+        <item>開源</item>
+    </string-array>
+</resources>

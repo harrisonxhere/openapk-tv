@@ -1,0 +1,387 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenAPK TV</string>
+
+    <string name="tab_discover">발견</string>
+    <string name="tab_categories">카테고리</string>
+    <string name="tab_search">검색</string>
+    <string name="tab_mine">내 앱</string>
+    <string name="tab_settings">설정</string>
+
+    <string name="fmt_date">yyyy년 M월 d일</string>
+    <string name="fmt_short_date">M월 d일</string>
+    <string name="fmt_month_year">yyyy년 M월</string>
+
+    <string name="abi_arm64">ARM 64비트</string>
+    <string name="abi_arm32">ARM 32비트</string>
+    <string name="abi_x86_64">x86 64비트</string>
+
+    <string name="accent_sage">세이지</string>
+    <string name="accent_red">갤러리 레드</string>
+    <string name="accent_ochre">오커</string>
+    <string name="accent_plum">자두색</string>
+    <string name="accent_none">없음</string>
+
+    <string name="theme_match">TV 설정 따르기</string>
+    <string name="theme_light">라이트</string>
+    <string name="theme_dark">다크</string>
+    <string name="theme_warm">웜 나이트</string>
+
+    <string name="room_launchers">런처</string>
+    <string name="room_screensavers">화면 보호기</string>
+    <string name="room_vpn">VPN 및 네트워크</string>
+    <string name="room_streaming">온라인 동영상</string>
+    <string name="room_stores">앱 스토어</string>
+    <string name="room_games">게임</string>
+    <string name="room_music">음악</string>
+    <string name="room_video">동영상 플레이어</string>
+    <string name="room_local_players">로컬 플레이어</string>
+    <string name="room_home">스마트 홈</string>
+    <string name="room_photos">사진</string>
+    <string name="room_reading">독서</string>
+    <string name="room_learning">학습</string>
+    <string name="room_chat">채팅 및 소셜</string>
+    <string name="room_ai">AI</string>
+    <string name="room_browsers">브라우저</string>
+    <string name="room_files">파일 및 다운로드</string>
+    <string name="room_tools">도구</string>
+    <string name="room_other">기타</string>
+
+    <!-- 12 个一级分类。键与 catalog.json 的 group 字段一致，显示名只放这里，加语言不用改数据 -->
+    <string name="group_video">영화 및 TV</string>
+    <string name="group_photos">사진</string>
+    <string name="group_music">음악</string>
+    <string name="group_games">게임</string>
+    <string name="group_reading">독서</string>
+    <string name="group_social">소셜</string>
+    <string name="group_browser">브라우저</string>
+    <string name="group_home">스마트 홈</string>
+    <string name="group_desktop">데스크톱</string>
+    <string name="group_stores">앱 스토어</string>
+    <string name="group_ai">AI 도구</string>
+    <string name="group_system">시스템</string>
+    <string name="group_other">기타</string>
+    <!-- 房间页二级分类 chips 的第一个（不筛选） -->
+    <string name="sub_all">전체</string>
+
+    <string name="needs_android">%1$s 필요</string>
+    <string name="job_downloading">다운로드 중 %1$d%%</string>
+    <string name="job_checking">서명 확인 중</string>
+    <string name="job_installing">설치 중</string>
+    <string name="action_cancel">취소</string>
+    <string name="action_install_size">설치 · %1$s</string>
+    <string name="action_update_size">업데이트 · %1$s</string>
+    <string name="action_update">업데이트</string>
+    <string name="action_open">열기</string>
+
+    <string name="err_allow_install">OpenAPK TV에 앱 설치 권한을 허용한 뒤 “설치”를 다시 눌러 주세요.</string>
+    <string name="err_generic">문제가 발생했습니다. 다시 시도해 주세요.</string>
+    <string name="err_no_apk">이 릴리스에는 해당 앱용 빌드가 없습니다. 프로젝트 페이지를 열어 다운로드하세요.</string>
+    <string name="err_download_http">다운로드에 실패했습니다 (HTTP %1$d). 다시 시도해 주세요.</string>
+    <string name="err_download_cut">다운로드가 중단되었습니다. 다시 시도해 주세요.</string>
+    <string name="err_save">다운로드를 저장할 수 없습니다. 공간을 확보한 뒤 다시 시도해 주세요.</string>
+    <string name="err_blocked">이 TV가 Android 설치 화면을 차단했습니다. 다시 시도하거나 컴퓨터에서 adb로 APK를 설치하세요.</string>
+    <string name="err_conflict">설치된 앱이 다른 서명자로 서명되었습니다. 먼저 제거한 뒤 여기서 설치하세요.</string>
+    <string name="err_storage">이 TV의 저장 공간이 부족합니다.</string>
+    <string name="err_incompatible">이 빌드는 이 TV에서 실행되지 않습니다.</string>
+    <string name="err_pkg_changed">패키지 이름이 다릅니다. Android는 덮어쓰기 업데이트를 지원하지 않습니다. 이전 버전을 제거한 뒤 다시 설치하세요.</string>
+    <string name="migrate_title">이 업데이트는 다른 앱입니다</string>
+    <string name="migrate_body">%1$s이(가) 새 패키지 이름(%2$s → %3$s)으로 변경되었습니다. Android는 패키지 이름이 다르면 업데이트할 수 없어 이전 빌드를 먼저 제거해야 합니다.</string>
+    <string name="migrate_note">제거하면 이전 버전의 설정이 삭제됩니다. 새 빌드는 바로 뒤에 자동으로 설치됩니다.</string>
+    <string name="migrate_go">제거 후 설치</string>
+    <string name="self_pkg_changed">패키지 이름이 %1$s(으)로 변경되어 시스템 설치 프로그램을 엽니다. 이후 이전 앱을 제거하세요.</string>
+    <string name="self_pkg_changed_manual">패키지 이름이 %1$s(으)로 변경되었습니다. 이 앱을 제거한 뒤 다운로드한 APK를 다시 설치하세요.</string>
+    <string name="held_key_changed">이 파일은 OpenAPK TV가 기록한 %1$s의 서명 키와 다른 키로 서명되었습니다. 검토를 위해 보류했습니다.</string>
+    <string name="conflict_installed">현재 설치됨</string>
+    <string name="conflict_title">패키지 충돌</string>
+    <string name="conflict_body">%1$s과(와) 패키지 이름이 같고 서명이 다릅니다. 둘 중 하나만 남길 수 있습니다.</string>
+    <string name="conflict_note">제거하면 설정과 기록이 삭제됩니다.</string>
+    <string name="conflict_go">제거 후 설치</string>
+    <string name="held_sibling">이 TV에 %2$s의 %1$s이(가) 이미 있습니다. 패키지 이름이 같고 서명이 달라 둘 중 하나만 남길 수 있습니다. 먼저 제거하세요.</string>
+    <string name="held_other_build">이 TV의 %1$s은(는) 다른 곳의 빌드에서 왔습니다. Android가 이 파일로 업데이트하지 않습니다.</string>
+    <string name="held_title">업데이트 보류</string>
+    <string name="held_uninstall">제거 후 설치</string>
+    <string name="held_try">그래도 시도</string>
+    <string name="held_close">닫기</string>
+    <string name="held_uninstall_note">제거하면 이 TV에서 해당 앱과 데이터가 삭제된 뒤 파일이 다시 설치됩니다.</string>
+    <!-- 「仅 Wi-Fi 下载」拦下时的说明层：和签名无关，不提卸载 -->
+    <string name="action_held">서명 불일치</string>
+    <string name="failed_title">설치 실패</string>
+
+    <string name="by_maker">제작자 %1$s</string>
+    <string name="by_maker_fork">제작자 %1$s · %2$s의 포크</string>
+    <string name="fork_line">%1$s의 관리 포크 · %2$s 업데이트</string>
+    <string name="view_fork">포크 보기</string>
+    <string name="fact_version">버전</string>
+    <string name="fact_licence">라이선스</string>
+    <string name="fact_stars">별점</string>
+    <string name="licence_unknown">저장소 참조</string>
+    <string name="view_app">앱 보기</string>
+    <string name="row_tv">TV용으로 제작</string>
+    <string name="row_tv_sub">TV 아트워크를 제공하는 앱</string>
+    <string name="row_recent">최근 업데이트</string>
+    <string name="row_recent_sub">GitHub의 새 릴리스</string>
+    <string name="shelf_all">모두 보기</string>
+    <string name="shelf_sub">추천 %1$d개</string>
+    <string name="row_starred">별점이 높은 앱</string>
+    <string name="row_categories">카테고리</string>
+    <string name="row_categories_sub">용도별로 찾기</string>
+    <plurals name="apps">
+        <item quantity="other">%1$d개</item>
+    </plurals>
+    <string name="categories_summary">카테고리 %1$d개 · 앱 %2$s개</string>
+    <string name="status_update_ready">업데이트 가능</string>
+    <string name="status_installed">설치됨</string>
+
+    <string name="releases">릴리스</string>
+    <string name="latest_month">최신, %1$s</string>
+    <string name="archived_note">개발자가 보관 처리했습니다. 추가 업데이트는 기대하기 어렵습니다.</string>
+    <string name="uninstall">제거</string>
+    <string name="prov_released">출시일</string>
+    <string name="prov_download">다운로드</string>
+    <string name="prov_signing">서명 키</string>
+    <string name="sig_unrecorded">아직 기록되지 않았습니다. Android는 설치된 앱을 기준으로 업데이트를 확인합니다.</string>
+    <string name="sig_checked">설치 전 개발자의 키와 대조했습니다</string>
+    <string name="sig_mismatch">개발자의 키와 다릅니다. 업데이트를 보류했습니다.</string>
+    <string name="sig_sibling">이 TV에 %1$s 빌드가 있습니다. 전환하려면 제거하세요.</string>
+    <string name="sig_matches">개발자의 키와 일치</string>
+    <string name="file_picked_any">모든 TV용 파일 선택</string>
+    <string name="file_picked_abi">이 TV용 파일 선택 (%1$s)</string>
+    <string name="installed_version">설치된 버전 %1$s</string>
+    <string name="needs_space">%1$s 필요 · 이 TV 여유 공간 %2$s</string>
+
+    <string name="search_hint_editing">앱 이름이나 용도를 입력하세요</string>
+    <string name="search_hint">앱 검색</string>
+    <string name="search_press_ok">OK를 눌러 입력</string>
+    <string name="search_ok_edit">OK 누르면 편집</string>
+    <string name="search_try">시도</string>
+    <string name="search_clear">지우기</string>
+    <string name="search_none">“%1$s”와 일치하는 앱이 없습니다</string>
+    <plurals name="search_results">
+        <item quantity="other">“%2$s”에 대한 앱 %1$d개</item>
+    </plurals>
+    <string name="search_tip">더 짧은 단어나 “동영상 플레이어” 같은 용도로 검색해 보세요.</string>
+    <string name="search_matches">일치 항목:</string>
+
+    <plurals name="updates_ready">
+        <item quantity="other">업데이트 %1$d건</item>
+    </plurals>
+    <string name="held_count">검토 보류 %1$d건</string>
+    <string name="from_shelf_count">OpenAPK TV에서 %1$d건</string>
+    <plurals name="other_apps">
+        <item quantity="other">이 TV의 다른 앱 %1$d개</item>
+    </plurals>
+    <string name="update_all">모두 업데이트</string>
+    <string name="section_from_shelf">OpenAPK TV에서</string>
+    <string name="mine_empty">OpenAPK TV에서 설치한 앱이 업데이트 정보와 함께 여기에 표시됩니다.</string>
+    <string name="find_app">앱 찾기</string>
+    <string name="held_sub">%1$s · 다른 키로 서명됨</string>
+    <string name="update_held">업데이트 보류</string>
+    <string name="review">검토</string>
+    <string name="up_to_date">최신 상태입니다</string>
+    <string name="details">상세 정보</string>
+    <string name="section_other">이 TV의 다른 앱</string>
+    <string name="not_in_list">OpenAPK TV 목록에 없음</string>
+
+    <string name="set_accent">강조 색상</string>
+    <string name="set_accent_help">초점 테두리, 눌린 버튼, 설치된 앱 표시점의 색상입니다. OK를 눌러 다음 색을 확인하세요.</string>
+    <string name="set_appearance">모양</string>
+    <string name="set_appearance_help">라이트는 흰 벽에, 다크는 저녁용 짙은 회색 벽에 선반을 둡니다. TV 설정 따르기는 TV의 다크 설정을 따릅니다. OK로 전환하세요.</string>
+    <string name="set_install">OpenAPK TV에서 앱 설치</string>
+    <string name="allowed">허용됨</string>
+    <string name="not_allowed">아직 허용되지 않음</string>
+    <string name="set_install_help">Android가 한 번 권한을 요청합니다. 이후 OpenAPK TV가 앱을 설치하고 업데이트할 수 있으며, 설치 때마다 확인 창이 뜹니다.</string>
+    <string name="set_apk">APK 유형</string>
+    <string name="apk_auto">자동 · %1$s</string>
+    <string name="set_apk_help">많은 앱이 칩 종류마다 다른 파일을 올립니다. OpenAPK TV가 이 TV에 맞는 파일을 고릅니다. 지원 유형: %1$s.</string>
+    <string name="set_key">앱 서명 키가 바뀌면</string>
+    <string name="set_key_value">업데이트 보류</string>
+    <string name="set_key_help">모든 릴리스는 개발자가 서명합니다. 새 파일이 다른 사람의 서명이면 OpenAPK TV가 현재 버전을 유지하고 설치하지 않습니다.</string>
+    <string name="set_catalog">카탈로그</string>
+    <string name="catalog_value">앱 %1$s개 · %2$s</string>
+    <string name="catalog_help">GitHub에 APK를 올리고 최근 3년 내 릴리스가 있는 Android TV 앱을 모두 수록합니다. 확인일: %1$s. 이 버전에는 목록이 내장되어 있습니다.</string>
+    <string name="set_stars">별점이 다음보다 낮은 앱 숨기기</string>
+    <string name="set_stars_help">매우 새거나 잘 쓰이지 않는 앱을 ‘발견’에서 제외합니다. 현재 %1$s개가 숨겨졌습니다. 검색에서는 정확한 이름으로 찾을 수 있습니다.</string>
+    <string name="set_cache">다운로드 캐시</string>
+    <string name="cache_value">%1$s · 지우기</string>
+    <string name="set_cache_help">다운로드한 APK를 보관하므로 다시 다운로드하지 않고 재설치할 수 있습니다. OK를 눌러 지우세요.</string>
+    <string name="set_about">정보</string>
+    <string name="about_help">독립적인 수정 빌드이며 최초 수정일은 2026-11-14입니다. GPL-3.0 오픈 소스이고 전체 라이선스, 소스, 고지 사항은 프로젝트 저장소에 있습니다. 앱 이름, 아트워크, 릴리스 패키지는 각 프로젝트의 소유이며 GitHub에서 제공됩니다.</string>
+    <string name="settings_footer">버전 %1$s · 앱 %2$s개</string>
+
+    <!-- About page (its own screen, reached from Settings) -->
+    <string name="about_tagline">오픈 소스 TV 앱을 위한 엄선된 시작점</string>
+    <string name="about_cat">카탈로그</string>
+    <string name="about_cat_value">앱 %1$s개 · 카테고리 %2$s개</string>
+    <string name="about_build">버전</string>
+    <string name="about_build_value">v%1$s</string>
+    <string name="about_license">라이선스</string>
+    <string name="about_license_value">GPL-3.0-only · 소스 공개</string>
+    <string name="about_source">데이터 출처</string>
+    <string name="about_source_value">각 프로젝트의 GitHub Releases · 매일 갱신</string>
+    <string name="about_repo">저장소</string>
+    <string name="about_repo_value">github.com/harrisonxhere/openapk-tv</string>
+    <string name="about_repo_url">https://github.com/harrisonxhere/openapk-tv</string>
+    <string name="about_device">기기</string>
+    <string name="about_device_value">%1$s · Android %2$s (API %3$d)</string>
+    <string name="about_credits">아이콘과 표지는 이 프로젝트의 원창작물입니다. 글꼴은 Geist (OFL-1.1)입니다. 로봇 머리는 Android 브랜드 에셋(CC BY 3.0)을 따르며 이 앱이 Android 앱임을 나타내는 용도입니다.</string>
+    <string name="about_no_browser">이 기기에 브라우저가 없습니다</string>
+
+    <!-- Download source, three modes (see Mirror.kt) -->
+    <string name="set_mirror">다운로드 출처</string>
+    <string name="source_auto">자동</string>
+    <string name="source_github">GitHub</string>
+    <string name="source_mirror">중국 미러</string>
+    <string name="src_direct">GitHub에서 직접</string>
+    <string name="src_mirror">중국 미러 경유</string>
+    <string name="set_source_auto_sub">자동 · 현재 %1$s</string>
+    <string name="set_source_github_sub">항상 GitHub, 프록시 사용 안 함</string>
+    <string name="set_source_mirror_sub">항상 중국 미러, 실패 시 GitHub</string>
+    <string name="ask_mirror_title">중국 미러로 전환할까요?</string>
+    <string name="ask_mirror_body">시스템 언어가 간체 중국어로 바뀌었습니다. 중국 네트워크에서는 GitHub 연결이 거부되거나 속도가 몇 KB/s로 떨어지는 경우가 많습니다. 이미지와 APK 다운로드 출처를 바꿀까요?</string>
+    <string name="ask_mirror_note">직접 URL은 대안으로 남고 APK 서명 검사는 그대로입니다.</string>
+    <string name="ask_mirror_yes">미러 사용</string>
+    <string name="ask_mirror_no">GitHub 유지</string>
+    <string name="toast_source">다운로드 출처: %1$s</string>
+    <string name="err_download_all">모든 다운로드 출처에 실패했습니다. 네트워크를 확인하고 다시 시도하세요.</string>
+    <string name="dl_switch_source">%1$s가 응답하지 않아 %2$s로 전환합니다.</string>
+
+    <!-- v8 玻璃浮层设计 -->
+    <string name="hero_kick">에디터 추천 · 이번 주</string>
+    <string name="hero_install">설치</string>
+    <string name="sec_daily">오늘의 발견</string>
+    <string name="sec_daily_sub">네 가지 카테고리에서 하나씩</string>
+    <string name="sec_pick">추천</string>
+    <string name="sec_sub">%1$d개 · %2$s</string>
+    <string name="sec_sort_all">%1$s순 · 카탈로그 %2$s개</string>
+    <string name="sort_stars">별점</string>
+    <string name="sort_date">최근 업데이트</string>
+    <string name="chip_read">독서</string>
+    <string name="chip_music">음악</string>
+    <string name="hint_enter_room">OK로 열기</string>
+    <string name="cats_sub">카테고리별로 보기 · 카탈로그 %1$s개</string>
+    <string name="tile_count">카탈로그 %1$d개 · 추천 %2$d개</string>
+    <string name="room_sub">추천 %1$d개 · 카탈로그 %2$d개</string>
+    <string name="group_sub">%1$d개 · 카탈로그 %2$d개</string>
+    <string name="room_empty">아직 이 카테고리에 앱이 없습니다</string>
+    <string name="mine_title">내 앱</string>
+    <string name="mine_sub">설치 %1$d개 · 업데이트 %2$d개</string>
+    <string name="badge_update">업데이트</string>
+    <string name="badge_latest">최신</string>
+    <string name="storage_local">로컬 저장소</string>
+    <!-- 存储条三段：第一段是「已用减去缓存」，也就是应用之外的其它占用，不是应用本身 -->
+    <string name="storage_apps">기타 %1$s</string>
+    <string name="storage_cache">캐시 %1$s</string>
+    <string name="storage_free">여유 %1$s</string>
+    <string name="update_all_n">모두 업데이트 · %1$d건</string>
+    <string name="settings_title">설정</string>
+    <string name="settings_sub">모양 / 업데이트 / 저장소</string>
+    <string name="search_ph">앱, 개발사, 카테고리 검색</string>
+    <string name="recent_search">최근 검색</string>
+    <string name="search_hot">인기 검색</string>
+    <string name="search_clear_history">검색 기록 지우기</string>
+    <string name="search_kb_tip">방향키로 글자를 고르고 OK로 입력합니다. 블루투스 키보드도 사용할 수 있습니다.
+검색 대상은 앱 이름, 개발사, 카테고리, 설명입니다.</string>
+    <string name="key_space">공백</string>
+    <string name="key_del">삭제</string>
+    <string name="detail_kick">앱 정보</string>
+    <string name="detail_history">릴리스 기록</string>
+    <string name="detail_now">최신 · %1$d일 전</string>
+    <string name="detail_total">릴리스 %1$d건</string>
+    <string name="detail_cadence_days">약 %1$d일마다 릴리스 · 활발</string>
+    <string name="detail_cadence_months">약 %1$d개월마다 릴리스</string>
+    <string name="detail_single">단일 릴리스</string>
+    <string name="detail_signed_ok">서명 확인됨</string>
+    <string name="detail_signed_no">커뮤니티 빌드</string>
+    <string name="detail_source">GitHub Release에서 · 설치 전 인증서를 확인하세요</string>
+    <string name="detail_more">비슷한 앱</string>
+    <string name="detail_same_room">%1$s의 다른 앱</string>
+    <string name="detail_maintained">활발히 관리 중</string>
+    <string name="detail_archived">보관됨</string>
+    <string name="detail_count">앱 %1$s개</string>
+    <string name="shot_view_of">%1$d / %2$d</string>
+    <string name="shot_view_hint">◀ ▶ 전환 · 뒤로 가기로 닫기</string>
+    <string name="shot_view_close">뒤로 가기로 닫기</string>
+    <string name="tag_signed">개발자 서명</string>
+    <string name="tag_unsigned">서명 없음</string>
+    <string name="tag_universal">범용</string>
+    <string name="meta_size">크기</string>
+    <string name="meta_updated">업데이트일</string>
+    <string name="back">뒤로</string>
+    <string name="set_theme">모양</string>
+    <string name="set_theme_sub">이 TV에만 적용</string>
+    <string name="seg_dark">다크</string>
+    <string name="seg_warm">웜</string>
+    <string name="seg_light">라이트</string>
+    <string name="set_language">언어</string>
+    <string name="set_language_sub">시스템을 따르거나 언어를 고정</string>
+    <string name="lang_system">시스템</string>
+    <string name="lang_picker_sub">%1$d개 · OK로 선택, 뒤로 가기로 취소</string>
+    <string name="set_nettools">VPN 및 네트워크 도구 표시</string>
+    <string name="set_nettools_sub">꺼져 있는 동안 홈, 카테고리, 검색에서 %1$d개를 숨깁니다</string>
+    <string name="toast_nettools_shown">네트워크 도구 %1$d개 표시 · 카테고리 › 시스템</string>
+    <string name="toast_nettools_hidden">네트워크 도구 %1$d개 숨김</string>
+    <string name="set_cache_sub">APK %1$s 캐시됨</string>
+    <string name="set_check">업데이트 확인</string>
+    <string name="set_check_sub">버전 %1$s · 오늘 확인함</string>
+    <string name="set_check_version">버전 %1$s · 눌러서 확인</string>
+    <string name="set_check_new">버전 %1$s 사용 가능</string>
+    <string name="set_check_new_sub">눌러서 업데이트 · %1$s</string>
+    <string name="set_check_dl">다운로드 중 %1$d%%</string>
+    <string name="set_check_dl_unknown">다운로드 중…</string>
+    <string name="set_check_install">설치 중…</string>
+    <string name="set_check_failed">업데이트 실패 · %1$s</string>
+    <string name="set_check_checking">확인 중…</string>
+    <string name="set_check_retry">확인 실패 · 눌러서 다시 시도</string>
+    <!-- 目录同步：数据来自 updates release，与 App 自身更新是两条独立的链路 -->
+    <string name="set_catalog_off">원격 카탈로그가 설정되지 않았습니다</string>
+    <string name="set_catalog_never">동기화 전 · OK를 눌러 확인</string>
+    <string name="set_catalog_checking">확인 중…</string>
+    <string name="set_catalog_failed">마지막 동기화 실패 · 내장 카탈로그 사용</string>
+    <string name="set_catalog_ok">%1$s 동기화됨</string>
+    <string name="ago_now">방금</string>
+    <string name="ago_min">%1$d분 전</string>
+    <string name="ago_hour">%1$d시간 전</string>
+    <string name="ago_day">%1$d일 전</string>
+    <string name="toast_catalog_done">카탈로그가 최신입니다</string>
+    <string name="toast_catalog_updated">카탈로그를 업데이트했습니다</string>
+    <string name="toast_catalog_fail">카탈로그 가져오기 실패 · 내장 버전 사용</string>
+    <string name="toast_uptodate">이미 최신 버전입니다 (v%1$s)</string>
+    <string name="set_about_sub">버전 %1$s · GPL-3.0</string>
+    <string name="set_reset">기본값으로 복원</string>
+    <string name="set_reset_sub">설치된 앱은 유지됩니다</string>
+    <string name="reset_title">기본값으로 복원할까요?</string>
+    <string name="reset_body">모양, 언어, 다운로드 출처와 이 페이지의 스위치가 기본값으로 돌아갑니다. 설치된 앱에는 영향이 없습니다.</string>
+    <string name="reset_yes">복원</string>
+    <string name="mine_go_discover">발견 둘러보기</string>
+    <string name="toast_sort_stars">별점순으로 정렬했습니다</string>
+    <string name="toast_sort_date">최근 업데이트순으로 정렬했습니다</string>
+    <string name="toast_filter">필터 · 다음 빌드</string>
+    <string name="toast_updated_all">업데이트 %1$d건을 대기열에 넣었습니다</string>
+    <string name="toast_cleared">캐시 %1$s을(를) 지웠습니다</string>
+    <string name="toast_checked">이미 최신 상태입니다</string>
+    <string name="toast_reset">기본값으로 복원했습니다</string>
+    <string name="toast_lang">언어 · %1$s</string>
+
+    <!-- 主推卡卖点：目录里的 note 是英文原文，按语言各写一句 -->
+    <string name="hero_note_free">오픈 소스</string>
+    <string name="hero_note_localsend">모든 기기에서 쓰는 오픈 소스 AirDrop 대안</string>
+    <string name="hero_note_v2rayng">다양한 프로토콜을 지원하는 Android용 프록시 클라이언트</string>
+    <string name="hero_note_newpipe">가벼운 동영상 프런트엔드, 광고 없음, 백그라운드 재생</string>
+    <string name="hero_note_smarttube">TV를 위해 만든 동영상 클라이언트, 광고 없음, 제스처 지원</string>
+    <string name="hero_note_obtainium">프로젝트 소스에서 직접 업데이트 받기</string>
+    <string name="hero_note_unciv">오픈 소스 문명 V 리메이크, 턴제 전략</string>
+    <string name="hero_note_flclash">Clash Meta 기반 멀티플랫폼 프록시 클라이언트</string>
+    <string name="hero_note_shadowsocks">Android용 Shadowsocks 프록시 클라이언트</string>
+    <string name="hero_note_hiddify">sing-box와 Xray를 쓰는 멀티플랫폼 프록시</string>
+    <string name="hero_note_mytv">설치 직후 바로 쓰는 라이브 TV 클라이언트</string>
+
+    <string-array name="hot_words">
+        <item>clash</item>
+        <item>player</item>
+        <item>youtube</item>
+        <item>download</item>
+        <item>read</item>
+        <item>open source</item>
+    </string-array>
+</resources>

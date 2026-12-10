@@ -44,7 +44,7 @@ adb install openapk-tv-1.1.0.apk
 - 下载可直连 GitHub，也可走国内镜像 —— 按系统语言自动选，设置里能改
 - 「我的应用」列出已装的，目录内的应用有新版本会标出来
 - 深浅双主题
-- 英文与简体中文，跟随系统或手动切换
+- 英文、简繁中文、西班牙语、葡萄牙语、俄语、印尼语、印地语、德语、法语、日语、韩语、意大利语 13 种语言（与网站一致），跟随系统或手动切换
 - 应用看起来已经弃更时，详情页会指向仍在维护、且带更新 TV 构建的 fork
 
 ## 界面
@@ -83,7 +83,7 @@ adb install openapk-tv-1.1.0.apk
 | 位置 | 内容 |
 |---|---|
 | `app/src/main/java/app/tvhub/` | 全部 Kotlin 源码（7 个文件，约 5,700 行）：`Screens.kt` 各视图、`Ui.kt` 设计系统、`Data.kt` 数据与偏好、`Installer.kt` 下载安装、`Mirror.kt` 下载源、`UpdateIndex.kt` 版本检测 |
-| `app/src/main/res/values{,-zh-rCN}/` | 英文基准 + 简体中文文案（各 300+ 条） |
+| `app/src/main/res/values*` | 英文基准 + 9 套译文（简中 / 繁中 / 西 / 葡 / 俄 / 印尼 / 印地 / 德 / 法，各 335 条 + 4 个复数） |
 | `docs/screenshots/current/` | 当前界面实拍（深浅主题、设置页） |
 | `art/` | 品牌真源：`logo.svg`（猫耳电视 + 屏幕内机器人头）与图标/横幅生成脚本 |
 

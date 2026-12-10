@@ -40,6 +40,10 @@ UA = "TVHub-Summaries/1.0 (+https://github.com)"
 # 宁可整份丢弃，也不要把脏数据发到几千台电视上。
 MAX_LEN = 400
 
+# 与网站 openapk-web/app/lib/locales.ts 的 12 种语言一致；服务端导出接口用的是同一份清单。
+# 顺序固定：写进快照的字段顺序会参与 revision 之外的字节稳定性，别随手重排。
+LOCALES = ("zh", "en", "zh-TW", "es", "pt", "ru", "id", "hi", "de", "fr", "ja", "ko", "it")
+
 
 def now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -57,7 +61,7 @@ def fetch(url, etag):
 
 
 def sanitize(apps):
-    """只留 zh / en 两个非空字符串，顺手挡掉长度异常的条目。返回 {id: {zh?, en?}}"""
+    """只留 LOCALES 里的非空字符串，顺手挡掉长度异常的条目。返回 {id: {loc?: text}}"""
     out = {}
     dropped = 0
     for aid, v in (apps or {}).items():
@@ -68,7 +72,7 @@ def sanitize(apps):
             dropped += 1
             continue
         one = {}
-        for loc in ("zh", "en"):
+        for loc in LOCALES:
             t = v.get(loc)
             if isinstance(t, str):
                 t = t.strip()
@@ -156,10 +160,9 @@ def main():
         print("  ! 简介条数异常（%d 条），本轮跳过" % len(apps), file=sys.stderr)
         return
 
-    zh = sum(1 for v in apps.values() if v.get("zh"))
-    en = sum(1 for v in apps.values() if v.get("en"))
+    cov = " ".join("%s %d" % (loc, sum(1 for v in apps.values() if v.get(loc))) for loc in LOCALES)
     added, changed, removed = diff_stats(old_apps, apps)
-    print("简介：%d 条（zh %d / en %d，丢弃 %d）" % (len(apps), zh, en, dropped))
+    print("简介：%d 条（%s，丢弃 %d）" % (len(apps), cov, dropped))
     print("  相比上一份：新增 %d / 修改 %d / 消失 %d" % (added, changed, removed))
 
     if not revision:

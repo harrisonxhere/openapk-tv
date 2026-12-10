@@ -139,16 +139,16 @@ GPL 原文核实后的结论（决定了后面所有命名行为）：
 
 ```json
 { "schema": 1, "revision": "<内容 sha256 前 12 位>", "generated": "<ISO>",
-  "apps": { "<app id>": { "zh": "…", "en": "…" } } }
+  "apps": { "<app id>": { "zh": "…", "en": "…", "zh-TW": "…", "es": "…", … } } }
 ```
 
-只出 `zh` / `en` 两种语言，不出 `source` / `src_hash` / `model` 等库内字段。
+出 §70 的 8 种语言（2026-12-10 扩展，见 §71），不出 `source` / `src_hash` / `model` 等库内字段。
 `since` 参数按 `datetime(?)` 比较——`updated_at` 存的是 `2026-11-29 10:00:00`（空格、无 Z），
 直接和 ISO 的 `…T00:00:00Z` 比字符串会把当天的更新全漏掉（实测：0 条 vs 2639 条）。
 
 **客户端展示**：`Summaries.text(app)` → `desc` → `note`。取不到快照（离线首装 / 没配地址）
 就退回原来的英文原文，不会空、不会崩。语言跟界面语言走（`Locale.getDefault()`，`L.init()` 之后
-它就是 App 内选定的语言），zh 一律用 `zh` 那份（繁体用户也读简体，只有两种语言）。
+它就是 App 内选定的语言）；回退链是「精确 tag → 语言码 → 繁中转简中 → 英文」。
 
 **内置兜底层（M2，2026-11-29 追加）**：`tools/bundle_summaries.py` 把当前 D1 的中文简介
 落成 `app/src/main/assets/summaries-zh.json`（1317 条 / 99.5 KB，**入库**），随 APK 发布。
@@ -2630,3 +2630,203 @@ ImmichFrame 这类方图完整居中，图标里的字标不再被切。需下�
 
 留白比例跟详情页对齐：详情页方图约占框高 79%，列表现在约 82%（9% 内缩后的 28/34）。
 宽图（`width >= height * 1.3`）仍是 Crop 铺满、不加内边距，横幅不该出边。
+
+## 70. 八种界面语言：与网站对齐（2026-12-10）
+
+网站（`openapk-web/app/lib/locales.ts`）为 SEO 做了 8 种语言：en / zh / zh-TW / es / pt /
+ru / id / hi。App 之前只有「跟随系统 / 简体中文 / English」三种，海外用户在电视上
+只能看英文。这次把网站的 6 种补进 App，两边语言清单从此一一对应。
+
+**实现**
+
+- `Langs.all` 追加 6 行（`zh-TW` / `es` / `pt-BR` / `ru` / `id` / `hi`），
+  前三个下标保持不动 —— `Prefs.lang` 存的是这个列表的下标，中间插行等于给老用户
+  换语言。语言选择弹层不用改，只是从 3 行变 9 行，`heightIn` 从 7 行放宽到 9 行，
+  9 项一屏放得下、不需要滚动。
+- 资源目录：`values-zh-rTW` / `values-es` / `values-pt` / `values-ru` / `values-in` / `values-hi`。
+  **印尼语用 `values-in` 而不是 `values-id`**：Android 资源限定符沿用 ISO 639 的旧码 `in`，
+  `values-id` 不会被 aapt 识别，目录名必须是 `in`（代码里的 Locale 也用 `Locale("in","ID")`）。
+  葡语用通用的 `values-pt`（巴西用词），不锁 `pt-rBR`，这样 `pt-PT` 的设备也能落到这一份而不是英文。
+- 繁中不是机翻直出：以 `values-zh-rCN` 为底做简繁转换，再套一份台湾用词表
+  （快取 / 網路 / 搜尋 / 設定 / 影片 / 檔案 / 儲存 / 內建 / 裝置 / 境內鏡像 / 簽名 …）。
+  只转标签文本，XML 注释保留简体 —— 注释是写给维护者看的，不是界面文案。
+
+**复数**
+
+`apps` / `search_results` / `updates_ready` / `other_apps` 四个 plurals 按各语言 CLDR 补：
+ru 给了 `one/few/many/other` 四档（1 приложение / 2 приложения / 5 приложений），
+其余语言只需要 `one/other`（zh、id 只用 `other`；hi 的 `one` 仍写 `%1$d ऐप`，因为印地语
+名词不随数变化）。
+
+**没跟着翻译的部分（有意）**
+
+- `hot_words` 热搜词：目录里的名称/简介是英文，俄语「плеер」搜不到任何东西。除中文两份外
+  其余语言不写 `string-array`，直接回退英文那份，点了才有结果。
+- 简介快照当时只有 zh / en 两栏，es/ru/hi 界面下详情页简介仍是英文。
+  **已在 §71 接成 8 语**，这一条不再是限制。
+- 主推卡卖点 `hero_note_*` 只覆盖 11 个固定 id，其余条目用目录里的英文 note，各语言一致。
+
+**验证**（emulator-5556，1920×1080 TV）
+
+九项语言弹层一屏显示完整；逐一渲染 es / pt / ru / id / hi / zh-TW 的首页与设置页截图，
+无截断、无占位符错位；印地语天城文正常出字（无豆腐块）；繁中详情页无简体残留；
+切语言仍走 `createConfigurationContext` + `rev++`，不重建 Activity、不闪屏。
+
+## 71. 应用简介也接成 8 语（2026-12-10）
+
+§70 只解决了「界面文案」；详情页简介仍只有 zh / en 两栏。查下来数据其实早就在网站侧备齐了：
+`openapk-web/db/summaries.json`（3555 条）已有 en 3447、es/pt/ru/id/hi 各 3446、
+zh 1325、zh-TW 1306 —— 网页靠它按 locale 取文案；但那条数据是构建期打包的，
+**D1 的 `app_summary` 只有 zh/en（外加项目原文的 `und`）**，而电视端快照只从 D1 导出。
+所以不是「网站还没扩语种」，是电视端这条管道只接了两个字段。
+
+**链路改动（4 处）**
+
+- `openapk-web/app/routes/api/summaries-export.tsx`：语言白名单换成 8 项常量，
+  先用 `import.meta.glob` 把网站自己的 `db/summaries.json` 铺底（rank=2），
+  再用 D1 行覆盖 zh/en（human 0 > project 1 > ai 2）。**rank 相同让后写的赢**，
+  这样数据库里的人工稿不会被翻译稿顶掉，两端看到的文案也与网页一致。
+  输出字段按语言常量顺序写 —— 字段顺序进 revision，重排等于全量更新。
+- `openapk-tv/tools/fetch_summaries.py`：`sanitize()` 白名单扩到同样 8 项；
+  统计行改为逐语言输出覆盖率。`bundle_summaries.py` 复用 `sanitize()` 但只取 `zh`，
+  内置资产仍是中文单语的 101 KB，行为不变。
+- `Summaries.kt`：`LOCALES` 扩到 8；`text()` 从「zh ? zh : en」换成
+  **精确 tag → 语言码 → 繁中转简中 → 英文**。繁中必须先看 `zh-TW`：
+  `Locale("zh","TW").language` 是 `zh`，只看 language 会把繁体用户送进简体稿。
+  `pt-BR` 落 `pt`，`in`（Locale 旧码）落 `id`。
+- `hot_words` 仍然不译：热搜词对应的是目录里的英文名称/简介，本地化后点下去搜不到东西。
+
+**代价**：快照 gz 从 177 KB → 761 KB（原文 2.4 MB），客户端常驻 1.7 M 字符（约 3.4 MB 堆）。
+每天拉一次、ETag 不变则 304，可接受。
+
+**验证**（emulator-5556，装了注入 8 语快照的 debug 包）
+
+Hikari 详情页简介逐字比对样本：es = `App de streaming que ejecuta plugins de Stremio y CloudStream`；
+zh-TW = `整合多種外掛片源的影視客戶端`（不是简体的 `整合多种插件片源的影视客户端`）；
+hi = `Stremio और CloudStream प्लगइन चलाने वाला स्ट्रीमिंग ऐप`，天城文无豆腐块。
+首页轮播副标题（BT）同样切到了西语长句。重启后快照仍是 2.49 MB，ETag 304 没把注入内容冲掉。
+
+**上线顺序**：网站先部署（API 才会输出 8 语）→ TV 提交触发 `updates.yml` 重拉并重签快照。
+仓库里的 `data/updates/summaries.json(.gz)` 是 CI 生成物，本地没改。
+
+## 72. 补齐繁中简介到 3447 条（2026-12-10）
+
+§71 接完链路后，繁中简介覆盖率只有 1306 / 3555（37%）——`gen-zh-tw.mjs` 只能从简体简介
+转，而没有简体稿的英文条目就补不出繁中。用户提供的
+`en-summaries.zh-Hant.tsv`（3447 行，id / source / name / room / en / zh-Hant）正好补这个洞。
+
+**只补空缺，不覆盖已有译文**
+
+TSV 与现有繁中的重叠有 1202 条，其中 1200 条文案不同。直接全量回填会把人工稿
+（`mode=write/rewrite` 共 577 条）冲掉，例如 `erlmo-shortplay` 现有的「看番茄、紅果短劇的播放器」
+会被换成更直译的「Tomato 與 Hongguo 短劇播放器」。所以先用脚本筛出 2244 条**当前没有繁中**
+的 id，再走 `apply-translation.mjs --lang zh-TW` 回填：
+
+- 繁中覆盖：1306 → 3550（TSV 里 1 条 id 不在目录，已跳过）
+- 原有 1306 条**零改写**，其它 7 种语言字段零改写
+
+**顺手修了一个会冲掉译文的坑**：`gen-zh-tw.mjs` 原本对有简体稿的条目无条件覆写 `zh-TW`，
+只要重跑一次就会把这次的外部译文冲成 OpenCC 机翻。改成「已有繁中一律跳过，只补空缺」。
+改后 `--dry-run` 显示可生成 0 条 / 跳过 3555 条，符合预期。
+
+**验证**：重生成 8 语快照（zh-TW 3550 条）注入模拟器，繁中界面搜索 Chiaki 进详情页，
+正文显示新补的「在你的裝置上串流並遊玩 PS4 與 PS5 遊戲」（此前该条无繁中，只能显示英文）。
+
+**同日后续决定：全量覆盖旧机翻**
+
+用户确认原先 1306 条繁中来自 OpenCC 简转繁，质量不如 TSV 版本，要求连重叠部分一起覆盖。
+于是去掉「只补空缺」的筛选，直接用完整 TSV 跑 `apply-translation.mjs --lang zh-TW`：
+
+- 改写已有繁中 1200 条；繁中覆盖 3550 → 3551（TSV 里 1 条 en 原文就是句点，译文照收；
+  另有 24 条短译文对应英文原名也很短，如 Show / DEV，属源数据本身如此）
+- 其它 7 种语言字段仍然零改写
+- 样例：Hikari 从机翻的「整合多種外掛片源的影視客戶端」换成 TSV 版本
+  「可執行 Stremio 與 CloudStream 外掛的串流 App」
+- `gen-zh-tw.mjs` 的「已有繁中一律跳过」保护**保留**，防止重跑把 TSV 译文冲回机翻
+
+**验证**：重生成快照（zh-TW 3551 条）注入模拟器，繁中界面搜 Hikari 进详情页，
+正文为 TSV 新文案；系统语言已恢复「跟随系统」。
+
+## 73. 再加德语与法语：界面 + 简介都到 10 语（2026-12-10）
+
+用户提供 `en-summaries.multilang.tsv`（3447 行，列含 de / fr），按 §70–72 的同一套路
+把德语、法语接进两条链路。网站 `locales.ts` 与 TV `Langs.all` 都是 10 语（+ 跟随系统共 11 项）。
+
+**简介数据**：de 3446、fr 3446 条全新译文（库内原先零覆盖，无旧稿可冲）。
+`apply-translation.mjs --lang de|fr` 各写一次；句点那条（`asklepioszealot-multiple-choice-questions`）
+被脚本的「无目标语种字符」校验拒绝，符合预期。原有 8 语字段零改写。
+sanitize 后进入快照 de 3445 / fr 3442（长度过滤）。
+
+**界面文案**（这次是纯人工翻译，无外部 TSV）：
+- 网站：`app/i18n/de.ts`、`fr.ts` 各 305 条（ui + msg），key 与英文原文一一对应，缺词回退英文。
+- TV：`values-de`、`values-fr` 各 335 条 string + 4 plurals + 1 string-array，
+  键集合、复数档、占位符与 `values/` 逐项核对一致。德语/法语复数都只需 `one/other`。
+- **法语必须转义 ASCII 撇号**：`d'`、`l'` 里的 `'` 在 Android 字符串资源中是非法转义，
+  不写成 `d\'OpenAPK TV` 会在 aapt 阶段报 `Invalid unicode escape sequence in string`
+  导致整个 debug 构建失败（德语无此问题）。只转义标签文本，不碰属性与注释。
+- 语言弹层高度从 9 行放宽到 11 行；11 项一屏显示完整，不需要滚动。
+
+**验证**（emulator-5556）：typecheck 与 assembleDebug 均通过。注入 10 语快照后
+切 de / fr，首页文案、轮播副标题、详情页正文与快照逐字一致：
+Hikari de = `Streaming-App, die Stremio- und CloudStream-Plugins ausführt`，
+fr = `Appli de streaming qui exécute les plugins Stremio et CloudStream`。
+语言弹层 11 项完整（含 Deutsch / Français，Français 带勾选），无裁切。已恢复「跟随系统」。
+
+**备份**：`.tmp-bt/summaries-before-defr.json`（回填前）。快照 gz 随语言增长到约 3.2 MB 原文。
+
+## 74. 日语与韩语：界面 + 简介扩到 12 语（2026-12-10）
+
+用户提供 `en-summaries.ja.tsv` / `en-summaries.ko.tsv`（各 3447 行，列 id / source / name / room / en / ja|ko），按 §73 的同一套路接入。网站 `locales.ts` 与 TV `Langs.all` 均为 12 语（+ 跟随系统共 13 项）。
+
+**数据校验**：两份 TSV 的 3447 个 id 全部命中目录，零重复、零空译文、零超长（>400 字符）。各有 26 条 en 原文与库内不一致，但只取目标列，不影响其它字段。
+
+**回填脚本的两处坑**（`apply-translation.mjs`）：
+1. 原规则「非中文语种拒绝含汉字的译文」会误杀 2536 条日语（日语正文本来就用汉字）。新增 `CJK_OK_LANGS = {ja, ko}` 放行。
+2. 放行后仍有 3 条纯汉字日语（`無料放送` / `制作中` / `説明`）被下一道「无目标语种字符」校验拒绝——那道校验只认假名、谚文、拉丁字母。对 ja/ko 追加 CJK 汉字判定。最终 ja / ko 各只拒绝 1 条（原文就是句点的 `asklepioszealot-multiple-choice-questions`），与 de/fr 的表现一致。
+
+**回填结果**：ja 3446、ko 3446；其它 10 语字段逐字段比对零改写。
+
+**界面文案**：
+- 网站 `app/i18n/ja.ts`、`ko.ts` 各 306 条，键集合和顺序与 de.ts 完全一致；TV `values-ja`、`values-ko` 各 335 string + 4 plurals + 1 string-array，占位符逐项校验一致。
+- 日/韩复数只有 `other` 一档（不像 de/fr 的 one/other），按 Android 复数规则写。
+- 日期格式本地化为 `yyyy年M月d日` / `yyyy년 M월 d일`，`DateTimeFormatter.ofPattern(..., Locale.getDefault())` 照常解析。
+- 语言弹层由 11 项扩到 13 项：行高先试 52 → 44dp，上机发现第 13 项仍被裁，再压到 40dp；真正的坑是 `heightIn(max = 13 * 40)` 漏算了 12 道 2dp 间距，LazyColumn 按 520dp 截断，最后一项露出半截。改成 `heightIn(max = 13 * 40 + 12 * 2)` 后加页头约 90dp 共约 634dp，13 项一屏完整显示、无需滚动。
+
+**语言下标**：ja=11、ko=12，追加在 `Langs.all` 末尾；`Prefs.lang` 存的是下标，只能追加不能插入，老用户设置不会错位。
+
+**尚未发版**：网站需先部署，再提交 TV 触发 `updates.yml` 重拉重签快照。备份 `.tmp-bt/summaries-before-jako.json`。
+
+## 75. 意大利语：界面 + 简介扩到 13 语（2026-12-10）
+
+用户提供 `en-summaries.it.tsv`（3447 行，列 id / source / name / room / en / it），按 §74 的同一套路接入。网站 `locales.ts` 与 TV `Langs.all` 均为 13 语（+ 跟随系统共 14 项）。
+
+**数据校验**：3447 个 id 全部命中目录，零重复、零空译文，无汉字污染。只有 1 条 >400 字符（`tdbe-url-chat-cast`，418 字符），与 es/pt/ru/de/fr 的同条表现一致——这类超长条目本来就会被 `fetch_summaries.py` 的 `MAX_LEN = 400` 丢掉，不做例外。
+
+**回填结果**：it 3446 条；其它 12 语字段逐字段比对零改写。只有 1 条被拒（原文就是句点的 `asklepioszealot-multiple-choice-questions`），与 de/fr/ja/ko 完全一致。备份 `.tmp-bt/summaries-before-it.json`。
+
+**界面文案**：
+- 网站 `app/i18n/it.ts` 306 条，键集合与顺序与 de.ts 完全一致。
+- TV `values-it/strings.xml` 335 string + 4 plurals + 1 string-array。意大利语**撇号极多**（`Un'alternativa`、`l'app`、`d'ingresso`），Android XML 里裸写 `'` 会让 aapt 报 `Invalid unicode escape sequence`——生成器加了 `esc()`：`&` → `&amp;`、`<` → `&lt;`、`'` → `\'`，共转义 22 处。这条对以后任何带撇号的罗曼语族语言都适用。
+- 意大利语复数按 Android 规则写 `one` / `other` 两档（不像日韩只有 `other`）。
+- 日期格式沿用 `d MMM yyyy`（意大利语环境下 MMM 自动出 `dic` 这类缩写）。
+- 语言弹层由 13 项扩到 14 项：`heightIn(max = 14 * 40 + 13 * 2)` = 586dp，加页头约 90dp 共约 676dp，仍在 720 设计高内。**上限公式必须写成「行高×项数 + 间距×(项数−1)」**，只写行高乘项数会少一条间距的余量、最后一项被裁（§74 踩过一次）。
+
+**语言下标**：it=13，追加在 `Langs.all` 末尾。
+
+**尚未发版**：网站需先部署，再提交 TV 触发 `updates.yml` 重拉重签快照。
+
+## 76. 语言弹层改成常规排序（2026-12-10）
+
+13 种语言是分批加进来的，`Langs.all` 的顺序就是加入顺序（zh, en, zh-TW, es, pt, ru, id, hi, de, fr, ja, ko, it），和用户找语言的路径无关：日韩排到第 11、12 位，欧洲语种被 `ja/ko` 隔断，意大利语孤零零挂在最后。
+
+**新规则**：「跟随系统」固定第一，其余按语言**英文名**字母序——
+`Chinese (Simplified) → Chinese (Traditional) → English → French → German → Hindi → Indonesian → Italian → Japanese → Korean → Portuguese (Brazil) → Russian → Spanish`。
+中文的 C 本来就靠前，简繁中文自然落在最上面，不需要为它写特例。以后加语言按字母插一行即可，`all` 末尾照旧追加。
+
+**关键实现**：显示顺序与存储下标解耦。
+- `Langs.all` 顺序**不动**（`Prefs.lang` 存的是下标，中间插一行会让老用户串语言）。
+- 新增 `Langs.picker: List<Int>`——元素是 `all` 的真实下标，按 `PICKER_TAGS` 排。`Screens.kt` 弹层的 `reqs` 按显示位置建、比较/回写用真实下标（`itemsIndexed(Langs.picker) { pos, i -> ... onPick(i) }`）。
+- 兜底：`picker` 末尾自动补上 `PICKER_TAGS` 里漏写的语言，防止以后加语言时被静默吞掉（弹层里消失）。
+- 网站 `locales.ts` 与 TV 完全同序（去掉「跟随系统」这一项：简体中文 → 繁體中文 → English → Français → … → Español）。默认语言由 `DEFAULT_LOCALE` 常量决定，不靠数组首位，`routes.ts` 用的是 `filter(code !== DEFAULT_LOCALE)`，所以把 `en` 挪到第 3 位不影响 `/` 的无前缀路由。
+
+**不要动**：`api/summaries-export.tsx` 的 `LOCALES` 顺序——它决定快照字段顺序、参与 `revision` 哈希，改了等于所有端全量重下一次快照。它与 `locales.ts` 只是集合相同，顺序无关。

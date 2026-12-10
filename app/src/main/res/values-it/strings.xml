@@ -1,0 +1,390 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenAPK TV</string>
+
+    <string name="tab_discover">Scopri</string>
+    <string name="tab_categories">Categorie</string>
+    <string name="tab_search">Cerca</string>
+    <string name="tab_mine">Le mie app</string>
+    <string name="tab_settings">Impostazioni</string>
+
+    <string name="fmt_date">d MMM yyyy</string>
+    <string name="fmt_short_date">d MMM</string>
+    <string name="fmt_month_year">MMM yyyy</string>
+
+    <string name="abi_arm64">ARM 64 bit</string>
+    <string name="abi_arm32">ARM 32 bit</string>
+    <string name="abi_x86_64">x86 64 bit</string>
+
+    <string name="accent_sage">Salvia</string>
+    <string name="accent_red">Rosso galleria</string>
+    <string name="accent_ochre">Ocra</string>
+    <string name="accent_plum">Prugna</string>
+    <string name="accent_none">Nessuno</string>
+
+    <string name="theme_match">Come la TV</string>
+    <string name="theme_light">Chiaro</string>
+    <string name="theme_dark">Scuro</string>
+    <string name="theme_warm">Notte calda</string>
+
+    <string name="room_launchers">Launcher</string>
+    <string name="room_screensavers">Salvaschermo</string>
+    <string name="room_vpn">VPN e rete</string>
+    <string name="room_streaming">Video online</string>
+    <string name="room_stores">Store di app</string>
+    <string name="room_games">Giochi</string>
+    <string name="room_music">Musica</string>
+    <string name="room_video">Lettori video</string>
+    <string name="room_local_players">Lettori locali</string>
+    <string name="room_home">Casa intelligente</string>
+    <string name="room_photos">Foto</string>
+    <string name="room_reading">Lettura</string>
+    <string name="room_learning">Apprendimento</string>
+    <string name="room_chat">Chat e social</string>
+    <string name="room_ai">AI</string>
+    <string name="room_browsers">Browser</string>
+    <string name="room_files">File e download</string>
+    <string name="room_tools">Strumenti</string>
+    <string name="room_other">Altro</string>
+
+    <!-- 12 个一级分类。键与 catalog.json 的 group 字段一致，显示名只放这里，加语言不用改数据 -->
+    <string name="group_video">Film e TV</string>
+    <string name="group_photos">Foto</string>
+    <string name="group_music">Musica</string>
+    <string name="group_games">Giochi</string>
+    <string name="group_reading">Lettura</string>
+    <string name="group_social">Social</string>
+    <string name="group_browser">Browser</string>
+    <string name="group_home">Casa intelligente</string>
+    <string name="group_desktop">Desktop</string>
+    <string name="group_stores">Store di app</string>
+    <string name="group_ai">Strumenti AI</string>
+    <string name="group_system">Sistema</string>
+    <string name="group_other">Altro</string>
+    <!-- 房间页二级分类 chips 的第一个（不筛选） -->
+    <string name="sub_all">Tutti</string>
+
+    <string name="needs_android">Richiede %1$s</string>
+    <string name="job_downloading">Download %1$d%%</string>
+    <string name="job_checking">Verifica della firma</string>
+    <string name="job_installing">Installazione</string>
+    <string name="action_cancel">Annulla</string>
+    <string name="action_install_size">Installa · %1$s</string>
+    <string name="action_update_size">Aggiorna · %1$s</string>
+    <string name="action_update">Aggiorna</string>
+    <string name="action_open">Apri</string>
+
+    <string name="err_allow_install">Consenti a OpenAPK TV di installare app, poi premi di nuovo Installa.</string>
+    <string name="err_generic">Qualcosa è andato storto. Riprova.</string>
+    <string name="err_no_apk">Questa release non ha una build per questa app. Apri la pagina del progetto per scaricarla.</string>
+    <string name="err_download_http">Download non riuscito (HTTP %1$d). Riprova.</string>
+    <string name="err_download_cut">Download interrotto. Riprova.</string>
+    <string name="err_save">Impossibile salvare il download. Libera spazio e riprova.</string>
+    <string name="err_blocked">Questa TV ha bloccato la schermata di installazione di Android. Riprova, oppure installa l\'APK da un computer con adb.</string>
+    <string name="err_conflict">La copia installata è firmata da qualcun altro. Disinstallala prima, poi installa da qui.</string>
+    <string name="err_storage">Spazio insufficiente su questa TV.</string>
+    <string name="err_incompatible">Questa build non funziona su questa TV.</string>
+    <string name="err_pkg_changed">Nome del pacchetto diverso: Android non può aggiornare sul posto. Disinstalla la versione precedente e installa di nuovo.</string>
+    <string name="migrate_title">Questo aggiornamento è un\'altra app</string>
+    <string name="migrate_body">%1$s è passata a un nuovo nome di pacchetto (%2$s → %3$s). Android non può aggiornare tra pacchetti diversi, quindi la vecchia build va disinstallata prima.</string>
+    <string name="migrate_note">La disinstallazione cancella le impostazioni della vecchia versione. La nuova build si installa subito dopo, da sola.</string>
+    <string name="migrate_go">Disinstalla e installa</string>
+    <string name="self_pkg_changed">Il pacchetto è cambiato in %1$s: apro il programma di installazione di sistema; disinstalla poi la vecchia app.</string>
+    <string name="self_pkg_changed_manual">Il pacchetto è cambiato in %1$s: disinstalla questa app, poi installa di nuovo l\'APK scaricato.</string>
+    <string name="held_key_changed">Questo file è firmato con una chiave diversa da quella registrata da OpenAPK TV per %1$s. Messo in attesa per la verifica.</string>
+    <string name="conflict_installed">Attualmente installata</string>
+    <string name="conflict_title">Conflitto di pacchetto</string>
+    <string name="conflict_body">Stesso nome di pacchetto di %1$s, firma diversa. Può restare solo una delle due.</string>
+    <string name="conflict_note">La disinstallazione cancella impostazioni e cronologia.</string>
+    <string name="conflict_go">Disinstalla e installa</string>
+    <string name="held_sibling">Questa TV ha già %1$s da %2$s: stesso nome di pacchetto, firma diversa, quindi può restare solo una. Disinstallala prima.</string>
+    <string name="held_other_build">L\'app %1$s su questa TV viene dalla build di qualcun altro. Android non la aggiornerà con questo file.</string>
+    <string name="held_title">Aggiornamento sospeso</string>
+    <string name="held_uninstall">Disinstalla e installa</string>
+    <string name="held_try">Prova comunque</string>
+    <string name="held_close">Chiudi</string>
+    <string name="held_uninstall_note">La disinstallazione rimuove questa app e i suoi dati dalla TV, poi il file viene installato di nuovo.</string>
+    <!-- 「仅 Wi-Fi 下载」拦下时的说明层：和签名无关，不提卸载 -->
+    <string name="action_held">Firma diversa</string>
+    <string name="failed_title">Installazione non riuscita</string>
+
+    <string name="by_maker">di %1$s</string>
+    <string name="by_maker_fork">di %1$s · fork di %2$s</string>
+    <string name="fork_line">Fork mantenuto da %1$s, aggiornato %2$s</string>
+    <string name="view_fork">Vedi il fork</string>
+    <string name="fact_version">Versione</string>
+    <string name="fact_licence">Licenza</string>
+    <string name="fact_stars">Stelle</string>
+    <string name="licence_unknown">Vedi il repository</string>
+    <string name="view_app">Vedi l\'app</string>
+    <string name="row_tv">Pensata per la TV</string>
+    <string name="row_tv_sub">app con grafica per la TV</string>
+    <string name="row_recent">Aggiornate di recente</string>
+    <string name="row_recent_sub">nuove release su GitHub</string>
+    <string name="shelf_all">Vedi tutto</string>
+    <string name="shelf_sub">%1$d in evidenza</string>
+    <string name="row_starred">Più stellate</string>
+    <string name="row_categories">Categorie</string>
+    <string name="row_categories_sub">sfoglia per funzione</string>
+    <plurals name="apps">
+        <item quantity="one">%1$d app</item>
+        <item quantity="other">%1$d app</item>
+    </plurals>
+    <string name="categories_summary">%1$d categorie, %2$s app</string>
+    <string name="status_update_ready">Aggiornamento pronto</string>
+    <string name="status_installed">Installata</string>
+
+    <string name="releases">Release</string>
+    <string name="latest_month">Ultima, %1$s</string>
+    <string name="archived_note">Archiviata dallo sviluppatore. Non aspettarti altri aggiornamenti.</string>
+    <string name="uninstall">Disinstalla</string>
+    <string name="prov_released">Pubblicata</string>
+    <string name="prov_download">Download</string>
+    <string name="prov_signing">Chiave di firma</string>
+    <string name="sig_unrecorded">Non ancora registrata. Android controlla comunque gli aggiornamenti rispetto alla copia installata.</string>
+    <string name="sig_checked">Confrontata con la chiave dello sviluppatore prima dell\'installazione</string>
+    <string name="sig_mismatch">Diversa dalla chiave dello sviluppatore. Aggiornamenti sospesi.</string>
+    <string name="sig_sibling">Questa TV ha la build %1$s. Disinstallala per passare a questa.</string>
+    <string name="sig_matches">Corrisponde alla chiave dello sviluppatore</string>
+    <string name="file_picked_any">File scelto per ogni TV</string>
+    <string name="file_picked_abi">File scelto per questa TV (%1$s)</string>
+    <string name="installed_version">Versione installata %1$s</string>
+    <string name="needs_space">Servono %1$s. %2$s liberi su questa TV.</string>
+
+    <string name="search_hint_editing">Scrivi il nome di un\'app o cosa fa</string>
+    <string name="search_hint">Cerca app</string>
+    <string name="search_press_ok">Premi OK per scrivere</string>
+    <string name="search_ok_edit">OK per modificare</string>
+    <string name="search_try">Prova</string>
+    <string name="search_clear">Cancella</string>
+    <string name="search_none">Nessuna app corrisponde a “%1$s”</string>
+    <plurals name="search_results">
+        <item quantity="one">%1$d app per “%2$s”</item>
+        <item quantity="other">%1$d app per “%2$s”</item>
+    </plurals>
+    <string name="search_tip">Prova una parola più corta o la funzione, come “lettore video”.</string>
+    <string name="search_matches">Corrispondenze:</string>
+
+    <plurals name="updates_ready">
+        <item quantity="one">%1$d aggiornamento pronto</item>
+        <item quantity="other">%1$d aggiornamenti pronti</item>
+    </plurals>
+    <string name="held_count">%1$d in attesa di verifica</string>
+    <string name="from_shelf_count">%1$d da OpenAPK TV</string>
+    <plurals name="other_apps">
+        <item quantity="one">%1$d altra app su questa TV</item>
+        <item quantity="other">%1$d altre app su questa TV</item>
+    </plurals>
+    <string name="update_all">Aggiorna tutto</string>
+    <string name="section_from_shelf">Da OpenAPK TV</string>
+    <string name="mine_empty">Le app installate da OpenAPK TV compaiono qui, con i loro aggiornamenti.</string>
+    <string name="find_app">Trova un\'app</string>
+    <string name="held_sub">%1$s · firmata con un\'altra chiave</string>
+    <string name="update_held">Aggiornamento sospeso</string>
+    <string name="review">Verifica</string>
+    <string name="up_to_date">Aggiornata</string>
+    <string name="details">Dettagli</string>
+    <string name="section_other">Altre app su questa TV</string>
+    <string name="not_in_list">non presente nell\'elenco di OpenAPK TV</string>
+
+    <string name="set_accent">Colore principale</string>
+    <string name="set_accent_help">Colora l\'anello del focus, il pulsante attivo e il punto che segna le app installate. Premi OK per provare il successivo.</string>
+    <string name="set_appearance">Aspetto</string>
+    <string name="set_appearance_help">Chiaro appende la scaffalatura a una parete bianca, Scuro a una grafite per la sera. Come la TV segue l\'impostazione scura della TV. Premi OK per cambiare.</string>
+    <string name="set_install">Installa app da OpenAPK TV</string>
+    <string name="allowed">Consentito</string>
+    <string name="not_allowed">Non ancora consentito</string>
+    <string name="set_install_help">Android te lo chiede una volta. Dopo, OpenAPK TV può installare e aggiornare le app, e ogni installazione chiede comunque conferma.</string>
+    <string name="set_apk">Tipo di APK</string>
+    <string name="apk_auto">Automatico · %1$s</string>
+    <string name="set_apk_help">Molte app pubblicano un file diverso per ogni tipo di chip. OpenAPK TV sceglie quello adatto a questa TV. Supportati qui: %1$s.</string>
+    <string name="set_key">Se cambia la chiave di firma di un\'app</string>
+    <string name="set_key_value">Sospendi l\'aggiornamento</string>
+    <string name="set_key_help">Ogni release è firmata dal suo sviluppatore. Se un nuovo file è firmato da qualcun altro, OpenAPK TV mantiene la versione attuale e non lo installa.</string>
+    <string name="set_catalog">Catalogo</string>
+    <string name="catalog_value">%1$s app · %2$s</string>
+    <string name="catalog_help">Ogni app Android TV su GitHub che pubblica un APK e ha avuto una release negli ultimi 3 anni. Verificato il %1$s. Questa versione porta l\'elenco dentro l\'app.</string>
+    <string name="set_stars">Nascondi le app con meno stelle di</string>
+    <string name="set_stars_help">Tiene fuori da Scopri le app molto nuove o poco usate. %1$s app sono nascoste. La ricerca le trova ancora con il nome esatto.</string>
+    <string name="set_cache">Cache dei download</string>
+    <string name="cache_value">%1$s · Svuota</string>
+    <string name="set_cache_help">I file APK scaricati restano qui per reinstallare senza scaricarli di nuovo. Premi OK per svuotare.</string>
+    <string name="set_about">Informazioni</string>
+    <string name="about_help">Build modificata indipendente, prima modifica il 2026-11-14. Open source con licenza GPL-3.0; licenza completa, sorgenti e note sono nel repository del progetto. Nomi delle app, grafica e pacchetti di release appartengono ai rispettivi progetti e sono serviti da GitHub.</string>
+    <string name="settings_footer">Versione %1$s · %2$s app</string>
+
+    <!-- About page (its own screen, reached from Settings) -->
+    <string name="about_tagline">Un punto d\'ingresso curato per le app TV open source</string>
+    <string name="about_cat">Catalogo</string>
+    <string name="about_cat_value">%1$s app · %2$s categorie</string>
+    <string name="about_build">Versione</string>
+    <string name="about_build_value">v%1$s</string>
+    <string name="about_license">Licenza</string>
+    <string name="about_license_value">GPL-3.0-only · sorgenti disponibili</string>
+    <string name="about_source">Fonte dei dati</string>
+    <string name="about_source_value">GitHub Releases di ogni progetto · aggiornato ogni giorno</string>
+    <string name="about_repo">Repository</string>
+    <string name="about_repo_value">github.com/harrisonxhere/openapk-tv</string>
+    <string name="about_repo_url">https://github.com/harrisonxhere/openapk-tv</string>
+    <string name="about_device">Dispositivo</string>
+    <string name="about_device_value">%1$s · Android %2$s (API %3$d)</string>
+    <string name="about_credits">Icona e marchi sono originali di questo progetto. Carattere Geist (OFL-1.1). La testa del robot segue le risorse del marchio Android (CC BY 3.0) e serve solo a indicare che questa è un\'app Android.</string>
+    <string name="about_no_browser">Nessun browser disponibile su questo dispositivo</string>
+
+    <!-- Download source, three modes (see Mirror.kt) -->
+    <string name="set_mirror">Fonte dei download</string>
+    <string name="source_auto">Automatica</string>
+    <string name="source_github">GitHub</string>
+    <string name="source_mirror">Mirror cinese</string>
+    <string name="src_direct">diretto da GitHub</string>
+    <string name="src_mirror">tramite un mirror cinese</string>
+    <string name="set_source_auto_sub">Automatica · attualmente %1$s</string>
+    <string name="set_source_github_sub">Sempre GitHub, mai tramite proxy</string>
+    <string name="set_source_mirror_sub">Sempre un mirror cinese, GitHub come riserva</string>
+    <string name="ask_mirror_title">Passare a un mirror cinese?</string>
+    <string name="ask_mirror_body">La lingua di sistema è ora cinese semplificato. Sulle reti della Cina continentale GitHub spesso rifiuta la connessione o scende a pochi KB/s. Vuoi cambiare da dove si scaricano grafica e APK?</string>
+    <string name="ask_mirror_note">L\'URL diretto resta come riserva e i controlli di firma degli APK non cambiano.</string>
+    <string name="ask_mirror_yes">Usa il mirror</string>
+    <string name="ask_mirror_no">Tieni GitHub</string>
+    <string name="toast_source">Fonte dei download: %1$s</string>
+    <string name="err_download_all">Tutte le fonti di download hanno fallito. Controlla la rete e riprova.</string>
+    <string name="dl_switch_source">%1$s non risponde, passo a %2$s</string>
+
+    <!-- v8 玻璃浮层设计 -->
+    <string name="hero_kick">Scelta della redazione · questa settimana</string>
+    <string name="hero_install">Installa</string>
+    <string name="sec_daily">Scoperta del giorno</string>
+    <string name="sec_daily_sub">una da ciascuna di quattro categorie</string>
+    <string name="sec_pick">In evidenza</string>
+    <string name="sec_sub">%1$d app · %2$s</string>
+    <string name="sec_sort_all">per %1$s · %2$s nel catalogo</string>
+    <string name="sort_stars">stelle</string>
+    <string name="sort_date">ultimo aggiornamento</string>
+    <string name="chip_read">Lettura</string>
+    <string name="chip_music">Musica</string>
+    <string name="hint_enter_room">OK per aprire</string>
+    <string name="cats_sub">Sfoglia per categoria · %1$s app nel catalogo</string>
+    <string name="tile_count">%1$d nel catalogo · %2$d in evidenza</string>
+    <string name="room_sub">%1$d in evidenza · %2$d nel catalogo</string>
+    <string name="group_sub">%1$d app · %2$d nel catalogo</string>
+    <string name="room_empty">Ancora nessuna app in questa categoria</string>
+    <string name="mine_title">Le mie app</string>
+    <string name="mine_sub">%1$d installate · %2$d aggiornamenti</string>
+    <string name="badge_update">Aggiorna</string>
+    <string name="badge_latest">Ultima</string>
+    <string name="storage_local">Archiviazione locale</string>
+    <!-- 存储条三段：第一段是「已用减去缓存」，也就是应用之外的其它占用，不是应用本身 -->
+    <string name="storage_apps">Altro %1$s</string>
+    <string name="storage_cache">Cache %1$s</string>
+    <string name="storage_free">Liberi %1$s</string>
+    <string name="update_all_n">Aggiorna tutto · %1$d</string>
+    <string name="settings_title">Impostazioni</string>
+    <string name="settings_sub">Aspetto / aggiornamenti / spazio</string>
+    <string name="search_ph">Cerca app, sviluppatori, categorie</string>
+    <string name="recent_search">Ricerche recenti</string>
+    <string name="search_hot">Ricerche popolari</string>
+    <string name="search_clear_history">Cancella cronologia ricerche</string>
+    <string name="search_kb_tip">Usa il d-pad per scegliere le lettere e OK per scrivere; funziona anche una tastiera Bluetooth.\nLa ricerca copre nomi delle app, sviluppatori, categorie e descrizioni.</string>
+    <string name="key_space">SPAZIO</string>
+    <string name="key_del">CANC</string>
+    <string name="detail_kick">Dettagli dell\'app</string>
+    <string name="detail_history">Cronologia release</string>
+    <string name="detail_now">Ultima · %1$d giorni fa</string>
+    <string name="detail_total">%1$d release</string>
+    <string name="detail_cadence_days">Una release ogni ~%1$d giorni · attiva</string>
+    <string name="detail_cadence_months">Una release ogni ~%1$d mesi</string>
+    <string name="detail_single">Release unica</string>
+    <string name="detail_signed_ok">Firma verificata</string>
+    <string name="detail_signed_no">Build della community</string>
+    <string name="detail_source">Da GitHub Release · controlla il certificato prima di installare</string>
+    <string name="detail_more">App simili</string>
+    <string name="detail_same_room">Altre in %1$s</string>
+    <string name="detail_maintained">Mantenuta attivamente</string>
+    <string name="detail_archived">Archiviata</string>
+    <string name="detail_count">%1$s app</string>
+    <string name="shot_view_of">%1$d / %2$d</string>
+    <string name="shot_view_hint">◀ ▶ per cambiare · Indietro per chiudere</string>
+    <string name="shot_view_close">Indietro per chiudere</string>
+    <string name="tag_signed">Firmata dallo sviluppatore</string>
+    <string name="tag_unsigned">Non firmata</string>
+    <string name="tag_universal">Universale</string>
+    <string name="meta_size">Dimensione</string>
+    <string name="meta_updated">Aggiornata</string>
+    <string name="back">Indietro</string>
+    <string name="set_theme">Aspetto</string>
+    <string name="set_theme_sub">Vale solo per questa TV</string>
+    <string name="seg_dark">Scuro</string>
+    <string name="seg_warm">Caldo</string>
+    <string name="seg_light">Chiaro</string>
+    <string name="set_language">Lingua</string>
+    <string name="set_language_sub">Segui il sistema, o fissane una</string>
+    <string name="lang_system">Sistema</string>
+    <string name="lang_picker_sub">%1$d opzioni · OK per scegliere, Indietro per annullare</string>
+    <string name="set_nettools">Mostra strumenti VPN e rete</string>
+    <string name="set_nettools_sub">Nasconde %1$d app da home, categorie e ricerca quando è off</string>
+    <string name="toast_nettools_shown">Mostro %1$d strumenti di rete · Categorie › Sistema</string>
+    <string name="toast_nettools_hidden">Nascosti %1$d strumenti di rete</string>
+    <string name="set_cache_sub">%1$s di APK in cache</string>
+    <string name="set_check">Controlla aggiornamenti</string>
+    <string name="set_check_sub">Versione %1$s · controllata oggi</string>
+    <string name="set_check_version">Versione %1$s · tocca per controllare</string>
+    <string name="set_check_new">Versione %1$s disponibile</string>
+    <string name="set_check_new_sub">Tocca per aggiornare · %1$s</string>
+    <string name="set_check_dl">Download %1$d%%</string>
+    <string name="set_check_dl_unknown">Download…</string>
+    <string name="set_check_install">Installazione…</string>
+    <string name="set_check_failed">Aggiornamento non riuscito · %1$s</string>
+    <string name="set_check_checking">Controllo…</string>
+    <string name="set_check_retry">Controllo non riuscito · Tocca per riprovare</string>
+    <!-- 目录同步：数据来自 updates release，与 App 自身更新是两条独立的链路 -->
+    <string name="set_catalog_off">Catalogo remoto non configurato</string>
+    <string name="set_catalog_never">Non ancora sincronizzato · Premi OK per controllare</string>
+    <string name="set_catalog_checking">Controllo…</string>
+    <string name="set_catalog_failed">Ultima sincronizzazione non riuscita · Uso il catalogo integrato</string>
+    <string name="set_catalog_ok">Sincronizzato %1$s</string>
+    <string name="ago_now">adesso</string>
+    <string name="ago_min">%1$d min fa</string>
+    <string name="ago_hour">%1$d h fa</string>
+    <string name="ago_day">%1$d g fa</string>
+    <string name="toast_catalog_done">Il catalogo è aggiornato</string>
+    <string name="toast_catalog_updated">Catalogo aggiornato</string>
+    <string name="toast_catalog_fail">Recupero del catalogo non riuscito · Uso la versione integrata</string>
+    <string name="toast_uptodate">Già all\'ultima versione (v%1$s)</string>
+    <string name="set_about_sub">Versione %1$s · GPL-3.0</string>
+    <string name="set_reset">Ripristina i valori predefiniti</string>
+    <string name="set_reset_sub">Le app installate restano</string>
+    <string name="reset_title">Ripristinare i valori predefiniti?</string>
+    <string name="reset_body">Aspetto, lingua, fonte dei download e gli interruttori di questa pagina tornano ai valori predefiniti. Le app installate non sono toccate.</string>
+    <string name="reset_yes">Ripristina</string>
+    <string name="mine_go_discover">Vai a Scopri</string>
+    <string name="toast_sort_stars">Ordinato per stelle</string>
+    <string name="toast_sort_date">Ordinato per ultimo aggiornamento</string>
+    <string name="toast_filter">Filtri · prossima build</string>
+    <string name="toast_updated_all">%1$d aggiornamenti in coda</string>
+    <string name="toast_cleared">Svuotati %1$s di cache</string>
+    <string name="toast_checked">Già aggiornata</string>
+    <string name="toast_reset">Valori predefiniti ripristinati</string>
+    <string name="toast_lang">Lingua · %1$s</string>
+
+    <!-- 主推卡卖点：目录里的 note 是英文原文，按语言各写一句 -->
+    <string name="hero_note_free">Open source</string>
+    <string name="hero_note_localsend">Alternativa open source ad AirDrop per ogni dispositivo</string>
+    <string name="hero_note_v2rayng">Client proxy per Android con molti protocolli</string>
+    <string name="hero_note_newpipe">Front-end video leggero, senza pubblicità, riproduzione in background</string>
+    <string name="hero_note_smarttube">Client video pensato per la TV, senza pubblicità e con gesti</string>
+    <string name="hero_note_obtainium">Aggiornamenti presi direttamente dalla sorgente del progetto</string>
+    <string name="hero_note_unciv">Remake open source di Civilization V, strategia a turni</string>
+    <string name="hero_note_flclash">Client proxy multipiattaforma basato su Clash Meta</string>
+    <string name="hero_note_shadowsocks">Client proxy Shadowsocks per Android</string>
+    <string name="hero_note_hiddify">Proxy multipiattaforma con sing-box e Xray</string>
+    <string name="hero_note_mytv">Client TV in diretta pronto subito dopo l\'installazione</string>
+
+    <string-array name="hot_words">
+        <item>clash</item>
+        <item>player</item>
+        <item>youtube</item>
+        <item>download</item>
+        <item>read</item>
+        <item>open source</item>
+    </string-array>
+</resources>
