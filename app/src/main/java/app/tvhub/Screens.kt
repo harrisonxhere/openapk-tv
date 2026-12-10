@@ -977,6 +977,30 @@ private fun HotRow(a: App, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     }
 }
 
+/** 横幅 / 图标在矩形框里的统一铺法：宽高比达到 [cropAt] 就 Crop（撑满、裁掉溢出的两边），
+    否则 Fit（完整显示，空出来的边由调用方的底色 / 边缘色衬底负责）。
+    判据一律用载入后的真实宽高比，不做目录侧识别 —— 上游换成方图也不用改数据。 */
+internal fun artScale(bmp: ImageBitmap, cropAt: Float = 16f / 9f): ContentScale =
+    if (bmp.width >= bmp.height * cropAt) ContentScale.Crop else ContentScale.Fit
+
+/** 全 App 共用的横幅绘制：卡片、缩略图、行内图标都走这里，别再各写一份 Image。
+ *
+ *  - **16:9 卡位**（默认 [cropAt] = 16/9）：比卡位宽的图撑满高度、裁左右溢出，
+ *    不留上下两条底色 —— 1024×500 的商店头图（NewPipe）以前 Fit 成 236×115，
+ *    上下各 9dp 空带，看着像没铺满。
+ *  - **60dp 行内缩略图**传 [cropAt] = 1.3f：行高太小，宁可多裁一点也不留边
+ *    （方图仍 Fit —— Crop 会把方图只剩中间一条，字标直接被切掉）。
+ *  - 详情页顶部那张身份大图**刻意不用这里**，它要整张完整可见（Fit），见 DetailScreen。 */
+@Composable
+internal fun BannerArt(
+    bmp: ImageBitmap,
+    modifier: Modifier = Modifier,
+    cropAt: Float = 16f / 9f,
+    filterQuality: FilterQuality = FilterQuality.High,
+) {
+    Image(bmp, null, modifier, contentScale = artScale(bmp, cropAt), filterQuality = filterQuality)
+}
+
 /** 最近更新横幅卡：上图下文（名称在图标下方），无分类/版本 */
 @Composable
 private fun WideCard(
@@ -999,10 +1023,7 @@ private fun WideCard(
                     .background(Brush.horizontalGradient(listOf(edges.first, edges.second))),
             ) {
                 if (bmp != null) {
-                    Image(
-                        bmp, null, Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
-                    )
+                    BannerArt(bmp, Modifier.fillMaxSize())
                 } else if (artLoading(a.art.banner, raw)) {
                     SkeletonTile(Modifier.fillMaxSize())
                 } else NameCard(a)
@@ -1265,14 +1286,13 @@ private fun PosterCard(
                     .clip(tileShape(96.dp)).background(C.Card),
             ) {
                 if (bmp != null) {
-                    /* 和详情页的身份框用同一套 Fit：整张横幅完整可见、留白由卡片底色承担。
-                       Crop 会把「方图/主体居中的横幅」放大到只剩图标一块（纯粹直播那条就是），
-                       详情页 Fit 看着正常、列表页却像被裁过，两处观感不一致。
-                       16:9 的正经横幅在 16:9 卡片里 Fit/Crop 等价，不受影响。 */
-                    Image(
-                        bmp, null,
+                    /* 铺法走公共组件（见 BannerArt）：比 16:9 宽的横幅撑满高度、裁左右，
+                       不留上下底色；方图 / 主体居中的窄横幅仍 Fit 完整显示 ——
+                       Crop 会把「纯粹直播」那种方图放大到只剩图标一块。
+                       16:9 的正经横幅两种铺法等价，不受影响。 */
+                    BannerArt(
+                        bmp,
                         Modifier.fillMaxSize().graphicsLayer { scaleX = if (f) 1.03f else 1f; scaleY = scaleX },
-                        contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
                     )
                 } else if (artLoading(a.art.banner, raw)) {
                     SkeletonTile(Modifier.fillMaxSize())
@@ -4111,6 +4131,9 @@ private fun iconHueOrNull(b: ImageBitmap?): Float? {
 /** 图标取不到颜色时的候选色相：蓝、紫、青、绿、橙、玫红…避开荧光黄绿 */
 private val ICON_FALLBACK_HUES = listOf(212f, 266f, 188f, 152f, 28f, 344f, 300f, 240f)
 
+/** 行内缩略图的裁剪门槛：低于 16:9 的卡位门槛，行高只有 60dp，宽一点的图也宁可裁掉两边不留空 */
+private const val ICON_CROP_AT = 1.3f
+
 private fun hsv(h: Float, s: Float, v: Float): Color =
     Color(android.graphics.Color.HSVToColor(floatArrayOf(h, s.coerceIn(0f, 1f), v.coerceIn(0f, 1f))))
 
@@ -4129,8 +4152,8 @@ fun AppIcon(app: App, size: Dp, modifier: Modifier = Modifier) {
     /* 只有横版图能 Crop 铺满：方图（没横幅走图标兜底，或上游把方形封面当 banner 填，
        如 JellyBox Player 的 cover_sample.png）按 16:9 居中裁切只剩中间一条，底部字标
        直接被切掉 —— 极简TV 就是这样。这类改用 Fit 完整显示，两侧留底色，与详情页一致。
-       判据用载入后的真实宽高比，不做目录侧识别：上游什么时候换成方图都不用再改数据。 */
-    val wide = bmp != null && bmp.width >= bmp.height * 1.3f
+       判据与铺法统一走 BannerArt / artScale，阈值按行高另调（ICON_CROP_AT） */
+    val wide = bmp != null && artScale(bmp, ICON_CROP_AT) == ContentScale.Crop
     /* 衬底跟详情页同一套：取横幅左右边缘色做横向渐变（edgeColors，见详情页大图）。
        之前这里铺 7% 前景灰，深色主题下就是两道黑边，方图像被夹在窄缝里 —— 同样是「居中
        完整显示」，看着却和详情页不是一回事。换成边缘色后两侧自然融进图里，整块缩略图
@@ -4151,13 +4174,12 @@ fun AppIcon(app: App, size: Dp, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         if (bmp != null) {
-            Image(
-                bmp, null,
+            BannerArt(
+                bmp,
                 /* 方图再缩进来 9%：四周都留出衬底，图不顶到卡片边，与详情页的留白比例对齐 */
                 Modifier.fillMaxSize().padding(if (wide) 0.dp else size * 0.09f)
                     .graphicsLayer { alpha = appear },
-                contentScale = if (wide) ContentScale.Crop else ContentScale.Fit,
-                filterQuality = FilterQuality.High,
+                cropAt = ICON_CROP_AT,
             )
         }
     }

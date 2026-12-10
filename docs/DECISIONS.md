@@ -2833,3 +2833,26 @@ fr = `Appli de streaming qui exécute les plugins Stremio et CloudStream`。
 
 **落地（2026-12-10 16:40）**：网站已部署（`wrangler deploy`，Version `839c0aeb`），`/api/summaries-export` 变成 13 语、`revision=3cb3dcc01ab1`；TV 提交 `a582472` 触发 `update-index`（due 轮），重签的快照已是 13 语（ja 3446 / ko 3446 / it 3445，`apps=3556`），资产 ETag 由 `0x8DF56825199C9C0` 变为 `0x8DF56997C784A13`。
 **注意**：快照只带**应用简介**，界面新增的日/韩/意三种语言要等下一次 APK 发版（`release.yml`）才会到用户手上。
+
+## 77. 横幅绘制收成一个公共组件（2026-12-10）
+
+用户反馈：卡片横幅在 16:9 卡位里留上下空白，要求「按卡片高度铺满、左右多出的挡住」；同时要求详情页保持原样、横幅绘制统一成一个组件。
+
+**新增 `Screens.kt` 顶部两个入口**：
+- `artScale(bmp, cropAt = 16f/9f)`：纯函数，宽高比达到 `cropAt` 就 `Crop`，否则 `Fit`。判据一律用载入后的真实宽高比，不做目录侧识别。
+- `BannerArt(bmp, modifier, cropAt, filterQuality)`：`@Composable`，内部只做一次 `Image` 调用。卡片、缩略图、行内图标都走它，不再各写一份 `Image`。
+
+**三个调用点**：
+| 位置 | cropAt | 行为 |
+|---|---|---|
+| `WideCard`（首页最近更新，16:9） | 16/9（默认） | 宽图撑满高度、裁左右；方图 Fit |
+| `PosterCard`（分类页 / 搜索结果，16:9） | 16/9（默认） | 同上，保留焦点 1.03 缩放 |
+| `AppIcon`（60dp 行内缩略图） | `ICON_CROP_AT = 1.3f` | 沿用原有门槛，方图另缩进 9% 留衬底 |
+
+**为什么用两个门槛**：16:9 卡位是精确卡位，只有比它宽的图才存在「左右溢出」，比它窄的图撑满高度必然上下留白，Crop 只会切内容；而 60dp 行内缩略图太矮，1.3~1.78 之间的图留边比裁边更难看，所以门槛降到 1.3。
+
+**刻意例外**：
+- 详情页顶部身份大图（`DetailScreen`，`art(app.art.banner, 960)`）仍 `ContentScale.Fit`，要整张完整可见 —— 用户明确要求「详情页的还是之前那样」。
+- `HotRow` 的 104×58 小缩略图仍 `trimIcon + Fit`：先裁掉自带留白再完整显示，小图上 Crop 会把字标切掉。
+
+**未提交、未发版**：与 ja/ko/it 界面一起，等 `release.yml` 打 tag 才到用户。
