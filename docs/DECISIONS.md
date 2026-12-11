@@ -2855,4 +2855,17 @@ fr = `Appli de streaming qui exécute les plugins Stremio et CloudStream`。
 - 详情页顶部身份大图（`DetailScreen`，`art(app.art.banner, 960)`）仍 `ContentScale.Fit`，要整张完整可见 —— 用户明确要求「详情页的还是之前那样」。
 - `HotRow` 的 104×58 小缩略图仍 `trimIcon + Fit`：先裁掉自带留白再完整显示，小图上 Crop 会把字标切掉。
 
-**未提交、未发版**：与 ja/ko/it 界面一起，等 `release.yml` 打 tag 才到用户。
+**已随 v1.1.4 发版**（2026-12-11）：与 ja/ko/it 界面同一版，`chore(release): v1.1.4` 里入库。
+
+## 78. README 的下载版本改由发版流程维护（2026-12-11）
+
+用户发现仓库 README 的 Download 一段还写着 v1.1.0，而线上早就是 v1.1.4。
+
+**为什么落后这么久**：这一行是手写的（版本号、体积、`adb install -r openapk-tv-x.y.z.apk` 各一处），1.1.1~1.1.4 四次发版都没人回头改，`release.yml` 也从来不碰 README。网站那边反而准 —— `release-hook` 会推版本号，`/tv`、`/download` 早就显示 1.1.4，只有仓库首页在骗人。
+
+**这次的改动**：
+- `README.md` / `README.zh-CN.md` 的版本号、体积、`adb` 文件名改成 1.1.4 / 3.6 MB（按 release 附件实测 3,723,433 字节）。
+- `release.yml` 新增「同步 README 里的版本号」一步：发布成功后按**实际产物**改这两个文件（体积用 `stat` 算，不信手写值），只有 diff 非空才提交并推回 main，提交信息带 `[skip ci]`。步骤 `continue-on-error`，README 落后不该把已经发出去的包拖下水。
+- 目录数量改成「约 3,600 / 约 1,240」这种模糊说法：catalog 每几小时变一次，写死精确值必然隔天就错。
+
+**注意**：那一步用 `git fetch --depth=1 origin main` + `checkout -B` 从 tag 的游离 HEAD 切回 main 再提交，推之前会 `pull --rebase` 一次，与 `chore(updates)` 的自动提交抢 main 时靠这个兜住。
