@@ -399,7 +399,8 @@ def pick_shots(entries, repo="", cache_dims=None):
     """先按路径打分筛候选，再看宽高把横屏的排到前面。
 
     排序：横屏（宽 ≥ 高 × 1.15）→ 近方形 → 竖屏；同一档内按路径分、再按自然序号。
-    横屏不足 3 张时才用竖屏补齐（电视上竖图两侧全是留白，能少放就少放）。"""
+    横屏不足 3 张时才用竖屏补齐；若全是竖屏（或近方形），最多只留 2 张
+    （电视上竖图两侧全是留白，用户 2026-12-11 定的规矩）。"""
     cands = [(score_shot(e), e) for e in entries if _usable(e)]
     cands = [(s, e) for s, e in cands if s >= 3]
     cands.sort(key=lambda x: (-x[0], natkey(x[1]["path"])))
@@ -428,7 +429,8 @@ def pick_shots(entries, repo="", cache_dims=None):
     wide = [e["path"] for t, _, e in sized if t == 0][:MAX_SHOTS]
     rest = [e["path"] for t, _, e in sized if t != 0]
     if len(wide) < 3:
-        wide += rest[: MAX_SHOTS - len(wide)]
+        # 没有横屏时，竖屏/近方形最多 2 张，不再拿满 5 张竖图占位。
+        wide += rest[: min(MAX_SHOTS - len(wide), 2)]
     return wide
 
 
