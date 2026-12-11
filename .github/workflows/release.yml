@@ -160,6 +160,35 @@ jobs:
             -d "{\"version\":\"$VERSION\",\"apkUrl\":\"https://github.com/${{ github.repository }}/releases/download/v$VERSION/$APK\",\"size\":$SIZE}" \
             || echo "::warning::通知网站失败，网站会在每日同步时更新"
 
+      # README 顶部的「最新版本 / 体积 / adb 文件名」是手写的：1.1.0 之后连着几个版本忘了改，
+      # 到 1.1.4 页面上还写着 1.1.0。发完版顺手把中英两份 README 一起改掉，内容没变就不提交。
+      # 失败只告警 —— README 落后不该把已经发出去的包拖下水。
+      - name: 同步 README 里的版本号
+        if: success()
+        continue-on-error: true
+        env:
+          VERSION: ${{ steps.pack.outputs.version }}
+          APK: ${{ steps.pack.outputs.apk }}
+        run: |
+          set -euo pipefail
+          MB=$(awk -v s="$(stat -c%s "$APK")" 'BEGIN{printf "%.1f", s/1048576}')
+          # tag 上是游离 HEAD，改完要推回 main 才算数
+          git fetch --depth=1 origin main
+          git checkout -B readme-version FETCH_HEAD
+          sed -i -E "s/(\*\*v)[0-9]+\.[0-9]+\.[0-9]+(\*\*)/\1${VERSION}\2/g" README.md README.zh-CN.md
+          sed -i -E "s/[0-9]+\.[0-9]+ MB/${MB} MB/g" README.md README.zh-CN.md
+          sed -i -E "s/openapk-tv-[0-9]+\.[0-9]+\.[0-9]+\.apk/openapk-tv-${VERSION}.apk/g" README.md README.zh-CN.md
+          if git diff --quiet -- README.md README.zh-CN.md; then
+            echo "README 已经是 v$VERSION，跳过"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "docs(readme): 同步版本号到 v$VERSION [skip ci]" README.md README.zh-CN.md
+          # main 可能刚被 updates 那轮提交动过，rebase 一次再推
+          git pull --rebase origin main && git push origin HEAD:main \
+            || { git pull --rebase origin main && git push origin HEAD:main; }
+
       # 发布失败时把原因贴成 commit comment，公共仓库不用登录就能看到（Actions 日志要鉴权）
       - name: 贴出失败原因
         if: failure()
