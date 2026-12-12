@@ -390,4 +390,7 @@
         <item>read</item>
         <item>open source</item>
     </string-array>
+    <string name="tag_filter">Tags</string>
+    <string name="tag_filter_body">Choisissez un tag pour ne voir que les applis qui le portent.</string>
+
 </resources>

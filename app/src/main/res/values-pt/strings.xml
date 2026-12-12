@@ -372,4 +372,7 @@
     <string name="hero_note_shadowsocks">Cliente proxy Shadowsocks para Android</string>
     <string name="hero_note_hiddify">Proxy multiplataforma com sing-box e Xray</string>
     <string name="hero_note_mytv">Cliente de TV ao vivo que funciona logo após instalar</string>
+    <string name="tag_filter">Tags</string>
+    <string name="tag_filter_body">Escolha uma tag para ver só os apps que a têm.</string>
+
 </resources>

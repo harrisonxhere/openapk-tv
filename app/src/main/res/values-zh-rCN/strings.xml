@@ -389,4 +389,7 @@
         <item>阅读</item>
         <item>开源</item>
     </string-array>
+    <string name="tag_filter">标签</string>
+    <string name="tag_filter_body">选一个标签，只看同时带有它的应用。</string>
+
 </resources>

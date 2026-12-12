@@ -372,4 +372,7 @@
     <string name="hero_note_shadowsocks">Android के लिए Shadowsocks प्रॉक्सी क्लाइंट</string>
     <string name="hero_note_hiddify">sing-box और Xray वाला मल्टी-प्लेटफ़ॉर्म प्रॉक्सी</string>
     <string name="hero_note_mytv">लाइव टीवी क्लाइंट, इंस्टॉल करते ही चलता है</string>
+    <string name="tag_filter">टैग</string>
+    <string name="tag_filter_body">केवल वे ऐप देखने के लिए एक टैग चुनें जिनमें वह है।</string>
+
 </resources>

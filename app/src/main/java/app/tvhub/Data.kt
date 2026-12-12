@@ -123,6 +123,14 @@ data class App(
     val releases: List<Release>,
     val forkOf: String?,
     val parentStars: Int,
+    /**
+     * 内容标签（英文 slug，2026-12 起由 tools/taxonomy 写进 catalog.json 的 `tags`）。
+     *
+     * 与 [room]/[sub] 的分工：房间回答「这是什么类型的应用」，标签回答「它里面有什么」——
+     * Streaming 里同时有 YouTube 前端、B 站客户端、短剧聚合，只看房间分不出来。
+     * 网站已用标签做筛选，这里同一份 slug；显示名走 [tagName]。
+     */
+    val tags: List<String> = emptyList(),
 ) {
     val runsHere: Boolean get() = (minSdk ?: 0) <= Build.VERSION.SDK_INT
 }
@@ -298,6 +306,7 @@ object Catalog {
         var maker = ""; var stars = 0; var licence: String? = null; var archived = false
         var version = ""; var date = ""; var cert: String? = null; var forkOf: String? = null; var parentStars = 0
         var topics: List<String> = emptyList()
+        var tags: List<String> = emptyList()
         var art = AppArt(null, null, null, emptyList())
         val apks = ArrayList<Apk>(4); val releases = ArrayList<Release>(4)
         r.beginObject()
@@ -316,6 +325,7 @@ object Catalog {
             "note" -> note = r.strOrNull().orEmpty()
             "desc" -> desc = r.strOrNull().orEmpty()
             "topics" -> topics = r.strings()
+            "tags" -> tags = r.strings()
             "maker" -> maker = r.nextString()
             "stars" -> stars = r.nextInt()
             "licence" -> licence = r.strOrNull()
@@ -343,6 +353,7 @@ object Catalog {
             streams = STREAMS.containsMatchIn("$name $note $desc $repo $pkg ${topics.joinToString(" ")}"),
             version = version, date = date, certSha256 = cert, art = art, apks = apks, releases = releases,
             forkOf = forkOf, parentStars = parentStars,
+            tags = tags,
         )
     }
 
@@ -539,7 +550,7 @@ object Catalog {
  * 改了 App / AppArt / Apk / Release 的字段 → 必须把 FORMAT +1。
  */
 private object BinCache {
-    const val FORMAT = 5
+    const val FORMAT = 6
     private const val MAGIC = 0x54564842 // "TVHB"
     private fun file(ctx: Context) = File(ctx.filesDir, "catalog.bin")
 
@@ -588,7 +599,7 @@ private object BinCache {
         s(a.art.banner); s(a.art.feature); s(a.art.icon); ss(a.art.shots)
         writeInt(a.apks.size); a.apks.forEach { s(it.name); s(it.abi); s(it.url); writeLong(it.size); s(it.pkg); s(it.ver); writeLong(it.code); writeInt(it.sdk); writeInt(it.maxSdk) }
         writeInt(a.releases.size); a.releases.forEach { s(it.tag); s(it.date) }
-        s(a.forkOf); writeInt(a.parentStars)
+        s(a.forkOf); writeInt(a.parentStars); ss(a.tags)
     }
 
     private fun DataInputStream.app(): App {
@@ -601,9 +612,9 @@ private object BinCache {
         val art = AppArt(s(), s(), s(), ss())
         val apks = List(readInt()) { Apk(s()!!, s()!!, s()!!, readLong(), s(), s(), readLong(), readInt(), readInt()) }
         val rels = List(readInt()) { Release(s()!!, s()!!) }
-        val forkOf = s(); val ps = readInt()
+        val forkOf = s(); val ps = readInt(); val tags = ss()
         return App(id, repo, name, pkg, aliases, vc, vn, min, room, group, sub, note, desc, maker, stars, licence,
-            archived, streams, version, date, cert, art, apks, rels, forkOf, ps)
+            archived, streams, version, date, cert, art, apks, rels, forkOf, ps, tags)
     }
 }
 

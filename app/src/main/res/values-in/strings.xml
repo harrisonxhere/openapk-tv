@@ -368,4 +368,7 @@
     <string name="hero_note_shadowsocks">Klien proksi Shadowsocks untuk Android</string>
     <string name="hero_note_hiddify">Proksi lintas platform dengan sing-box dan Xray</string>
     <string name="hero_note_mytv">Klien TV siaran langsung, langsung jalan setelah dipasang</string>
+    <string name="tag_filter">Tag</string>
+    <string name="tag_filter_body">Pilih tag untuk melihat hanya aplikasi yang memilikinya.</string>
+
 </resources>

@@ -389,4 +389,7 @@
         <item>閱讀</item>
         <item>開源</item>
     </string-array>
+    <string name="tag_filter">標籤</string>
+    <string name="tag_filter_body">選一個標籤，只看同時帶有它的應用。</string>
+
 </resources>

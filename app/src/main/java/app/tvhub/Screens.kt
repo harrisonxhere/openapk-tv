@@ -28,6 +28,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -50,6 +51,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -1570,8 +1572,8 @@ private fun BoxScope.RoomScreen(
     val tick = Device.tick
     val apps = remember(room, Prefs.filterKey) { appsOfGroup(room) }
 
-    /* 二级分类（数据层的 `sub`，默认等于上游 room）：影视 = 在线视频 / 视频播放器，
-       系统 = 工具 / VPN 与网络 / 文件与下载……只有一个 sub 的组没有细分价值，不挂 chips。
+    /* 二级分类（数据层的 `sub`，默认等于上游 room）：影视 = 点播内容 / 直播 / 本地播放器 /
+       媒体库客户端 / 待分类……只有一个 sub 的组没有细分价值，不挂 chips。
        数量按可见集合算，和网格、页头副标是同一个口径。 */
     val subs = remember(apps) {
         apps.groupBy { it.sub }
@@ -1581,9 +1583,33 @@ private fun BoxScope.RoomScreen(
     /* 选中项跟着房间走：换一个分类进来回到「全部」，不要延续上一个分类的子分类 key */
     var pick by remember(room) { mutableStateOf<String?>(null) }
     val active = pick?.takeIf { p -> subs.any { it.first == p } }
-    val shown = if (active == null) apps else apps.filter { it.sub == active }
-    /* 筛选状态下按返回先清筛选、停在原地；再按一次才退出分类（根部的 BackHandler 接第二下） */
-    BackHandler(enabled = active != null) { pick = null }
+    /* 货架里能看到的那批：先按 sub 收窄，标签在它之上再收一层 */
+    val scope = if (active == null) apps else apps.filter { it.sub == active }
+
+    /* 标签（catalog.json 的 `tags`）回答「它里面有什么」，与 sub（应用类型）正交 ——
+       Streaming 的 410 条里同时住着 YouTube 前端、B 站客户端和短剧聚合，光凭货架分不出来。
+       清单按当前货架算：切到「直播」时，只在点播里出现的 youtube 不该继续留在面板里。
+       少于 3 条的标签不列 —— 点开只剩一两款，筛选没有意义，与网站同一个阈值。 */
+    val tagCounts = remember(scope) {
+        val m = HashMap<String, Int>()
+        scope.forEach { a -> a.tags.forEach { t -> m[t] = (m[t] ?: 0) + 1 } }
+        m.entries.filter { it.value >= 3 }
+            .sortedWith(compareBy({ tagRank(it.key) }, { -it.value }, { it.key }))
+            .map { it.key to it.value }
+    }
+    var pickTag by remember(room) { mutableStateOf<String?>(null) }
+    var tagSheet by remember(room) { mutableStateOf(false) }
+    val tag = pickTag?.takeIf { t -> tagCounts.any { it.first == t } }
+    val shown = if (tag == null) scope else scope.filter { tag in it.tags }
+
+    /* 筛选状态下按返回先清筛选、停在原地；再按一次才退出分类（根部的 BackHandler 接第二下）。
+       标签是更里面的一层，先清它再清货架。 */
+    BackHandler(enabled = active != null || tag != null) {
+        when {
+            tag != null -> pickTag = null
+            else -> pick = null
+        }
+    }
 
     val target = last?.takeIf { l -> shown.any { it.id == l } } ?: shown.firstOrNull()?.id
     @Suppress("UNUSED_VARIABLE") val watch = tick
@@ -1620,25 +1646,41 @@ private fun BoxScope.RoomScreen(
         }
     }
 
-    /* 二级 chips 挂在页头右端（同一行 44 高，不占网格空间）：
-       「全部」+ 该分类下的每个 sub，选中的换成实心低调胶囊，聚焦整颗反色。 */
-    val chips: (@Composable () -> Unit)? = if (subs.size > 1) {
+    /* 页头右端：货架胶囊 + 标签入口。标签不另起一行 —— 网格已经贴着 648 的底边，
+       多一行 chips 就要吃掉一整排卡片（4 张），所以标签走弹层。
+       布局：货架可横向滚动（占剩余宽度），标签入口钉在最右、永不参与滚动 ——
+       否则 5 个货架 + 入口一超宽，滚到边上的就是入口本身，用户看不到「还有标签可筛」。 */
+    val chips: (@Composable () -> Unit)? = if (subs.size > 1 || tagCounts.isNotEmpty()) {
         {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SubChip(
-                    label = str(R.string.sub_all),
-                    count = apps.size,
-                    selected = active == null,
-                ) { pick = null }
-                subs.forEach { (sub, n) ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (subs.size > 1) {
+                        SubChip(
+                            label = str(R.string.sub_all),
+                            count = apps.size,
+                            selected = active == null,
+                        ) { pick = null }
+                        subs.forEach { (sub, n) ->
+                            SubChip(
+                                label = roomName(sub),
+                                count = n,
+                                selected = active == sub,
+                            ) { pick = sub }
+                        }
+                    }
+                }
+                /* 未筛选时是入口（「标签 · 28」= 可选标签数），筛选后变成当前条件（「#短剧 · 11」） */
+                if (tagCounts.isNotEmpty()) {
+                    Spacer(Modifier.width(10.dp))
                     SubChip(
-                        label = roomName(sub),
-                        count = n,
-                        selected = active == sub,
-                    ) { pick = sub }
+                        label = tag?.let { "#" + tagName(it) } ?: str(R.string.tag_filter),
+                        count = if (tag == null) tagCounts.size else shown.size,
+                        selected = tag != null,
+                    ) { tagSheet = true }
                 }
             }
         }
@@ -1650,6 +1692,135 @@ private fun BoxScope.RoomScreen(
         onBack = onBack,
         trailing = chips,
     )
+
+    if (tagSheet) TagSheet(
+        tags = tagCounts,
+        selected = tag,
+        onPick = { t -> pickTag = t; tagSheet = false },
+        onDismiss = { tagSheet = false },
+    )
+}
+
+/** 标签筛选弹层（房间页页头「标签」入口）。
+ *
+ *  为什么是弹层而不是页面上的一行：网格高 592，页头 44，中间只剩 12 —— 再插一行 chips
+ *  必须从网格里让出 ~44dp，正好挤掉一整排卡片（4 张）。弹层对网格零占位，遥控器上也只剩
+ *  一次「打开 → 选 → 关闭」的直线操作。
+ *
+ *  结构照 [MirrorAskDialog]：整屏半透明压暗 + 居中卡片，按 720p 基准等比缩放，
+ *  首焦点落在「全部」上，返回键走 [onDismiss]（Dialog 默认行为）。 */
+@Composable
+private fun TagSheet(
+    tags: List<Pair<String, Int>>,
+    selected: String?,
+    onPick: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val d = LocalDensity.current
+            val s = min(maxWidth.value / 1280f, maxHeight.value / 720f)
+            CompositionLocalProvider(LocalDensity provides Density(d.density * s, 1f)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxSize().background(Color(0xA6000000)))
+
+                    Column(
+                        Modifier.width(760.dp)
+                            .heightIn(max = 560.dp)
+                            .cardShadow(RoundedCornerShape(22.dp), 34.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(C.Card)
+                            .padding(horizontal = 26.dp, vertical = 24.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            T(str(R.string.tag_filter), 20.sp, weight = FontWeight.Bold, tight = true)
+                            Spacer(Modifier.weight(1f))
+                            T("${tags.size}", 13.sp, color = C.Fg3, maxLines = 1)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        T(str(R.string.tag_filter_body), 12.5.sp, color = C.Fg2, line = 1.5f)
+                        Spacer(Modifier.height(18.dp))
+
+                        /* 「全部」排在最前，后面才是标签：清筛选和选筛选是同一件事，不该分两处。
+                           每行 4 个 —— 弹层 708 的内宽刚好放得下 4 个最长的标签（「媒体库客户端」级的
+                           slug 显示名都在 7 个字以内）。行数超了就上下滚，焦点会自动跟随。 */
+                        val first = remember { FocusRequester() }
+                        LaunchedEffect(Unit) { delay(120); runCatching { first.requestFocus() } }
+                        val cells: List<String?> = listOf(null) + tags.map { it.first }
+                        Column(
+                            Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            cells.chunked(4).forEach { row ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    row.forEach { t ->
+                                        TagPill(
+                                            label = t?.let { tagName(it) } ?: str(R.string.sub_all),
+                                            count = t?.let { key -> tags.firstOrNull { it.first == key }?.second },
+                                            selected = t == selected,
+                                            requester = if (t == null) first else null,
+                                            /* 等宽列：每行 4 个，行与行的右边缘才对齐。
+                                               按内容宽排会出现「4 个短标签一行、右边缘参差」的锯齿。 */
+                                            modifier = Modifier.weight(1f),
+                                        ) { onPick(t) }
+                                    }
+                                    /* 最后一行不满 4 个时补空位，免得前面积压的格子被拉宽 */
+                                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 弹层里的标签胶囊：和 [SubChip] 同一套三态（静息 / 选中 / 聚焦反色），但没有固定宽度 ——
+ *  长标签（「M3U 播放列表」）要能自己撑开，所以内边距横向量给得比页头 chips 宽一点。 */
+@Composable
+private fun TagPill(
+    label: String,
+    count: Int?,
+    selected: Boolean,
+    requester: FocusRequester?,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Focusable(onClick, modifier.height(40.dp), requester = requester) { f ->
+        Row(
+            Modifier.fillMaxWidth().fillMaxHeight().clip(CircleShape)
+                .background(
+                    when {
+                        f -> C.HiBg
+                        selected -> C.Fg.copy(alpha = if (C.dark) 0.30f else 0.22f)
+                        else -> C.RowBg
+                    },
+                    CircleShape,
+                )
+                .border(1.dp, if (f || selected) Color.Transparent else C.Line, CircleShape)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            T(
+                label, 14.sp,
+                color = if (f) C.HiFg else if (selected) C.Fg else C.Fg2,
+                weight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+            )
+            if (count != null) {
+                Spacer(Modifier.width(7.dp))
+                T(
+                    Fmt.count(count), 12.5.sp,
+                    color = if (f) C.HiFg.copy(alpha = 0.60f) else C.Fg3,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
 }
 
 /** 二级分类胶囊（房间页页头右端）：30 高、全圆角，文字 + 数量。
@@ -2573,9 +2744,12 @@ private fun BoxScope.SubHead(
             Spacer(Modifier.width(12.dp))
             T(sub, 13.sp, Modifier.padding(bottom = 3.dp), color = C.Fg3, maxLines = 1)
         }
-        Spacer(Modifier.weight(1f))
-        /* 右端插槽：房间页把二级分类胶囊放这里，与标题同一行，不额外占纵向空间 */
-        trailing?.invoke()
+        Spacer(Modifier.width(16.dp))
+        /* 右端插槽：房间页把货架胶囊和标签入口放这里，与标题同一行，不额外占纵向空间。
+           **必须用 weight 给出「剩余宽度」的约束** —— 直接丢进 Row 的子项拿到的是整行
+           1152，内容一超宽就会把左边标题挤掉、自己在右边缘被裁掉（上一版就是这样把
+           「标签 28」裁成「标签 2」）。这里按剩余空间测量，内部再决定谁滚动。 */
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { trailing?.invoke() }
     }
 }
 

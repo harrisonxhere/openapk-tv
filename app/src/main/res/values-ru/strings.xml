@@ -380,4 +380,7 @@
     <string name="hero_note_shadowsocks">Клиент Shadowsocks для Android</string>
     <string name="hero_note_hiddify">Мультиплатформенный прокси на sing-box и Xray</string>
     <string name="hero_note_mytv">Клиент эфирного ТВ, работает сразу после установки</string>
+    <string name="tag_filter">Теги</string>
+    <string name="tag_filter_body">Выберите тег, чтобы видеть только приложения с ним.</string>
+
 </resources>

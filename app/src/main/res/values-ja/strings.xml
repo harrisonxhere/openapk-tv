@@ -387,4 +387,7 @@
         <item>read</item>
         <item>open source</item>
     </string-array>
+    <string name="tag_filter">タグ</string>
+    <string name="tag_filter_body">タグを選ぶと、そのタグを持つアプリだけを表示します。</string>
+
 </resources>
