@@ -30,7 +30,7 @@
     <string name="room_launchers">लॉन्चर</string>
     <string name="room_screensavers">स्क्रीन सेवर</string>
     <string name="room_vpn">VPN और नेटवर्क</string>
-    <string name="room_streaming">ऑनलाइन वीडियो</string>
+    <string name="room_streaming">ऑन डिमांड</string>
     <string name="room_stores">ऐप स्टोर</string>
     <string name="room_games">गेम</string>
     <string name="room_music">संगीत</string>
@@ -46,6 +46,9 @@
     <string name="room_files">फ़ाइलें और डाउनलोड</string>
     <string name="room_tools">टूल</string>
     <string name="room_other">अन्य</string>
+    <string name="room_live_tv">लाइव टीवी</string>
+    <string name="room_media_servers">मीडिया सर्वर</string>
+    <string name="room_unclassified">अवर्गीकृत</string>
 
     <string name="group_video">फ़िल्म और टीवी</string>
     <string name="group_photos">फ़ोटो</string>

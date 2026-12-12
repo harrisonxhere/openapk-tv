@@ -30,7 +30,7 @@
     <string name="room_launchers">Lançadores</string>
     <string name="room_screensavers">Protetores de tela</string>
     <string name="room_vpn">VPN e rede</string>
-    <string name="room_streaming">Vídeo on-line</string>
+    <string name="room_streaming">Sob demanda</string>
     <string name="room_stores">Lojas de apps</string>
     <string name="room_games">Jogos</string>
     <string name="room_music">Música</string>
@@ -46,6 +46,9 @@
     <string name="room_files">Arquivos e downloads</string>
     <string name="room_tools">Ferramentas</string>
     <string name="room_other">Outros</string>
+    <string name="room_live_tv">TV ao vivo</string>
+    <string name="room_media_servers">Servidores de mídia</string>
+    <string name="room_unclassified">Não classificado</string>
 
     <string name="group_video">Filmes e TV</string>
     <string name="group_photos">Fotos</string>

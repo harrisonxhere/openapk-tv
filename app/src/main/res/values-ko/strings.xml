@@ -30,7 +30,7 @@
     <string name="room_launchers">런처</string>
     <string name="room_screensavers">화면 보호기</string>
     <string name="room_vpn">VPN 및 네트워크</string>
-    <string name="room_streaming">온라인 동영상</string>
+    <string name="room_streaming">주문형</string>
     <string name="room_stores">앱 스토어</string>
     <string name="room_games">게임</string>
     <string name="room_music">음악</string>
@@ -46,6 +46,9 @@
     <string name="room_files">파일 및 다운로드</string>
     <string name="room_tools">도구</string>
     <string name="room_other">기타</string>
+    <string name="room_live_tv">라이브 TV</string>
+    <string name="room_media_servers">미디어 서버</string>
+    <string name="room_unclassified">미분류</string>
 
     <!-- 12 个一级分类。键与 catalog.json 的 group 字段一致，显示名只放这里，加语言不用改数据 -->
     <string name="group_video">영화 및 TV</string>

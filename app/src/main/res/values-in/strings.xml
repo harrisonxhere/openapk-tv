@@ -30,7 +30,7 @@
     <string name="room_launchers">Peluncur</string>
     <string name="room_screensavers">Penyimpan layar</string>
     <string name="room_vpn">VPN dan jaringan</string>
-    <string name="room_streaming">Video online</string>
+    <string name="room_streaming">Sesuai permintaan</string>
     <string name="room_stores">Toko aplikasi</string>
     <string name="room_games">Game</string>
     <string name="room_music">Musik</string>
@@ -46,6 +46,9 @@
     <string name="room_files">Berkas dan unduhan</string>
     <string name="room_tools">Perkakas</string>
     <string name="room_other">Lainnya</string>
+    <string name="room_live_tv">TV langsung</string>
+    <string name="room_media_servers">Server media</string>
+    <string name="room_unclassified">Belum diklasifikasi</string>
 
     <string name="group_video">Film dan TV</string>
     <string name="group_photos">Foto</string>

@@ -30,7 +30,7 @@
     <string name="room_launchers">Лаунчеры</string>
     <string name="room_screensavers">Заставки</string>
     <string name="room_vpn">VPN и сеть</string>
-    <string name="room_streaming">Онлайн-видео</string>
+    <string name="room_streaming">По запросу</string>
     <string name="room_stores">Магазины приложений</string>
     <string name="room_games">Игры</string>
     <string name="room_music">Музыка</string>
@@ -46,6 +46,9 @@
     <string name="room_files">Файлы и загрузки</string>
     <string name="room_tools">Инструменты</string>
     <string name="room_other">Прочее</string>
+    <string name="room_live_tv">Прямой эфир</string>
+    <string name="room_media_servers">Медиасерверы</string>
+    <string name="room_unclassified">Без категории</string>
 
     <string name="group_video">Кино и ТВ</string>
     <string name="group_photos">Фото</string>

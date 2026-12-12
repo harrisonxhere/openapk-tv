@@ -32,7 +32,7 @@
     <string name="room_launchers">桌面启动器</string>
     <string name="room_screensavers">屏保</string>
     <string name="room_vpn">VPN 与网络</string>
-    <string name="room_streaming">在线视频</string>
+    <string name="room_streaming">点播内容</string>
     <string name="room_stores">应用商店</string>
     <string name="room_games">游戏</string>
     <string name="room_music">音乐</string>
@@ -48,6 +48,9 @@
     <string name="room_files">文件与下载</string>
     <string name="room_tools">工具</string>
     <string name="room_other">其它</string>
+    <string name="room_live_tv">IPTV 与直播</string>
+    <string name="room_media_servers">媒体库客户端</string>
+    <string name="room_unclassified">待分类</string>
 
     <!-- 12 个一级分类。键与 catalog.json 的 group 字段一致，显示名只放这里，加语言不用改数据 -->
     <string name="group_video">影视</string>

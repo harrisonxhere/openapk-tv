@@ -30,7 +30,7 @@
     <string name="room_launchers">Launchers</string>
     <string name="room_screensavers">Screensavers</string>
     <string name="room_vpn">VPN &amp; network</string>
-    <string name="room_streaming">Online video</string>
+    <string name="room_streaming">On demand</string>
     <string name="room_stores">App stores</string>
     <string name="room_games">Games</string>
     <string name="room_music">Music</string>
@@ -46,6 +46,9 @@
     <string name="room_files">Files &amp; downloads</string>
     <string name="room_tools">Tools</string>
     <string name="room_other">Other</string>
+    <string name="room_live_tv">Live TV</string>
+    <string name="room_media_servers">Media servers</string>
+    <string name="room_unclassified">Unclassified</string>
 
     <!-- 12 个一级分类。键与 catalog.json 的 group 字段一致，显示名只放这里，加语言不用改数据 -->
     <string name="group_video">Movies &amp; TV</string>

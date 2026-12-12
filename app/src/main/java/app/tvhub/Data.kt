@@ -904,6 +904,9 @@ private val roomNames = mapOf(
     "Streaming" to R.string.room_streaming, "App stores" to R.string.room_stores, "Games" to R.string.room_games,
     "Music" to R.string.room_music, "Video" to R.string.room_video, "Smart home" to R.string.room_home,
     "Video players" to R.string.room_local_players,
+    /* 影视组 2026-12-12 重划的二级货架：点播内容 / 直播 / 本地播放 / 媒体库 / 待分类 */
+    "Live TV" to R.string.room_live_tv, "Media servers" to R.string.room_media_servers,
+    "Unclassified" to R.string.room_unclassified,
     "Photos" to R.string.room_photos, "Reading" to R.string.room_reading, "Learning" to R.string.room_learning,
     "Chat & social" to R.string.room_chat, "AI" to R.string.room_ai, "Browsers" to R.string.room_browsers,
     "Files & downloads" to R.string.room_files, "Tools" to R.string.room_tools, "Other" to R.string.room_other,
@@ -936,7 +939,7 @@ fun groupName(key: String) = groupNames[key]?.let { str(it) } ?: key
 
 /** 旧数据没有 group 字段时按 room 现算，规则与 tools/reclassify.py 保持一致 */
 internal fun groupOfRoom(room: String): String = when (room) {
-    "Streaming", "Video" -> "video"
+    "Streaming", "Video", "Live TV", "Media servers", "Video players", "Unclassified" -> "video"
     "Photos" -> "photos"
     "Music" -> "music"
     "Games" -> "games"
