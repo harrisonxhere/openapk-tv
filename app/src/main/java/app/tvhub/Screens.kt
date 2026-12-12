@@ -1589,11 +1589,13 @@ private fun BoxScope.RoomScreen(
     /* 标签（catalog.json 的 `tags`）回答「它里面有什么」，与 sub（应用类型）正交 ——
        Streaming 的 410 条里同时住着 YouTube 前端、B 站客户端和短剧聚合，光凭货架分不出来。
        清单按当前货架算：切到「直播」时，只在点播里出现的 youtube 不该继续留在面板里。
-       少于 3 条的标签不列 —— 点开只剩一两款，筛选没有意义，与网站同一个阈值。 */
-    val tagCounts = remember(scope) {
+       小房间（可见数 < 100）里筛出 3 款已是不小的子集，阈值统一放宽到 2；
+       大房间维持 3，免得长尾标签把弹层撑满。与网站 room.tsx 同一套口径。 */
+    val tagMin = if (scope.size >= 100) 3 else 2
+    val tagCounts = remember(scope, tagMin) {
         val m = HashMap<String, Int>()
         scope.forEach { a -> a.tags.forEach { t -> m[t] = (m[t] ?: 0) + 1 } }
-        m.entries.filter { it.value >= 3 }
+        m.entries.filter { it.value >= tagMin }
             .sortedWith(compareBy({ tagRank(it.key) }, { -it.value }, { it.key }))
             .map { it.key to it.value }
     }
