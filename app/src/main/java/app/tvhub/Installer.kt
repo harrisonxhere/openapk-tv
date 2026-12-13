@@ -35,6 +35,7 @@ import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -662,6 +663,33 @@ object Installer {
     /** 高进度时同一个源最多再试几次（不含第一次） */
     private const val RESUME_RETRIES = 2
 
+    /* ---- 慢连接自愈阈值（对齐 release-downloader 的实测值） ----
+       核心原则：主动重握（kick / boost）不算失败、不换线路，只是断开连接从断点重连，
+       让同一地址重新握手落到更快的 CDN 节点。换线路只留给真正的连接失败。 */
+    /** 采样周期：每 1.5 秒算一次各 lane 与整体速度 */
+    private const val HEAL_SAMPLE_MS = 1_500L
+    /** 某 lane 速度 < 同伴均速的 1/N 判为拖后腿 */
+    private const val KICK_RATIO = 3.0
+    /** 只剩一条在跑时的绝对低速门槛（没有同伴可比，不能按 1/3 判） */
+    private const val KICK_LAST_RATE = 80_000.0
+    /** 剩余量不足就不踢了：收尾阶段重握反而更慢 */
+    private const val KICK_MIN_REMAIN = 256 * 1024L
+    /** 单条 lane 最多被踢几次，防止反复重握 */
+    private const val KICK_MAX = 3
+    /** 掉到历史峰值这个比例以下算「整体被限速」 */
+    private const val BOOST_DROP_RATIO = 0.45
+    /** 峰值要够高，掉速判定才有意义（开局永远到不了的值不算） */
+    private const val BOOST_MIN_PEAK = 800_000.0
+    /** 开局这么久还一直慢，试探性重启一次（历史峰值起不来时的兜底） */
+    private const val BOOST_EARLY_MS = 20_000L
+    private const val BOOST_EARLY_RATE = 600_000.0
+    private const val BOOST_COOLDOWN_MS = 40_000L
+    private const val BOOST_MAX = 3
+    /** 剩余量不足不重启，快下完时重启反而更慢 */
+    private const val BOOST_MIN_REMAIN = 8L * 1024 * 1024
+    /** 单片连续重握这么多次仍零进展，才当作源坏了冒泡换源 */
+    private const val RECONNECT_MAX = 20
+
     /** 分片下载：预分配整文件，[laneCount] 条连接从同一个片队列里抢活干。
      *  任何一条看到非 206 就抛 [RangeUnsupported]，由 [fetchApk] 退回单流。 */
     private suspend fun runParallel(
@@ -685,6 +713,11 @@ object Installer {
            input.read() 立刻抛错，不必等 30 s 读超时。 */
         val conns = token.conns
         val t0 = System.currentTimeMillis()
+        /* 慢连接自愈信号：kick 让单条 lane 断开重握，boostGen 让全体断开重握。
+           两者都只断连接、不动断点 —— worker 从 pos 重新发 Range 即可，
+           相当于自动化的「暂停→继续」，重新握手有机会落到更快的 CDN 节点。 */
+        val kick = Array(lanes) { AtomicBoolean(false) }
+        val boostGen = AtomicInteger(0)
 
         coroutineScope {
             /* 进度由一个 ticker 统一上报：几条连接各自回调会打成一团，
@@ -724,16 +757,104 @@ object Installer {
                     throw RangeUnsupported()
                 }
             }
+            /* 慢连接自愈：每 1.5 s 采样各 lane 与整体速度。
+               - kick：某条 lane 掉到同伴均速 1/3（或只剩它且绝对低速），单独重握；
+               - boost：整体掉到历史峰值 45% 以下连续两轮（或开局一直慢），全体重握。
+               两者都只是断开 conns，由 worker 的单片重试从断点重连，**不换线路、不清断点**。
+               注意 watchdog 与它并存：真·零进展（假 Range）仍由 watchdog 6 s 判死换源，
+               healer 只处理「在爬但慢」的情况。 */
+            val healer = launch {
+                /* 等连接建起来、速度爬起来再采样；太早会把建连空窗误判成掉速。
+                   起步后 2 s 采样，第一轮 dt 才有意义。 */
+                delay(2_000)
+                val started = System.currentTimeMillis()
+                var lastAt = started
+                var lastDone = done.get()
+                /* 每条 lane 上轮累计字节，用来算这一轮的瞬时速度 */
+                val laneSnap = LongArray(lanes) { perLane[it].get() }
+                val kickCnt = IntArray(lanes)
+                var bestRate = 0.0          // 本次下载见过的最好整体速度
+                var slowStreak = 0          // 连续判定「变慢」的采样轮数
+                var boostCnt = 0            // 全程用掉几次全体重握
+                var lastBoost = started - BOOST_COOLDOWN_MS - 1
+
+                while (isActive) {
+                    delay(HEAL_SAMPLE_MS)
+                    val now = System.currentTimeMillis()
+                    val dt = (now - lastAt) / 1000.0
+                    lastAt = now
+                    val cur = done.get()
+                    val totalRate = if (dt > 0) (cur - lastDone) / dt else 0.0
+                    lastDone = cur
+                    val remainTotal = total - cur
+
+                    /* 各 lane 瞬时速度（perLane 是累计值，取本轮差值） */
+                    var sum = 0.0
+                    var n = 0
+                    val rates = DoubleArray(lanes)
+                    for (l in 0 until lanes) {
+                        val v = perLane[l].get()
+                        val r = if (dt > 0) (v - laneSnap[l]) / dt else 0.0
+                        laneSnap[l] = v
+                        rates[l] = r
+                        if (r > 0) { sum += r; n++ }
+                    }
+
+                    /* kick：拖后腿的 lane 单独断开重握。
+                       同伴判定要 n>=2；只剩一条时用绝对低速门槛，避免最后一段在爬时被反复踢。 */
+                    if (remainTotal > KICK_MIN_REMAIN) {
+                        val avg = if (n > 0) sum / n else 0.0
+                        for (l in 0 until lanes) {
+                            /* 只判本轮真正在下（r>0）的 lane：空闲/已完成的 lane 速度为 0，
+                               不排除会被当成拖后腿反复踢（release-downloader 里这类段是 None 直接跳过）。 */
+                            if (rates[l] <= 0) continue
+                            val slowVsPeers = n >= 2 && rates[l] * KICK_RATIO < avg
+                            val slowLastOne = n == 1 && rates[l] < KICK_LAST_RATE
+                            if ((slowVsPeers || slowLastOne) && kickCnt[l] < KICK_MAX) {
+                                kickCnt[l]++
+                                kick[l].set(true)
+                                if (BuildConfig.DEBUG) Log.i(
+                                    TAG, "heal kick lane=$l rate=${"%.0f".format(rates[l] / 1024)}KB/s " +
+                                        "avg=${"%.0f".format(avg / 1024)}KB/s cnt=${kickCnt[l]}",
+                                )
+                            }
+                        }
+                    }
+
+                    /* boost：整体掉速 → 全体重握（自动版「暂停→继续」）。 */
+                    if (totalRate > bestRate) bestRate = totalRate
+                    val dropped = n >= 2 && bestRate > BOOST_MIN_PEAK && totalRate < bestRate * BOOST_DROP_RATIO
+                    val earlySlow = boostCnt == 0 && n >= 2 &&
+                        now - started >= BOOST_EARLY_MS && totalRate < BOOST_EARLY_RATE
+                    if ((dropped || earlySlow) && remainTotal > BOOST_MIN_REMAIN) slowStreak++ else slowStreak = 0
+                    /* 连续两轮（约 3 s）都慢才动手，避开速度抖动；重启后峰值清零，别把爬坡误判成又变慢。 */
+                    if (slowStreak >= 2 && boostCnt < BOOST_MAX && now - lastBoost >= BOOST_COOLDOWN_MS) {
+                        boostCnt++
+                        lastBoost = now
+                        slowStreak = 0
+                        bestRate = 0.0
+                        boostGen.incrementAndGet()
+                        conns.forEach { runCatching { it.disconnect() } }
+                        if (BuildConfig.DEBUG) Log.i(
+                            TAG, "heal boost #$boostCnt rate=${"%.0f".format(totalRate / 1024)}KB/s " +
+                                "remain=${remainTotal / 1048576}MB",
+                        )
+                    }
+                }
+            }
             try {
                 token.check()
                 (0 until lanes).map { lane ->
-                    async(Dispatchers.IO) { worker(url, part, plan, queue, done, perLane[lane], conns, token) }
+                    async(Dispatchers.IO) {
+                        worker(lane, url, part, plan, queue, done, perLane[lane], conns, token, kick[lane], boostGen)
+                    }
                 }.awaitAll()
                 token.check()
             } finally {
                 ticker.cancel()
                 saver.cancel()
                 watchdog.cancel()
+                healer.cancel()
             }
         }
 
@@ -753,10 +874,16 @@ object Installer {
     }
 
     /** 一条连接：反复从队列取下一片，取不到就退出。[mine] 记这条连接搬了多少字节。
-     *  [conns] 登记在途连接，供看门狗在「假 Range」时强制断开。 */
+     *  [conns] 登记在途连接，供看门狗在「假 Range」自愈时强制断开。
+     *
+     *  **单片可从断点自愈重连**：healer 发 kick/boost 信号后主动断开连接，
+     *  这里吞掉这一类「计划内断连」，从当前 pos 重新发 Range 接着读，**不冒泡换源**
+     *  ——重启提速的本意就是同一地址重新握手落到更快的节点，换线路反而会把池子搅乱。
+     *  真实网络错误仍照旧冒泡，交给 [fetchApk] 既有的同源重试。 */
     private suspend fun worker(
-        url: String, part: File, plan: Plan, queue: AtomicInteger, done: AtomicLong,
+        lane: Int, url: String, part: File, plan: Plan, queue: AtomicInteger, done: AtomicLong,
         mine: AtomicLong, conns: MutableSet<HttpURLConnection>, token: CancelToken,
+        kick: AtomicBoolean, boostGen: AtomicInteger,
     ) = withContext(Dispatchers.IO) {
         while (true) {
             token.check()
@@ -765,36 +892,63 @@ object Installer {
             var pos = plan.start(i) + plan.done[i].get()
             val end = plan.end(i)
             if (pos > end) continue
-            val conn = open(url, "bytes=$pos-$end")
-            conns.add(conn)
-            var ok = false
-            try {
-                if (conn.responseCode != HttpURLConnection.HTTP_PARTIAL) throw RangeUnsupported()
-                RandomAccessFile(part, "rw").use { raf ->
-                    raf.seek(pos)
-                    conn.inputStream.use { input ->
-                        val buf = ByteArray(64 * 1024)
-                        while (pos <= end) {
-                            token.check()
-                            val want = minOf(buf.size.toLong(), end - pos + 1).toInt()
-                            val n = input.read(buf, 0, want)
-                            if (n <= 0) break
-                            token.check()
-                            raf.write(buf, 0, n)
-                            pos += n
-                            done.addAndGet(n.toLong())
-                            mine.addAndGet(n.toLong())
-                            plan.done[i].set(pos - plan.start(i))
+            /* 单片自愈预算：防止信号异常时无限重连；用完才当源坏了冒泡 */
+            var selfHealed = 0
+            while (pos <= end) {
+                token.check()
+                if (selfHealed >= RECONNECT_MAX) throw IOException(str(R.string.err_download_cut))
+                val myGen = boostGen.get()
+                var clean = false       // 这一轮把本片剩余部分读完了
+                var selfHeal = false    // 这一轮是被自愈信号打断的（计划内）
+                val conn = open(url, "bytes=$pos-$end")
+                conns.add(conn)
+                try {
+                    if (conn.responseCode != HttpURLConnection.HTTP_PARTIAL) throw RangeUnsupported()
+                    RandomAccessFile(part, "rw").use { raf ->
+                        raf.seek(pos)
+                        conn.inputStream.use { input ->
+                            val buf = ByteArray(64 * 1024)
+                            while (pos <= end) {
+                                token.check()
+                                /* 自愈信号放在 read 前及时响应：被踢、或全体重握代际变了 */
+                                if (boostGen.get() != myGen || kick.getAndSet(false)) {
+                                    selfHeal = true
+                                    break
+                                }
+                                val want = minOf(buf.size.toLong(), end - pos + 1).toInt()
+                                val n = input.read(buf, 0, want)
+                                if (n <= 0) break
+                                token.check()
+                                raf.write(buf, 0, n)
+                                pos += n
+                                done.addAndGet(n.toLong())
+                                mine.addAndGet(n.toLong())
+                                plan.done[i].set(pos - plan.start(i))
+                            }
                         }
                     }
+                    clean = pos > end
+                } catch (e: Cancelled) {
+                    throw e
+                } catch (e: RangeUnsupported) {
+                    throw e
+                } catch (e: IOException) {
+                    /* healer 主动 disconnect 会让 read 抛 SocketException。只有代际
+                       确实变了才算自愈，避免把真实网络错误当提速信号吞掉。 */
+                    if (boostGen.get() != myGen) selfHeal = true else throw e
+                } finally {
+                    conns.remove(conn)
+                    /* 读完放回池子复用（省 1 s 握手）；中断/出错才 disconnect。 */
+                    if (!clean) conn.disconnect()
                 }
-                if (pos <= end) throw IOException(str(R.string.err_download_cut))
-                ok = true
-            } finally {
-                /* 读完就让它回连接池：下一片复用同一条 TCP，省掉 1 s 左右的握手 + TLS。
-                   只有出错才 disconnect —— 半截的连接留在池子里会拖慢后面每一片。 */
-                conns.remove(conn)
-                if (!ok) conn.disconnect()
+                if (clean) break                       // 本片完成，回外层抢下一片
+                if (selfHeal) {
+                    selfHealed++
+                    delay(150)                         // 缓一下再重握，避免立刻落回同一节点
+                    continue                           // 从 pos 断点重连，不冒泡
+                }
+                /* read 返回 0 且非自愈：连接提前结束但没读满 → 真截断，冒泡 */
+                throw IOException(str(R.string.err_download_cut))
             }
         }
     }
