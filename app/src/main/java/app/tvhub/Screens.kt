@@ -57,6 +57,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -134,6 +135,22 @@ class FocusHandoff {
     var pending by mutableStateOf(true)
 }
 
+/**
+ * 房间页的浏览状态：网格滚动位置 + 当前货架 + 当前标签。
+ *
+ * 进详情页时这一整枝（`when` 里的房间分支）会从组合里移除，房间内的 `remember`
+ * 全部作废 —— 返回后网格回到第一行、货架和标签也回到「全部」，用户点开第 5 行
+ * 的第 3 张，回来却落回顶部。状态因此按房间各存一份放在 [MainScreen]（它始终
+ * 在组合里），用房间名（group key）取，返回时原地不动。
+ *
+ * 房间是固定 13 个，每条只有一两个 LazyGridState 的引用，不做淘汰。
+ */
+class RoomMemo {
+    val grid = LazyGridState()
+    val pick = mutableStateOf<String?>(null)
+    val pickTag = mutableStateOf<String?>(null)
+}
+
 /** 分类色点：与原型 CHIPS 配色一致（详情页标签、分类页共用） */
 private fun chipColor(k: String) = when (k) {
     "Streaming" -> Color(0xFFC86BA0)
@@ -204,7 +221,7 @@ fun TvHub() {
     /* 上次在首页聚焦的元素：memo 是应用 id（null = 主推位），row 是它在货架里的行号。
        返回首页时先滚回这一行再抢焦点，否则主推卡已被 LazyColumn 回收，会落到无焦点状态 */
     var homeRow by remember { mutableIntStateOf(0) }
-    var roomMemo by remember { mutableStateOf<String?>(null) }
+    var roomMemoId by remember { mutableStateOf<String?>(null) }
     var lastInstalled by remember { mutableStateOf<String?>(null) }
     var settingsFrom by remember { mutableStateOf(Tab.Discover) }
     val handoff = remember { FocusHandoff() }
@@ -214,6 +231,11 @@ fun TvHub() {
     val homeList = rememberLazyListState()
     /* 「我的应用」的列表同理 */
     val mineList = rememberLazyListState()
+    /* 房间页的滚动位置与筛选状态，按房间名各存一份。房间页在进详情时会被整枝移除
+       （见上面的 `when`），返回要能落回原处，状态就不能放在房间页自己身上。
+       数量固定（13 个一级分类），跨会话不做持久化。 */
+    val roomMemo = remember { HashMap<String, RoomMemo>() }
+    fun memoOf(k: String) = roomMemo.getOrPut(k) { RoomMemo() }
 
     /* 调试直达：`adb shell am start -n app.tvhub/.MainActivity -e app <id>`
        直接落到某款应用的详情页，方便按 id 截图核对（只在 debug 包里生效）。
@@ -373,8 +395,9 @@ fun TvHub() {
                         )
                         r != null -> RoomScreen(
                             room = r,
-                            last = roomMemo,
-                            onFocusApp = { roomMemo = it },
+                            memo = memoOf(r),
+                            last = roomMemoId,
+                            onFocusApp = { roomMemoId = it },
                             onBack = { closeRoom() },
                             openDetail = { openDetail(it) },
                             handoff = handoff,
@@ -1272,6 +1295,7 @@ private fun PosterCard(
     a: App,
     modifier: Modifier = Modifier,
     onOpen: () -> Unit,
+    onFocus: (() -> Unit)? = null,
     requester: FocusRequester? = null,
 ) {
     val ctx = LocalContext.current
@@ -1283,7 +1307,7 @@ private fun PosterCard(
     val installed = remember(a.id, tick) { Device.installedAs(ctx, a) }
     val apk = remember(a.id) { pickApk(a) }
 
-    Focusable(onClick = onOpen, modifier = modifier, requester = requester) { f ->
+    Focusable(onClick = onOpen, modifier = modifier, requester = requester, onFocus = { onFocus?.invoke() }) { f ->
         Column {
             Box(
                 Modifier.fillMaxWidth().aspectRatio(16f / 9f).ring(f, tileRadius(96.dp), 1.015f)
@@ -1562,6 +1586,7 @@ private fun GroupTitle(key: String) {
 @Composable
 private fun BoxScope.RoomScreen(
     room: String,
+    memo: RoomMemo,
     last: String?,
     onFocusApp: (String) -> Unit,
     onBack: () -> Unit,
@@ -1580,8 +1605,10 @@ private fun BoxScope.RoomScreen(
             .map { (sub, list) -> sub to list.size }
             .sortedByDescending { it.second }
     }
-    /* 选中项跟着房间走：换一个分类进来回到「全部」，不要延续上一个分类的子分类 key */
-    var pick by remember(room) { mutableStateOf<String?>(null) }
+    /* 选中项跟着房间走：换一个分类进来回到「全部」，不要延续上一个分类的子分类 key。
+       状态存在 [RoomMemo] 里（不是 remember），这样点进详情再返回，货架还停在原处 —— 
+       否则货架一回到「全部」，列表内容变了，滚动位置也对不上。 */
+    var pick by memo.pick
     val active = pick?.takeIf { p -> subs.any { it.first == p } }
     /* 货架里能看到的那批：先按 sub 收窄，标签在它之上再收一层 */
     val scope = if (active == null) apps else apps.filter { it.sub == active }
@@ -1599,7 +1626,7 @@ private fun BoxScope.RoomScreen(
             .sortedWith(compareBy({ tagRank(it.key) }, { -it.value }, { it.key }))
             .map { it.key to it.value }
     }
-    var pickTag by remember(room) { mutableStateOf<String?>(null) }
+    var pickTag by memo.pickTag
     var tagSheet by remember(room) { mutableStateOf(false) }
     val tag = pickTag?.takeIf { t -> tagCounts.any { it.first == t } }
     val shown = if (tag == null) scope else scope.filter { tag in it.tags }
@@ -1619,6 +1646,9 @@ private fun BoxScope.RoomScreen(
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(4),
+        /* 滚动位置存在 [RoomMemo] 里：进详情时整枝移除、返回重建，不传 state 就回第一行。
+           注意这一枝离开组合时 LazyGridState 本身仍活着（它由 MainScreen 持有），
+           所以 firstVisibleItemIndex / offset 原样保留。 */
         /* 页头 0..44，网格顶边提到 56、内部 top padding 12，卡片视觉上仍在 68 起
            （原来 96，上方空了 52dp）。卡片是 16:9，高度被宽度钉死；每格还有 7dp 间距 +
            12.5sp 名称（≈23dp），所以「一格」实际高 ≈ 宽×9/16 + 23。
@@ -1629,6 +1659,7 @@ private fun BoxScope.RoomScreen(
            顶边多出的 12 是给聚焦环留的：ring 的 halo（gap 2 + halo 7）画在卡片 bounds 之外，
            而 LazyVerticalGrid 会沿滚动方向裁掉越界内容，不留缝第一行的白环就会被削平 */
         modifier = Modifier.at(0, 56).width(1152.dp).height(592.dp),
+        state = memo.grid,
         contentPadding = PaddingValues(top = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp),
@@ -1643,6 +1674,10 @@ private fun BoxScope.RoomScreen(
                 a,
                 Modifier.fillMaxWidth(),
                 onOpen = { openDetail(a.id) },
+                /* 记下当前聚焦的卡：返回时 target 才不会退回列表第一张。
+                   第一张一旦被滚出视口就已被 LazyGrid 回收，requester 挂不上，
+                   requestFocus 失败 —— 表现就是「回来了但焦点跑到返回键」。 */
+                onFocus = { onFocusApp(a.id) },
                 requester = if (a.id == target) handoff.target else null,
             )
         }
