@@ -542,12 +542,14 @@ PUBLIC_PROXY_PREFIXES = (
 
 
 def _relay_prefixes():
-    """代理 URL 前缀候选：自建 Worker 优先（OPENAPK_RELAY），其次公共代理。
+    """代理 URL 前缀候选：自建 relay 优先，其次公共代理。
 
-    CI 不设 OPENAPK_RELAY 时只有公共代理两层；本机设了就先走自己的 Worker。
+    默认走自建 relay（部署在 openapktv.com/gh，与网站同域名同部署，比公共代理稳
+    也不吃 workers.dev 的不稳定）。设 OPENAPK_RELAY="" 可显式禁用自建走纯公共代理；
+    设成别的 URL 可指向自己的部署。
     """
     out = []
-    relay = os.environ.get("OPENAPK_RELAY", "").strip()
+    relay = os.environ.get("OPENAPK_RELAY", "https://openapktv.com/gh").strip()
     if relay:
         out.append(relay.rstrip("/") + "/")
     out.extend(PUBLIC_PROXY_PREFIXES)

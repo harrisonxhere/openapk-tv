@@ -367,13 +367,14 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
 
 34. **补图下载链：URL 前缀回退 + 内容校验**（2026-12-13，参考 `ziyuanhuishequ/release-downloader`）。
     `fetch_raw_bytes` / codeload 取树统一走 `fetch_bytes`：候选顺序 **原始 URL →
-    `OPENAPK_RELAY`（自建 Worker）→ `gh-proxy.org` → `cors.isteed.cc`**，逐个按文件类型校验
-    魔数；`_verify_magic` 会挡掉代理返回 200 但正文是 HTML/JS 跳转页的假 OK（实测
-    `ghproxy.cfd` / `gitproxy.click` / `gh-proxy.net` 就这样，绝不能只看状态码）。
-    CI 不设 `OPENAPK_RELAY`，行为不变。自建 Worker 源码在 `worker/gh-relay.js`（白名单含
-    raw/api/codeload/objects + CSP 摘除 + 跳转改写），部署见该目录注释：
-    `wrangler login && wrangler deploy`，再绑自有域名（workers.dev 国内不稳），本机设
-    `OPENAPK_RELAY=https://<域名>` 即优先走它。限流耗尽仍由 `fetch_tree` 自动降级 codeload。
+    自建 relay（`OPENAPK_RELAY`，默认 `https://openapktv.com/gh`）→ `gh-proxy.org` →
+    `cors.isteed.cc`**，逐个按文件类型校验魔数；`_verify_magic` 会挡掉代理返回 200 但正文是
+    HTML/JS 跳转页的假 OK（实测 `ghproxy.cfd` / `gitproxy.click` / `gh-proxy.net` 就这样，
+    绝不能只看状态码）。设 `OPENAPK_RELAY=""` 显式禁用自建、走纯公共代理。
+    自建 relay 源码在 **web 项目** `openapk-web/workers/relay.ts`，作为 `/gh/` 前缀接进
+    `workers/app.ts`，跟网站同域名（`openapktv.com`）同一次 `npm run deploy` 上线；
+    白名单含 raw/api/codeload/objects + CSP 摘除 + 跳转改写，与 `/img`（访客图片中转，
+    只认图片域名、有缩放缓存）各管一条链路。限流耗尽仍由 `fetch_tree` 自动降级 codeload。
 
 ---
 
