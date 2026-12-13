@@ -1,0 +1,10 @@
+name = "openapk-gh-relay"
+main = "gh-relay.js"
+compatibility_date = "2026-12-13"
+
+# 部署：wrangler login && wrangler deploy
+# 部署后强烈建议绑自有域名（workers.dev 在国内不稳定）：
+#   wrangler deployment 后在 Cloudflare Dashboard → Workers & Pages →
+#   你的 Worker → Settings → Domains & Routes → Custom domain 添加自己的域名。
+# 然后本机补图设：OPENAPK_RELAY=https://<你的域名>
+# CI 不设这个变量，行为不变（走公共代理前缀 + 原始直连）。

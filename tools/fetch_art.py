@@ -533,16 +533,119 @@ def _raw_openers():
     return ops
 
 
-def _open_with_fallback(url, timeout=120, headers=None):
-    """用 opener 候选链依次尝试打开 URL，全失败抛最后一个异常。"""
+# 公共代理前缀：本机实测 raw + release 都真通（2026-12-13）。其它 18 条要么 502/429，
+# 要么返回 HTTP 200 但正文是 HTML 落地页 / JS 跳转页，会被 _verify_magic 拦掉，不放进来。
+PUBLIC_PROXY_PREFIXES = (
+    "https://gh-proxy.org/",
+    "https://cors.isteed.cc/",
+)
+
+
+def _relay_prefixes():
+    """代理 URL 前缀候选：自建 Worker 优先（OPENAPK_RELAY），其次公共代理。
+
+    CI 不设 OPENAPK_RELAY 时只有公共代理两层；本机设了就先走自己的 Worker。
+    """
+    out = []
+    relay = os.environ.get("OPENAPK_RELAY", "").strip()
+    if relay:
+        out.append(relay.rstrip("/") + "/")
+    out.extend(PUBLIC_PROXY_PREFIXES)
+    return out
+
+
+def _looks_like_landing(data):
+    """假 OK 拦截：代理返回的 HTML 落地页 / JS 跳转页，不是真实文件字节。
+
+    实测 gh-proxy.cfd / gitproxy.click / gh-proxy.net 会回 200 + 几百字节的
+    <script>window.location...</script>，只看状态码会把跳转页当图片存下来。
+    """
+    if not data:
+        return True
+    head = data[:1024].lstrip().lstrip(b"\xef\xbb\xbf").lower()
+    if head.startswith(b"<") and not head.startswith(
+            (b"<?xml", b"<vector", b"<layer-list", b"<shape", b"<svg")):
+        return True
+    for marker in (b"<!doctype html", b"<html", b"<script", b"window.location",
+                   b"document.location", b"<meta http-equiv"):
+        if marker in head:
+            return True
+    return False
+
+
+def _verify_magic(data, kind):
+    """按文件类型校验魔数；kind=None 时只做假页面拦截。"""
+    if _looks_like_landing(data):
+        return False
+    if not kind:
+        return True
+    if kind == "png":
+        return data.startswith(b"\x89PNG\r\n\x1a\n")
+    if kind == "jpg":
+        return data.startswith(b"\xff\xd8\xff")
+    if kind == "webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    if kind == "gif":
+        return data.startswith(b"GIF8")
+    if kind == "zip":
+        return data[:2] == b"PK"
+    if kind == "xml":
+        s = data[:256].lstrip().lstrip(b"\xef\xbb\xbf").lower()
+        return s.startswith((b"<?xml", b"<vector", b"<layer-list", b"<shape", b"<svg"))
+    return True
+
+
+def _kind_of_path(path):
+    """从仓库内路径推断期望的文件类型，供 fetch_raw_bytes 做魔数校验。"""
+    p = path.lower()
+    if p.endswith(".png"):
+        return "png"
+    if p.endswith((".jpg", ".jpeg")):
+        return "jpg"
+    if p.endswith(".webp"):
+        return "webp"
+    if p.endswith(".gif"):
+        return "gif"
+    if p.endswith(".xml"):
+        return "xml"
+    return None
+
+
+def _open_with_fallback(url, timeout=120, headers=None, kind=None):
+    """用 opener 候选链依次打开 URL，读成 bytes 并按 kind 校验后返回。
+
+    每个 opener 都单独校验，避免系统代理回的 HTML 假页挡住后面的直连。
+    """
     req = urllib.request.Request(url, headers=headers or {"User-Agent": UA})
     last = None
     for op in _raw_openers():
         try:
-            return op.open(req, timeout=timeout)
+            r = op.open(req, timeout=timeout)
+            try:
+                buf = r.read()
+            finally:
+                r.close()
+            if _verify_magic(buf, kind):
+                return buf
+            last = RuntimeError("内容校验失败 %s" % url[:80])
         except Exception as e:
             last = e
-    raise last
+    raise last if last else RuntimeError("fetch failed")
+
+
+def fetch_bytes(url, timeout=120, headers=None, kind=None):
+    """取 URL 字节：原始 URL → 自建 relay → 公共代理前缀，逐个校验内容真假。
+
+    只换 URL 前缀、不换 opener，本机 10808 与 CI 直连两条链都复用；
+    每个候选都按 kind 校验，挡掉返回 200 的 HTML/JS 落地页。
+    """
+    last = None
+    for u in [url] + [p + url for p in _relay_prefixes()]:
+        try:
+            return _open_with_fallback(u, timeout=timeout, headers=headers, kind=kind)
+        except Exception as e:
+            last = e
+    raise last if last else RuntimeError("fetch failed")
 
 
 def fetch_tree_via_codeload(repo):
@@ -558,7 +661,7 @@ def fetch_tree_via_codeload(repo):
     for branch in ("main", "master"):
         url = "https://codeload.github.com/%s/zip/refs/heads/%s" % (repo, branch)
         try:
-            buf = _open_with_fallback(url, timeout=180).read()
+            buf = fetch_bytes(url, timeout=180, kind="zip")
             z = zipfile.ZipFile(io.BytesIO(buf))
             prefix = z.namelist()[0].split("/")[0] + "/"   # 顶层目录
             entries = []
@@ -711,13 +814,17 @@ SELF_ART = "https://raw.githubusercontent.com/harrisonxhere/openapk-tv/main/data
 
 
 def fetch_raw_bytes(path, repo, tries=3):
-    """取仓库内文件的原始字节；raw 不吃 API 限额，只做网络重试。"""
+    """取仓库内文件的原始字节；raw 不吃 API 限额，只做网络重试。
+
+    走 fetch_bytes：原始 URL 不通时自动换自建 relay / 公共代理前缀，
+    并按扩展名校验魔数，挡掉代理返回的 HTML/JS 假页。
+    """
     url = "https://raw.githubusercontent.com/%s/HEAD/%s" % (repo, urllib.parse.quote(path))
+    kind = _kind_of_path(path)
     last = None
     for _ in range(tries):
         try:
-            with _open_with_fallback(url, timeout=40) as r:
-                return r.read()
+            return fetch_bytes(url, timeout=40, kind=kind)
         except Exception as e:
             last = e
     raise last
