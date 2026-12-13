@@ -35,17 +35,25 @@ import java.util.Locale
 object Mirror {
     private const val GITHUB = "https://github.com/"
     private const val RAW = "https://raw.githubusercontent.com/"
+    /** 自建 GitHub 中转，挂在本项目网站域名下（web 项目 workers/relay.ts 的 /gh/ 前缀）。
+     *  走 Cloudflare 自有域名，不依赖公共代理的运营状态；转发 Range / gzip 原样字节，
+     *  已实测 APK 206 分片与 catalog.json.gz 验签均正常。放在首位优先用。 */
+    private const val RELAY = "https://openapktv.com/gh/"
 
-    /** 镜像站点，按国内实测速度排序，**第一个失败自动试下一个**。
+    /** 镜像站点。**顺序不再是死的**：每次下载后按实测速度×成功率重排（见 [score]），
+     *  连续失败的源进冷却（见 [cooling]）。下面的静态顺序只是**冷启动无数据**时的初始排位。
      *
      *  2026-12-03 全量实测（同一台机器、同一时刻；16 MB 大文件测分片，3.4 MB 整包测完整性）：
      *
      *  | 源 | 大文件分片 | 整包单流 | 结论 |
      *  |---|---|---|---|
-     *  | gh-proxy.org | 3.45 MB/s | 2.5 s，SHA 正确 | **全场景可用，首选** |
+     *  | gh-proxy.org | 3.45 MB/s | 2.5 s，SHA 正确 | 全场景可用 |
      *  | gh.ddlc.top | 5.49 MB/s | 60 s 只下 2.5 MB，卡死 | 仅分片可用 |
      *  | ghproxy.imciel.com | 2.72 MB/s | 60 s 0 字节 | 仅分片可用 |
      *  | gh-proxy.com | 85 KB/s，常假 206 | 慢 | 最后兜底 |
+     *
+     *  2026-12-13 本机 8 路 Range 实测：自建 RELAY 1.36 MB/s > gh-proxy.org 0.85 MB/s。
+     *  **自建 relay 排第一**：自有域名比公共代理可控，挂了会自动降级（score 归零 + 冷却）。
      *
      *  其余 20 多个常见域名（ghfast.top / github.moeyy.xyz / hub.gitmirror.com /
      *  ghproxy.cc / gh.llkk.cc / ghps.cc / ghproxy.cn / 7ed.net …）当天全部超时或返回错误页，
@@ -56,8 +64,10 @@ object Mirror {
      *  `Installer.download` 在分片失败时**直接换下一个源**，不在同源重试单流。
      *
      *  注意：公共反代没有 SLA，今天的排序下周可能就反了。新增站点追加在末尾即可，
-     *  但加之前先按上表那样实测「分片 + 整包」两项，只测小文件容易被缓存骗。 */
+     *  但加之前先按上表那样实测「分片 + 整包」两项，只测小文件容易被缓存骗。
+     *  动态排序会自己把快的顶上来，静态顺序只需保证冷启动第一枪别打太偏。 */
     private val proxies = listOf(
+        RELAY,
         "https://gh-proxy.org/",
         "https://gh.ddlc.top/",
         "https://ghproxy.imciel.com/",
@@ -89,51 +99,130 @@ object Mirror {
         else -> systemIsSimplifiedChinese()
     }
 
-    /** Ordered list to try: mirrors first (when in use), original URL last.
+    /** 候选顺序：mirrors first (when in use), original URL last.
      *
-     *  顺序不是死的：上一次**完整下完**的那个镜像排第一（见 [recordOk]）。
-     *  公共反代的速度今天和下周能差一个数量级，每次从 gh-proxy.org 重试一遍
-     *  等于让用户先白等一轮超时。记住上次成功的那个，失败时再顺着原顺序往下试，
-     *  一旦别的源成功就把记忆改写过去 —— 不需要人工干预。 */
+     *  顺序按 [score] 动态排：实测速度 × 成功率。公共反代的速度今天和下周能差一个数量级，
+     *  每次都从静态第一名重试等于让用户白等一轮超时。每次下载结束把速度/成败写进统计，
+     *  下次直接把快的源顶到前面 —— 不需要人工干预，也不用发版改静态顺序。
+     *  连续失败的源进 [cooling] 冷却，避免死磕已经挂掉的镜像。 */
     fun candidates(url: String): List<String> =
         if (!githubHosted(url) || !usingMirror()) listOf(url)
         else ordered().map { it + url } + url
 
-    /* ---------------- 上次成功的镜像 ---------------- */
+    /* ---------------- 线路统计 / 评分 / 冷却 ---------------- */
 
     private const val PREFS = "mirror"
-    private const val KEY_LAST_OK = "last_ok"
+    /** 每源统计：base|ok次数|成功累计bps|fail次数|连续失败次数|上次失败时间戳。
+     *  bps 用累计值，score 里取均值；时间戳用于指数退避。 */
+    private const val KEY_STATS = "stats_v1"
+    private const val SEP = "\u0001"
+
+    /* 冷却参数：连续失败达到 [COOL_STREAK] 次起，退避 5min × 2^(n-2)，封顶 30min。
+       与 release-downloader 的 route_cooling 同口径：连挂两次才冷却，单次抖动不罚。 */
+    private const val COOL_STREAK = 2
+    private const val COOL_BASE_MS = 5 * 60 * 1000L
+    private const val COOL_MAX_MS = 30 * 60 * 1000L
+
+    /** 一条线路的累计表现。**纯数据类**，评分/冷却在伴生对象里做成可单测的纯函数。 */
+    private data class Stat(
+        val ok: Int = 0, val sumBps: Double = 0.0,
+        val fail: Int = 0, val streak: Int = 0, val lastFail: Long = 0L,
+    ) {
+        fun serialize(): String =
+            listOf(ok, sumBps.toLong(), fail, streak, lastFail).joinToString("|")
+
+        companion object {
+            fun parse(s: String): Stat? = runCatching {
+                val p = s.split("|")
+                if (p.size != 5) return null
+                Stat(p[0].toInt(), p[1].toLong().toDouble(), p[2].toInt(), p[3].toInt(), p[4].toLong())
+            }.getOrNull()
+        }
+    }
+
+    /** 评分纯函数：速度 × (0.25 + 0.75×成功率)。无历史返回 -1，排在有数据的后面。
+     *  成功率打折很重要：一个偶尔极快但经常挂的源，不该仅凭峰值速度霸占第一。 */
+    internal fun score(ok: Int, sumBps: Double, fail: Int): Double {
+        val uses = ok + fail
+        if (uses == 0) return -1.0
+        val bps = if (ok > 0) sumBps / ok else 0.0
+        val rate = ok.toDouble() / uses
+        return bps * (0.25 + 0.75 * rate)
+    }
+
+    /** 冷却纯函数：连续失败 ≥2 次后指数退避，返回 true 表示这次先跳过。
+     *  成功会把 streak 清零（见 [recordOk]），所以冷却是临时的，不是永久拉黑。 */
+    internal fun cooling(streak: Int, lastFail: Long, now: Long): Boolean {
+        if (streak < COOL_STREAK) return false
+        val shift = (streak - COOL_STREAK).coerceAtMost(6)   // 防溢出
+        val backoff = (COOL_BASE_MS shl shift).coerceAtMost(COOL_MAX_MS)
+        return now - lastFail < backoff
+    }
 
     @Volatile private var appCtx: Context? = null
-    @Volatile private var lastOk: String? = null
+    @Volatile private var stats: Map<String, Stat> = emptyMap()
+    @Volatile private var loggedOrder = false
 
-    /** 在 Application/Activity 启动时调一次，之后 [candidates] 就能读到记忆值 */
+    /** 在 Application/Activity 启动时调一次，之后 [candidates] 就能读到统计值 */
     fun init(ctx: Context) {
         val c = ctx.applicationContext
         appCtx = c
-        lastOk = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LAST_OK, null)
+        val raw = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_STATS, "") ?: ""
+        stats = raw.split(SEP).mapNotNull { line ->
+            val cut = line.indexOf('=')
+            if (cut <= 0) null else {
+                val base = line.substring(0, cut)
+                if (base in proxies) Stat.parse(line.substring(cut + 1))?.let { base to it } else null
+            }
+        }.toMap()
     }
 
-    /** 上次成功过的镜像排第一，其余保持原顺序（列表里已经没有的忽略） */
+    private fun saveStats() {
+        val raw = stats.entries.sortedBy { it.key }.joinToString(SEP) { "${it.key}=${it.value.serialize()}" }
+        appCtx?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            ?.edit()?.putString(KEY_STATS, raw)?.apply()
+    }
+
+    /** 按 score 降序排；无数据（-1）保持静态顺序；冷却中的源提到最后但不清空。
+     *  原链永远兜底（[candidates] 里追加），所以冷却不意味着「这个源再也不试」。 */
     private fun ordered(): List<String> {
-        val ok = lastOk ?: return proxies
-        if (ok !in proxies) return proxies
+        val now = System.currentTimeMillis()
+        val withData = mutableListOf<Pair<String, Double>>()
+        val noData = mutableListOf<String>()
+        val cooled = mutableListOf<String>()
+        for (base in proxies) {
+            val s = stats[base]
+            when {
+                s == null || s.ok + s.fail == 0 -> noData += base
+                cooling(s.streak, s.lastFail, now) -> cooled += base
+                else -> withData += base to score(s.ok, s.sumBps, s.fail)
+            }
+        }
+        val out = withData.sortedByDescending { it.second }.map { it.first } + noData + cooled
         if (!loggedOrder) {
             loggedOrder = true
-            android.util.Log.i("Mirror", "prefer last ok mirror: $ok")
+            android.util.Log.i("Mirror", "score order: ${withData.sortedByDescending { it.second }}")
         }
-        return listOf(ok) + proxies.filter { it != ok }
+        return out
     }
 
-    @Volatile private var loggedOrder = false
-
-    /** 记录这次是哪个镜像下完的。只认 [proxies] 里的 base，原链直连不记。 */
-    fun recordOk(candidate: String) {
+    /** 记录一次成功：bps 是**本次整包平均字节/秒**（由 Installer 传进来）。
+     *  只认 [proxies] 里的 base，原链直连不记（原链没有中转层，不参与评分）。 */
+    fun recordOk(candidate: String, bps: Double) {
         val base = proxies.firstOrNull { candidate.startsWith(it) } ?: return
-        if (base == lastOk) return
-        lastOk = base
-        android.util.Log.i("Mirror", "remember ok mirror: $base")
-        appCtx?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            ?.edit()?.putString(KEY_LAST_OK, base)?.apply()
+        val old = stats[base] ?: Stat()
+        stats = stats + (base to old.copy(
+            ok = old.ok + 1, sumBps = old.sumBps + bps.coerceAtLeast(0.0), streak = 0,
+        ))
+        saveStats()
+    }
+
+    /** 记录一次失败：连续失败次数 +1，供 [cooling] 判定。取消下载不算失败（调用方保证不调）。 */
+    fun recordFail(candidate: String) {
+        val base = proxies.firstOrNull { candidate.startsWith(it) } ?: return
+        val old = stats[base] ?: Stat()
+        val streak = old.streak + 1
+        stats = stats + (base to old.copy(fail = old.fail + 1, streak = streak, lastFail = System.currentTimeMillis()))
+        saveStats()
     }
 }

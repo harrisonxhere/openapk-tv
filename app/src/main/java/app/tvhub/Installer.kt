@@ -388,6 +388,16 @@ object Installer {
                 token.check()
                 val next = candidates.getOrNull(i + 1)
                 var attempt = 0
+                /* 这个源从开始到结束的墙钟时间 + 期间实际下到的字节 → 平均 bps，
+                   交给 Mirror 做线路评分。同源重试（continue）不重置计时：评分关心
+                   「从这个源拿完整包要多久」，重试和等待都算它的成本。 */
+                val startedAt = System.currentTimeMillis()
+                val gotStart = got.get()
+                fun measuredBps(): Double {
+                    val secs = (System.currentTimeMillis() - startedAt) / 1000.0
+                    val bytes = got.get() - gotStart
+                    return if (secs >= 0.5 && bytes > 0) bytes / secs else 0.0
+                }
                 while (true) {
                     try {
                         fetchApk(ctx, candidate, part, apk.size, token) { d, t ->
@@ -396,8 +406,8 @@ object Installer {
                         }
                         token.check()
                         if (!part.renameTo(file)) throw IOException(str(R.string.err_save))
-                        /* 记住这个源：下次直接把它排到第一位，别再从头试一遍 */
-                        Mirror.recordOk(candidate)
+                        /* 记下这个源的速度与成功，供下次按 score 重排 */
+                        Mirror.recordOk(candidate, measuredBps())
                         meta.delete()
                         return@withContext
                     } catch (e: Cancelled) {
@@ -409,6 +419,7 @@ object Installer {
                           快源留给分片，全场景源（gh-proxy.org）留给单流。 */
                         token.check()   /* 断连后的异常别被当成「这个源不行」再换源 */
                         sawRangeUnsupported = true
+                        Mirror.recordFail(candidate)
                         part.delete()
                         meta.delete()
                         lastFailure = e.message
@@ -432,6 +443,7 @@ object Installer {
                             continue
                         }
                         if (next != null) toastSwitch(candidate, next)
+                        Mirror.recordFail(candidate)   /* 只有放弃这个源才记失败，同源重试上方 continue 不算 */
                         break
                     }
                 }
@@ -444,7 +456,9 @@ object Installer {
                     fetchSingle(candidates.first(), part, apk.size, token, progress)
                     token.check()
                     if (part.renameTo(file)) {
-                        Mirror.recordOk(candidates.first())
+                        /* 单流兜底成功：速度记 0（单流本就慢，不该靠它把 score 顶高），
+                           但记一次 ok 说明这个源可用。下一次仍优先用分片更快的源。 */
+                        Mirror.recordOk(candidates.first(), 0.0)
                         meta.delete()
                         return@withContext
                     }
