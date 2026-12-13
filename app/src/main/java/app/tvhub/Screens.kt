@@ -1920,8 +1920,19 @@ private fun installedApps(ctx: Context): List<Pair<App, Installed>> {
     }
     val mine = byPkg.mapNotNull { (pkg, list) ->
         Device.installed(ctx, pkg)?.let { i ->
-            (list.firstOrNull { it.certSha256 != null && it.certSha256 in i.certs }
-                ?: list.firstOrNull { it.forkOf == null } ?: list.first()) to i
+            /* 同包名在目录里可能有多条，且签名各不相同：
+               com.fongmi.android.tv = WebHTV(dafec…) + FongMi TV(7223…)，
+               dev.aaa1115910.bv = 原版 + 两个 fork。
+               必须按签名认领，签名对不上就一条都不认 —— 绝不能退化成 forkOf 为空的那条：
+               装了 WebHTV 会被认成 FongMi TV，再拿 FongMi 的 5.9.3 去比本机 5.6.0，
+               「我的」页就冒出一条点了根本装不上的更新。
+               只有这个包名在目录里仅一条时才放行，兼容早期没记录 certSha256 的旧条目。 */
+            val signed = list.firstOrNull { a -> a.certSha256 != null && a.certSha256 in i.certs }
+            when {
+                signed != null -> signed to i
+                list.size > 1 -> null
+                else -> list.first() to i
+            }
         }
     }.distinctBy { it.first.id }
     return mine.sortedByDescending { (a, i) -> UpdateIndex.needsInstall(a, i) }
