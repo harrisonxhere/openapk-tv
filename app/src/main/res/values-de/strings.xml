@@ -87,6 +87,10 @@
     <string name="err_conflict">Die installierte Kopie wurde von jemand anderem signiert. Deinstalliere sie zuerst und installiere dann von hier.</string>
     <string name="err_storage">Nicht genug Speicher auf diesem TV.</string>
     <string name="err_incompatible">Dieser Build läuft nicht auf diesem TV.</string>
+    <string name="action_unsupported">Nicht unterstützt</string>
+    <string name="err_unsupported_android">Diese App benötigt %1$s. Dieser TV läuft mit %2$s.</string>
+    <string name="err_unsupported_new">Dieser Build ist für %1$s oder älter. Dieser TV läuft mit %2$s.</string>
+    <string name="err_unsupported_abi">Dieser Build ist für %1$s. Dieser TV unterstützt %2$s.</string>
     <string name="err_pkg_changed">Anderer Paketname — Android kann nicht direkt aktualisieren. Deinstalliere die alte Version und installiere erneut.</string>
     <string name="migrate_title">Dieses Update ist eine andere App</string>
     <string name="migrate_body">%1$s hat einen neuen Paketnamen erhalten (%2$s → %3$s). Android kann nicht über Paketnamen hinweg aktualisieren, daher muss die alte Version zuerst deinstalliert werden.</string>
@@ -124,6 +128,10 @@
     <string name="row_tv_sub">Apps mit TV-Grafiken</string>
     <string name="row_recent">Kürzlich aktualisiert</string>
     <string name="row_recent_sub">neue Versionen auf GitHub</string>
+    <string name="topic_badge">Themen</string>
+    <string name="topic_sub">%1$d Apps · Auswahl</string>
+    <string name="row_topics">Sammlungen</string>
+    <string name="row_topics_sub">handverlesen</string>
     <string name="shelf_all">Alle ansehen</string>
     <string name="shelf_sub">%1$d empfohlen</string>
     <string name="row_starred">Meiste Sterne</string>
@@ -161,6 +169,7 @@
     <string name="search_try">Versuchen</string>
     <string name="search_clear">Löschen</string>
     <string name="search_none">Keine Apps passen zu „%1$s“</string>
+    <string name="search_more">Weitere %1$d unten</string>
     <plurals name="search_results">
         <item quantity="one">%1$d App für „%2$s“</item>
         <item quantity="other">%1$d Apps für „%2$s“</item>

@@ -89,6 +89,10 @@
     <string name="err_conflict">已安装的版本由其他签名者签发。请先卸载，再从这里安装。</string>
     <string name="err_storage">这台电视存储空间不足。</string>
     <string name="err_incompatible">此安装包无法在这台电视上运行。</string>
+    <string name="action_unsupported">不支持</string>
+    <string name="err_unsupported_android">这个应用需要 %1$s，这台电视是 %2$s。</string>
+    <string name="err_unsupported_new">这个安装包最高支持 %1$s，这台电视是 %2$s。</string>
+    <string name="err_unsupported_abi">这个安装包仅支持 %1$s，这台电视支持 %2$s。</string>
     <string name="err_pkg_changed">包名不同，无法覆盖升级。请先卸载旧版，再重新安装。</string>
     <string name="migrate_title">这次更新换成了另一个应用包</string>
     <string name="migrate_body">%1$s 的新版改了包名（%2$s → %3$s）。Android 不允许跨包名覆盖升级，只能先卸载旧版。</string>
@@ -126,6 +130,10 @@
     <string name="row_tv_sub">提供电视版封面的应用</string>
     <string name="row_recent">最近更新</string>
     <string name="row_recent_sub">GitHub 上的新版本</string>
+    <string name="topic_badge">专题</string>
+    <string name="topic_sub">%1$d 款 · 精选</string>
+    <string name="row_topics">专题</string>
+    <string name="row_topics_sub">精选合集</string>
     <string name="shelf_all">全部</string>
     <string name="shelf_sub">精选 %1$d 款</string>
     <string name="row_starred">星标最多</string>
@@ -163,6 +171,7 @@
     <string name="search_try">试试</string>
     <string name="search_clear">清除</string>
     <string name="search_none">没有匹配“%1$s”的应用</string>
+    <string name="search_more">下面还有 %1$d 个结果</string>
     <plurals name="search_results">
         <item quantity="other">“%2$s”共 %1$d 个结果</item>
     </plurals>

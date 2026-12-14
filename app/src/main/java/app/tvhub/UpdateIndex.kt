@@ -183,6 +183,8 @@ object UpdateIndex {
                                 pkg = a.optString("pkg").takeIf { it.isNotBlank() },
                                 ver = a.optString("ver").takeIf { it.isNotBlank() },
                                 code = a.optLong("code"),
+                                sdk = a.optInt("sdk", 0),
+                                maxSdk = a.optInt("maxSdk", 0),
                             )
                         )
                     }
@@ -267,6 +269,9 @@ object UpdateIndex {
      * 两边都解析不出数字（nightly / 空）时退回 versionCode 比较 —— 宁可漏报一次。
      */
     fun needsInstall(a: App, i: Installed): Boolean {
+        /* 索引里的新版装不上这台电视（架构 / 最低系统不符）时，不要催更新：
+           否则按钮写着「更新」，点下去才在下载入口被预检拦住。 */
+        if (chooseApk(effective(a)).compat != ApkCompat.OK) return false
         val c = compareVersion(target(a), i.versionName.orEmpty())
         return c ?: (i.versionCode < a.versionCode)
     }

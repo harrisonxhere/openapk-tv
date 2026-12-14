@@ -87,6 +87,10 @@
     <string name="err_conflict">La copie installée a été signée par quelqu\'un d\'autre. Désinstallez-la d\'abord, puis installez depuis ici.</string>
     <string name="err_storage">Espace insuffisant sur cette TV.</string>
     <string name="err_incompatible">Ce build ne fonctionne pas sur cette TV.</string>
+    <string name="action_unsupported">Non compatible</string>
+    <string name="err_unsupported_android">Cette app nécessite %1$s. Cette TV utilise %2$s.</string>
+    <string name="err_unsupported_new">Ce build est pour %1$s ou antérieur. Cette TV utilise %2$s.</string>
+    <string name="err_unsupported_abi">Ce build est pour %1$s. Cette TV prend en charge %2$s.</string>
     <string name="err_pkg_changed">Nom de paquet différent — Android ne peut pas mettre à jour sur place. Désinstallez l\'ancienne version, puis réinstallez.</string>
     <string name="migrate_title">Cette mise à jour est une autre application</string>
     <string name="migrate_body">%1$s a changé de nom de paquet (%2$s → %3$s). Android ne peut pas mettre à jour entre paquets différents : l\'ancien build doit d\'abord être désinstallé.</string>
@@ -124,6 +128,10 @@
     <string name="row_tv_sub">applications avec visuels TV</string>
     <string name="row_recent">Récemment mises à jour</string>
     <string name="row_recent_sub">nouvelles versions sur GitHub</string>
+    <string name="topic_badge">Sélections</string>
+    <string name="topic_sub">%1$d applis · sélection</string>
+    <string name="row_topics">Sélections</string>
+    <string name="row_topics_sub">sélection à la main</string>
     <string name="shelf_all">Tout voir</string>
     <string name="shelf_sub">%1$d en vedette</string>
     <string name="row_starred">Les plus populaires</string>
@@ -161,6 +169,7 @@
     <string name="search_try">Essayer</string>
     <string name="search_clear">Effacer</string>
     <string name="search_none">Aucune application ne correspond à « %1$s »</string>
+    <string name="search_more">%1$d autres en dessous</string>
     <plurals name="search_results">
         <item quantity="one">%1$d application pour « %2$s »</item>
         <item quantity="other">%1$d applications pour « %2$s »</item>

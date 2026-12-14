@@ -236,6 +236,13 @@ object Installer {
         val app = UpdateIndex.effective(requested)
         val appCtx = ctx.applicationContext
         if (busy(app.id)) return
+        /* 安装前预检：架构 / 最低系统装不上的，连安装权限都不要问，更不要下几十 MB。
+           以前选包逻辑会在「没有可用变体」时退回全量，结果下载完才由系统报不支持。 */
+        val choice = chooseApk(app)
+        if (choice.compat != ApkCompat.OK) {
+            put(app.id, Job.Failed(compatMessage(choice)))
+            return
+        }
         if (!canInstall(appCtx)) {
             put(app.id, Job.Failed(str(R.string.err_allow_install)))
             openInstallPermission(ctx)
@@ -245,7 +252,7 @@ object Installer {
            （包名 app.orchard.tv.lite），也有 5.0+ 的 standard（app.orchard.tv）。
            选包和版本判定共用 [pickApk]，两边口径不一致就会出现「按 2.24 提示更新、
            实际装的是 lite 1.46」这种永远追不上的状态。 */
-        val apk = pickApk(app)
+        val apk = choice.apk
         /* 索引里这条 Release 没有这个包（上游把某个变体下掉了）：别拿空地址去下载，
            直接说清楚，别让用户对着一个转圈的按钮等超时 */
         if (apk.url.isBlank()) {
@@ -382,6 +389,10 @@ object Installer {
             // but a half-downloaded .part is kept across candidates/retries so a
             // flaky TV network can resume instead of starting over every time.
             val candidates = Mirror.candidates(apk.url)
+            if (BuildConfig.DEBUG) Log.i(
+                TAG, "candidates=${candidates.size} first=${hostOf(candidates.first())} " +
+                    "all=" + candidates.joinToString(" → ", transform = ::hostOf),
+            )
             /* 已经下到多少字节。**不能用 .part 的长度**：分片下载会把文件预分配到全长，
                长度从第一秒起就等于总大小。只能记进度回调里的值。 */
             val got = java.util.concurrent.atomic.AtomicLong(0)
@@ -408,7 +419,12 @@ object Installer {
                         token.check()
                         if (!part.renameTo(file)) throw IOException(str(R.string.err_save))
                         /* 记下这个源的速度与成功，供下次按 score 重排 */
-                        Mirror.recordOk(candidate, measuredBps())
+                        val bps = measuredBps()
+                        Mirror.recordOk(candidate, bps)
+                        if (BuildConfig.DEBUG) Log.i(
+                            TAG, "download ok source=${hostOf(candidate)} " +
+                                "avg=${"%.0f".format(bps / 1024)}KB/s",
+                        )
                         meta.delete()
                         return@withContext
                     } catch (e: Cancelled) {
@@ -1088,6 +1104,11 @@ object Installer {
         tokens.remove(id)?.cancel()
         tasks.remove(id)?.cancel()
         put(id, null)
+    }
+
+    /** 预检说装不上：直接把原因作为失败弹层显示，不下载、不问安装权限 */
+    fun reportIncompatible(app: App, choice: ApkChoice) {
+        put(app.id, Job.Failed(compatMessage(choice)))
     }
 
     /** 用户看过「签名不同」的说明并关掉，把 Held 清掉，按钮回到正常文案 */

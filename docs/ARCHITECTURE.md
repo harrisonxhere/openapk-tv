@@ -68,8 +68,13 @@ MainActivity.onCreate
   命中 305 / 3584 款（约 8.5%）。**2026-12-02 起只作为保留字段兼容 `BinCache` 格式，不再用于过滤**：
   用户要求目录资源全部显示，IPTV / 串流类应用始终出现在首页、分类与搜索里（`DECISIONS.md` §24）。
 - `Catalog.visible`：`stars >= 10 || parentStars >= 10` 且未被隐藏。**页面一律用 `visible`，不要用 `apps`**（除了算总数）。
-- `App.runsHere`：`minSdk <= Build.VERSION.SDK_INT`，用来决定详情页能否装。
-- `pickApk(app)`：按 `Build.SUPPORTED_ABIS` 顺序找匹配 ABI，找不到退 `universal` → `any` → 第一个。
+- `App.runsHere`：`minSdk <= Build.VERSION.SDK_INT`，只用于首页/精选的粗筛。
+- `chooseApk(app)`：安装前兼容性预检的唯一入口，返回 `ApkChoice(apk, compat, needSdk, maxSdk)`。
+  判据：`App.minSdk`、`Apk.sdk/maxSdk`、文件名 `apiNN-NN`、`Apk.abi` 命中 `Build.SUPPORTED_ABIS`
+  （`any` / `universal` / 空值放行）。没有可用变体时不再退回全量下载，而是标记
+  `NEEDS_ANDROID / ANDROID_TOO_NEW / ABI`，按钮显示「不支持」，`Installer.start()` 直接返回。
+- `pickApk(app)`：`chooseApk(app).apk` 的兼容包装；按 `Build.SUPPORTED_ABIS` 顺序找匹配 ABI，
+  找不到退 `universal` → `any` → 第一个。
   实测小米电视 armeabi-v7a 会选 39.3MB 的包，模拟器 x86_64 选 46.6MB 的包。
 
 ### 2.3 本地状态

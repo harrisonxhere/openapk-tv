@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import kotlin.math.min
 
 /* ============================================================
@@ -640,4 +641,96 @@ fun uninstall(ctx: android.content.Context, pkg: String) {
 @Composable
 fun HairLine(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().height(1.dp).background(C.Line))
+}
+
+/* ============================================================
+   设计系统函数 - 新增
+   ============================================================ */
+
+/** 标题行间距系统 */
+val SectionSpacing = 16.dp
+
+/** 行内卡片间距 */
+val CardSpacing = 20.dp
+
+/** 行间距 */
+val RowSpacing = 24.dp
+
+/** 增强的卡片阴影：TV上在10英尺距离保持可见性 */
+@Composable
+fun Modifier.tvCardShadow(shape: androidx.compose.ui.graphics.Shape, radius: Dp = 24.dp): Modifier =
+    if (C.dark) this.shadow(
+        radius * 0.7f, shape, clip = false,
+        ambientColor = Color.Black.copy(alpha = 0.12f),
+        spotColor = Color.Black.copy(alpha = 0.20f),
+    )
+    else this.shadow(
+        radius, shape, clip = false,
+        ambientColor = Color.Black.copy(alpha = 0.16f),
+        spotColor = Color(0xFF18324A).copy(alpha = 0.22f),
+    )
+
+/** TV优化焦点环：更亮的环，适合10英尺观看 */
+@Composable
+fun Modifier.tvRing(
+    focused: Boolean,
+    radius: Dp,
+    scale: Float = 1.015f,
+    ringWidth: Dp = 3.dp,
+    halo: Dp = 9.dp,
+): Modifier {
+    val s by animateFloatAsState(if (focused) scale else 1f, tween(200), label = "tv-ring-scale")
+    val a by animateFloatAsState(if (focused) 1f else 0f, tween(180), label = "tv-ring-alpha")
+    val hard = C.Ring.copy(alpha = if (C.dark) 1f else 0.95f)
+    val soft = C.Ring.copy(alpha = if (C.dark) 0.25f else 0.22f)
+    
+    return this
+        .graphicsLayer { scaleX = s; scaleY = s }
+        .drawWithContent {
+            drawContent()
+            if (a > 0.02f) {
+                val r = radius.toPx()
+                val w = ringWidth.toPx()
+                val h = halo.toPx()
+                
+                // 外光晕
+                drawRoundRect(
+                    color = soft.copy(alpha = soft.alpha * a),
+                    topLeft = Offset(-h, -h),
+                    size = Size(size.width + 2 * h, size.height + 2 * h),
+                    cornerRadius = CornerRadius(r + h),
+                    style = Stroke(h * 2),
+                )
+                
+                // 内实线环
+                drawRoundRect(
+                    color = hard.copy(alpha = hard.alpha * a),
+                    topLeft = Offset(-w, -w),
+                    size = Size(size.width + 2 * w, size.height + 2 * w),
+                    cornerRadius = CornerRadius(r + w),
+                    style = Stroke(w * 2),
+                )
+            }
+        }
+}
+
+/** 文字系统 - 区块标题 */
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    T(
+        text, 18.sp, modifier,
+        weight = FontWeight.Bold,
+        color = C.Fg,
+        tight = true
+    )
+}
+
+/** 文字系统 - 区块副标题 */
+@Composable
+fun SectionSubtitle(text: String, modifier: Modifier = Modifier) {
+    T(
+        text, 13.sp, modifier,
+        weight = FontWeight.Normal,
+        color = C.Fg3
+    )
 }

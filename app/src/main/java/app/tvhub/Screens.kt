@@ -48,12 +48,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -67,6 +69,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -92,6 +95,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -149,6 +153,17 @@ class RoomMemo {
     val grid = LazyGridState()
     val pick = mutableStateOf<String?>(null)
     val pickTag = mutableStateOf<String?>(null)
+}
+
+/**
+ * 专题页的浏览状态：滚动位置 + 最后聚焦的那一款。
+ *
+ * 理由同 [RoomMemo]：点进详情时专题页整枝离开组合，返回要靠这份状态落回原处。
+ * 专题数量很少（一期一个，将来也就十几个），不做淘汰。
+ */
+class TopicMemo {
+    val list = LazyListState()
+    val last = mutableStateOf<String?>(null)
 }
 
 /** 分类色点：与原型 CHIPS 配色一致（详情页标签、分类页共用） */
@@ -211,6 +226,8 @@ fun TvHub() {
     var tab by remember { mutableStateOf(Tab.Discover) }
     var detail by remember { mutableStateOf<String?>(null) }
     var room by remember { mutableStateOf<String?>(null) }
+    /* 专题是叠在首页上的二级页：只从首页专题卡进入，返回回首页 */
+    var topic by remember { mutableStateOf<String?>(null) }
     /* 关于页是叠在设置之上的二级页：只从设置进入，返回时回到设置
        （tab 不动，所以不需要像 room 那样记来源） */
     var about by remember { mutableStateOf(false) }
@@ -236,6 +253,9 @@ fun TvHub() {
        数量固定（13 个一级分类），跨会话不做持久化。 */
     val roomMemo = remember { HashMap<String, RoomMemo>() }
     fun memoOf(k: String) = roomMemo.getOrPut(k) { RoomMemo() }
+    /* 专题页同理，按专题 id 各存一份 */
+    val topicMemo = remember { HashMap<String, TopicMemo>() }
+    fun memoOfTopic(k: String) = topicMemo.getOrPut(k) { TopicMemo() }
 
     /* 调试直达：`adb shell am start -n app.tvhub/.MainActivity -e app <id>`
        直接落到某款应用的详情页，方便按 id 截图核对（只在 debug 包里生效）。
@@ -247,6 +267,19 @@ fun TvHub() {
         if (id != null && Catalog.byId(id) != null) {
             deepLinked = true
             detail = id
+            handoff.pending = true
+        }
+    }
+
+    /* 专题也有调试直达：`-e topic new-tv`。首页专题卡要按方向键才够得着，
+       截图核对时直接落到专题页更省事（同样只在 debug 包生效）。 */
+    var topicLinked by remember { mutableStateOf(false) }
+    LaunchedEffect(Catalog.topics) {
+        if (topicLinked || !BuildConfig.DEBUG || Catalog.topics.isEmpty()) return@LaunchedEffect
+        val id = activity.intent?.getStringExtra("topic") ?: return@LaunchedEffect
+        if (Catalog.topics.any { it.id == id }) {
+            topicLinked = true
+            topic = id
             handoff.pending = true
         }
     }
@@ -300,6 +333,8 @@ fun TvHub() {
     fun closeDetail() { detail = null; handoff.pending = true }
     fun openRoom(k: String) { room = k; handoff.pending = true }
     fun closeRoom() { room = null; handoff.pending = true }
+    fun openTopic(id: String) { topic = id; handoff.pending = true }
+    fun closeTopic() { topic = null; handoff.pending = true }
     fun closeAbout() { about = false; handoff.pending = true }
     /* 子页没有导航栏，返回一律回首页 */
     fun goHome() { tab = Tab.Discover; typing = false; handoff.pending = true }
@@ -309,6 +344,7 @@ fun TvHub() {
             about -> closeAbout()
             detail != null -> closeDetail()
             room != null -> closeRoom()
+            topic != null -> closeTopic()
             tab == Tab.Search && query.isNotEmpty() -> { query = ""; handoff.pending = true }
             tab != Tab.Discover -> { tab = Tab.Discover; handoff.pending = true }
             else -> activity.finish()
@@ -360,7 +396,7 @@ fun TvHub() {
                 ) {
                     /* 一级页（发现 / 分类 / 我的应用）都有顶部导航；
                        二级页（房间 / 详情 / 搜索 / 设置 / 关于）无导航、左上返回 */
-                    val subPage = detail != null || room != null || about ||
+                    val subPage = detail != null || room != null || topic != null || about ||
                         tab == Tab.Search || tab == Tab.Settings
                     if (!subPage) TopBar(
                         tab = tab,
@@ -380,6 +416,8 @@ fun TvHub() {
                     )
                     val app = notFound
                     val r = room
+                    /* 专题对象从目录里找：远程目录换过之后旧 id 可能已经没了，那就静默退回首页 */
+                    val tp = topic?.let { id -> Catalog.topics.firstOrNull { it.id == id } }
                     when {
                         /* 关于页盖住设置页（tab 仍是 Settings），所以排在最前 */
                         about -> AboutScreen(
@@ -402,6 +440,13 @@ fun TvHub() {
                             openDetail = { openDetail(it) },
                             handoff = handoff,
                         )
+                        tp != null -> TopicScreen(
+                            topic = tp,
+                            memo = memoOfTopic(tp.id),
+                            onBack = { closeTopic() },
+                            openDetail = { openDetail(it) },
+                            handoff = handoff,
+                        )
                         else -> when (tab) {
                             Tab.Discover -> HomeScreen(
                                 hero = hero,
@@ -416,6 +461,7 @@ fun TvHub() {
                                 onCardFocus = { id, row -> homeMemo = id; homeRow = row },
                                 openDetail = { openDetail(it) },
                                 openRoom = { openRoom(it) },
+                                openTopic = { openTopic(it) },
                                 listState = homeList,
                                 handoff = handoff,
                             )
@@ -457,11 +503,11 @@ fun TvHub() {
     }
 
     // 新视图的目标控件可能还没组合出来：等两拍再抢焦点（首帧的自动聚焦会先落在左上）
-    LaunchedEffect(handoff.pending, tab, room, detail, about) {
+    LaunchedEffect(handoff.pending, tab, room, detail, topic, about) {
         if (!handoff.pending) return@LaunchedEffect
         /* 回首页先把货架滚回上次那一行：主推卡可能早已被 LazyColumn 回收，
            直接对 hero 抢焦点会失败，最后整页没有焦点 */
-        val home = tab == Tab.Discover && detail == null && room == null && !about
+        val home = tab == Tab.Discover && detail == null && room == null && topic == null && !about
         if (home) runCatching { homeList.scrollToItem(homeRow) }
         delay(120)
         val req = if (home && homeMemo == null) heroReq else handoff.target
@@ -676,12 +722,13 @@ private fun NavItem(
 }
 
 /* ============================================================
-   首页：主推卡 + 本周热门 + 最近更新 + 12 个一级分类货架
+   首页：主推卡 + 本周热门 + 人工专题 + 最近更新 + 12 个一级分类货架
    ============================================================ */
 /* ---------------- 首页：可纵向滚动的分栏货架 ----------------
    顶部导航固定，滚动视口 72..660（588 高）。视口内节奏：
-     主推 344 ─24→ 最近更新（标题 24 + 16 + 卡行 128）
-              ─24→ 每个分类一栏（同构：标题 24 + 16 + 卡行 128）
+     主推 344 ─24→ 专题货架（标题 24 + 10 + 行 168，卡面 148）
+              ─24→ 最近更新（标题 24 + 16 + 卡行 148：图 123.75 + 8 + 名 16.25）
+              ─→ 24→ 每个分类一栏（行 148：16:9 图 + 名）
    每栏 5 张卡：首位一张窄的「全部」卡（宽 128，卡面写这一栏的总数），
    后面 4 个应用等宽，横向间距 20 —— 应用卡宽 = (1152-128-80)/4 = 236。
    分栏集合与顺序 = 分类页的一级分类（GROUP_KEYS，后接 OTHER），
@@ -696,6 +743,7 @@ private fun BoxScope.HomeScreen(
     onCardFocus: (String, Int) -> Unit,
     openDetail: (String) -> Unit,
     openRoom: (String) -> Unit,
+    openTopic: (String) -> Unit,
     listState: LazyListState,
     handoff: FocusHandoff,
 ) {
@@ -704,7 +752,7 @@ private fun BoxScope.HomeScreen(
     val pool = remember(Prefs.filterKey) { Catalog.homeFeed }
     val recent = remember(Prefs.filterKey, UpdateIndex.epoch) {
         /* 索引到了（epoch 变）要重算：这一行读的是「比内置目录新的 Release」，见 Catalog.recentUpdates */
-        Catalog.recentUpdates()
+        Catalog.recentUpdates(4)
     }
     /* 分类分栏：和「分类」页同一套一级分类 —— 分组键是 group 而不是上游 room，
        顺序也照抄 GROUP_KEYS（「其它」压最后），不按数量重排。
@@ -729,9 +777,24 @@ private fun BoxScope.HomeScreen(
         Catalog.dailyPicks(4, seen)
     }
 
+    /* 人工专题（catalog 根级 topics）：只取目录里真解得出来的，并且第一位应用要有横幅 ——
+       卡片是拿它的横幅打底的，没有横幅就退成一整块纯色，不如不出现。
+       专题随期数增长，首页排成一条横向货架；一期时它正好占满一行，多期左右走。 */
+    val topics = remember(Catalog.topics, Prefs.filterKey) {
+        Catalog.topics.mapNotNull { t ->
+            val apps = t.resolved().filter { it.art.banner != null || it.art.icon != null }
+            if (apps.isEmpty()) null else t to apps
+        }
+    }
+    /* 行号：0 主推、1 专题（有专题时）、2 最近更新、之后每个分类一栏。
+       专题可能没有（离线旧目录），所以 recentRow / shelfBase 都按有没有它算，别写死。 */
+    val topicRow = 1
+    val recentRow = if (topics.isNotEmpty()) 2 else 1
+    val shelfBase = if (topics.isNotEmpty()) 3 else 2
+
     /* 焦点换行时把整行对齐到视口顶部。LazyColumn 自带的 bringIntoView 只保证
        被聚焦的那张卡可见，行标题会被切掉；这里显式对齐，保证「标题 + 卡行」一起出现。
-       行序号：0 主推、1 最近更新、2+i 第 i 个分类栏。 */
+       行序号见 [recentRow] / [shelfBase]。 */
     val scope = rememberCoroutineScope()
     fun alignRow(index: Int) {
         scope.launch { runCatching { listState.animateScrollToItem(index) } }
@@ -739,10 +802,13 @@ private fun BoxScope.HomeScreen(
 
     LazyColumn(
         state = listState,
-        modifier = Modifier.at(0, 72).width(1152.dp).height(588.dp),
-        /* 顶部留 12：聚焦环的 halo 画在卡片 bounds 之外（gap 2 + halo 7），
-           而 LazyColumn 会沿滚动方向裁掉越界内容，不留缝的话主推卡上边会被切一道 */
-        contentPadding = PaddingValues(top = 12.dp, bottom = 40.dp),
+        /* 画布宽 1152，这里左右各多让出 16 再用 padding 收回来：LazyColumn 会在自己的
+           bounds 处裁掉越界内容，而聚焦环是画在卡片外面的（gap 2 + 环 2 + halo 7）。
+           不收放的话 x=0 那一列卡片的左半圈环会被切平，只剩上下两个角（实测现场）。
+           必须用 requiredWidth：width() 会被父级 maxWidth 夹回 1152，padding 一扣内容就只剩
+           1128，右侧整排跟着缩 24dp（实测过）。内容位置不变：-16 + padding 16 = 0。 */
+        modifier = Modifier.at(-16, 72).requiredWidth(1184.dp).height(588.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         /* 主推卡 648 + 右侧本周热门 484，顶部对齐。
@@ -780,6 +846,64 @@ private fun BoxScope.HomeScreen(
             }
         }
 
+        /* 专题行：人工挑的一批应用，编辑判断 + 每款一句理由。
+           放在主推之后、最近更新之前（2026-12-14 用户定：两次互换后回到这一序）——
+           「编辑在替你挑」比按日期排的更新更像推荐，先给推荐再给新版本。
+           卡片 **566×148 = 两张最近更新卡（273）夹一个 20 间距**（2026-12-14 用户定的口径）。
+           行内容宽 1152，4 卡时每张 (1152-3×20)/4 = 273，2×273+20 = 566；两期并排
+           566×2+20 = 1152 正好铺满整行，右沿与最近更新/分类行同一条线。 */
+        if (topics.isNotEmpty()) {
+            item(key = "topics") {
+                Column {
+                    /* 副标只留「精选合集」（2026-12-14 用户最终定的口径）：
+                       先删过一版「编辑挑的，每款一句理由」，理由是跟卡面导语重复；
+                       改回短语是给这一行一个「这是什么」的定位，不再复述理由。 */
+                    SectionHead(str(R.string.row_topics), str(R.string.row_topics_sub))
+                    Spacer(Modifier.height(10.dp))
+                    /* 聚焦环画在卡片 bounds 之外（gap 2 + 环 2 + halo 7），LazyRow 会在自己的
+                       bounds 处裁掉越界内容：首张卡贴在行首时左半边环整段被切掉，只剩上下
+                       两个角（用户截图现场）。左右各放出 room 再用 contentPadding 收回来，
+                       卡片视觉位置不变（-room + room = 0），环有地方画；末张卡同理。 */
+                    BoxWithConstraints(contentAlignment = Alignment.Center) {
+                        /* 14 而不是 10：halo 最外沿在卡边外 (gap 2 + halo 7) × 放大 1.012
+                           + 缩放外扩（宽 566 / 高 148 各半）≈ 横向 12.5、纵向 10.0 ——
+                           横向 12 时最外 0.7px 仍会被切 */
+                        val room = 14.dp
+                        LazyRow(
+                            /* 必须 requiredWidth：width() 会被父级 maxWidth 夹回 1128（见上），
+                               行变成可滚 52dp，选中任一卡就把另一张推出视口裁掉。
+                               不用 offset：行比内容宽 2×room，交给 Box 居中就正好左右各探出
+                               room（offset 在这里实测会被叠加成 2×room，整行左移 14dp）。 */
+                            Modifier.requiredWidth(maxWidth + room * 2).height(168.dp),
+                            contentPadding = PaddingValues(horizontal = room, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            items(topics, key = { "topic:" + it.first.id }) { (t, apps) ->
+                                val token = "topic:" + t.id
+                                TopicCard(
+                                    topic = t,
+                                    apps = apps,
+                                    modifier = Modifier.width(566.dp).height(148.dp),
+                                    requester = if (lastId == token) handoff.target else null,
+                                    onFocus = {
+                                        onCardFocus(token, topicRow)
+                                        alignRow(topicRow)
+                                    },
+                                ) { openTopic(t.id) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        /* 最近更新：紧跟专题之后 —— 专题是「编辑替你挑的」，更新是「有什么新的」，
+           先给推荐再给新版本；再往下才是按分类摊开的全量。
+           行高回到 148（2026-12-14 用户要求「恢复最近更新的原来高度」；172 那版是为了让
+           图和专题卡 148 卡面齐平）。代价照旧记着：WideCard 是「图 + 8dp + 名（16.25dp）」，
+           148 行只给图 123.75，卡面比专题卡矮 24.25dp —— 这是用户要的那口气，
+           别再单方面改回去；要齐平是改专题卡，不是抬这行。 */
         item(key = "recent") {
             Column {
                 SectionHead(str(R.string.row_recent), str(R.string.row_recent_sub))
@@ -793,7 +917,7 @@ private fun BoxScope.HomeScreen(
                             a = a,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             requester = if (a.id == lastId) handoff.target else null,
-                            onFocus = { onCardFocus(a.id, 1); alignRow(1) },
+                            onFocus = { onCardFocus(a.id, recentRow); alignRow(recentRow) },
                         ) { openDetail(a.id) }
                     }
                 }
@@ -807,8 +931,8 @@ private fun BoxScope.HomeScreen(
                 total = shelf.third,
                 lastId = lastId,
                 target = handoff.target,
-                alignSelf = { alignRow(2 + i) },
-                onCardFocus = { id -> onCardFocus(id, 2 + i) },
+                alignSelf = { alignRow(shelfBase + i) },
+                onCardFocus = { id -> onCardFocus(id, shelfBase + i) },
                 openDetail = openDetail,
                 openRoom = openRoom,
             )
@@ -829,11 +953,13 @@ private fun BoxScope.HomeScreen(
 
 /** 区块标题：18sp 粗体主标 + 11.5sp 灰副标，两者底对齐（首页所有分栏共用一套） */
 @Composable
-private fun SectionHead(title: String, sub: String) {
+private fun SectionHead(title: String, sub: String? = null) {
     Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.Bottom) {
         T(title, 18.sp, weight = FontWeight.Bold, tight = true)
-        Spacer(Modifier.width(11.dp))
-        T(sub, 13.sp, Modifier.padding(bottom = 2.dp), color = C.Fg3)
+        if (!sub.isNullOrBlank()) {
+            Spacer(Modifier.width(11.dp))
+            T(sub, 13.sp, Modifier.padding(bottom = 2.dp), color = C.Fg3)
+        }
     }
 }
 
@@ -941,6 +1067,261 @@ private fun ViewAllCard(
     }
 }
 
+/** 首页专题卡（2026-12-14 第三版「海报 + 图标扇」，尺寸不变 566×148 = 两张最近更新卡）。
+ *
+ *  第二版是「左裁一条横幅 + 右实心面板 + 底部 20dp 小图标」：封面只露出横幅的一小截，
+ *  常常裁到字标中间看不出是什么；20dp 的小图标在三米外几乎是一排色点；
+ *  焦点态整块反白，和最近更新、分类卡长得一样，专题没有自己的样子。
+ *
+ *  第三版：
+ *   - **整卡一种主题色**：取首位应用横幅的平均色、按色相提纯（与背景墙同一个 [vivid]），
+ *     左深右浅的渐变。每期专题自带颜色，一排专题并排时一眼能分开；文字永远压在深色上，
+ *     不再赌横幅亮不亮。
+ *   - **左文右图**：左边眉标 / 标题 / 两行导语；右边把专题里前 4 款应用的图标做成
+ *     62dp 白底圆角方块，轻微旋转、互相叠压成一把扇子 —— 「编辑挑了什么」在远处也看得清。
+ *   - **焦点态不反色**：保留主题色，加焦点环、整卡微放大，同时扇子展开、摆正。
+ *     动作本身就是反馈，且和其他卡的「反白」区分开。
+ *  超过 4 款时扇子右下角挂一枚「+N」。
+ */
+@Composable
+private fun TopicCard(
+    topic: Topic,
+    apps: List<App>,
+    modifier: Modifier = Modifier,
+    requester: FocusRequester? = null,
+    onFocus: () -> Unit = {},
+    onOpen: () -> Unit,
+) {
+    val first = apps.first()
+    val raw = art(first.art.banner ?: first.art.icon, 240)
+    val bmp = remember(raw) { if (blankArt(raw)) null else raw }
+    /* 没有可用横幅时按专题 id 稳定地挑一个色相，同一期每次打开颜色不变 */
+    val tint = remember(bmp, topic.id) {
+        val hue = TOPIC_HUES[Math.floorMod(topic.id.hashCode(), TOPIC_HUES.size)]
+        vivid(bmp?.let(::meanColor) ?: Color(0xFF7C8391), hue)
+    }
+    val deep = lerp(tint, Color.Black, 0.55f)
+    val mid = lerp(tint, Color.Black, 0.18f)
+    val shape = RoundedCornerShape(tileRadius(148.dp))
+    val fan = apps.take(TOPIC_FAN)
+    val more = apps.size - fan.size
+
+    Focusable(onOpen, modifier, requester = requester, onFocus = onFocus) { f ->
+        val spread by animateFloatAsState(if (f) 1f else 0f, tween(220), label = "topic-fan")
+        Box(
+            Modifier.fillMaxSize().ring(f, tileRadius(148.dp), 1.02f)
+                .cardShadow(shape, 20.dp)
+                .clip(shape)
+                .background(Brush.horizontalGradient(0f to deep, 0.55f to mid, 1f to tint)),
+        ) {
+            /* 右上一团柔光，让纯色渐变有一点「灯打在海报上」的层次，不抢文字 */
+            Box(
+                Modifier.align(Alignment.TopEnd).offset(80.dp, (-90).dp).size(320.dp)
+                    .background(
+                        Brush.radialGradient(listOf(Color.White.copy(alpha = 0.18f), Color.Transparent)),
+                        CircleShape,
+                    ),
+            )
+
+            /* 左：文字。宽度 = 566 − 扇区 250，导语两行约中文 36 字 */
+            Column(
+                Modifier.fillMaxHeight().width(566.dp - FAN_W)
+                    .padding(start = 24.dp, end = 10.dp, top = 18.dp, bottom = 16.dp),
+            ) {
+                T(
+                    str(R.string.topic_sub, apps.size), 11.sp,
+                    color = Color.White.copy(alpha = 0.68f),
+                    weight = FontWeight.SemiBold, maxLines = 1,
+                )
+                Spacer(Modifier.height(6.dp))
+                T(
+                    topic.title(), 24.sp,
+                    color = Color.White,
+                    weight = FontWeight.Bold, tight = true, maxLines = 1,
+                )
+                Spacer(Modifier.height(5.dp))
+                T(
+                    topic.lead(), 12.sp,
+                    color = Color.White.copy(alpha = 0.80f),
+                    maxLines = 2, line = 1.35f,
+                )
+            }
+
+            /* 右：图标扇。中心对齐扇区，间距和旋转随焦点插值：
+               未聚焦 42dp 间距、±9° 倾斜（叠得紧，像一叠卡片）；
+               聚焦 58dp 间距、几乎摆正（展开给你看）。 */
+            Box(
+                Modifier.align(Alignment.CenterEnd).width(FAN_W).fillMaxHeight(),
+                contentAlignment = Alignment.Center,
+            ) {
+                val n = fan.size
+                fan.forEachIndexed { i, a ->
+                    val k = i - (n - 1) / 2f
+                    val gap = 42f + 16f * spread
+                    val rot = k * (6f * (1f - 0.8f * spread))
+                    val lift = kotlin.math.abs(k) * 5f * (1f - spread)
+                    FanIcon(
+                        a,
+                        Modifier.offset((k * gap).dp, lift.dp)
+                            .graphicsLayer { rotationZ = rot },
+                    )
+                }
+                if (more > 0) {
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 12.dp)
+                            .clip(CircleShape).background(Color.Black.copy(alpha = 0.35f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    ) {
+                        T("+$more", 10.5.sp, color = Color.White, weight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 扇子最多几张：4 张 × 62dp 在 250 宽的扇区里展开到 58dp 间距刚好不出界 */
+private const val TOPIC_FAN = 4
+private val FAN_W = 250.dp
+/** 横幅取不到颜色时的备用色相：蓝、青、紫、橙、玫红 */
+private val TOPIC_HUES = listOf(214f, 178f, 262f, 28f, 336f)
+
+/** 扇子里的一张：白底圆角方块 + 应用图标。图标多为透明底，白底保证在任何主题色上都清楚；
+ *  缺图时显示应用名首字母。 */
+@Composable
+private fun FanIcon(a: App, modifier: Modifier = Modifier) {
+    val raw = art(a.art.icon ?: a.art.banner, 160)
+    val bmp = remember(raw) { raw?.let { trimIcon(it) } }
+    val size = 62.dp
+    val shape = RoundedCornerShape(size * 0.26f)
+    Box(
+        modifier.size(size)
+            .shadow(10.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.35f))
+            .clip(shape).background(Color(0xFFF7F8FB)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (bmp != null) {
+            Image(
+                bmp, null, Modifier.fillMaxSize(0.76f),
+                contentScale = ContentScale.Fit, filterQuality = FilterQuality.Medium,
+            )
+        } else {
+            T(a.name.take(1).uppercase(), 24.sp, color = Color(0xFF2F3B66), weight = FontWeight.Bold, maxLines = 1)
+        }
+    }
+}
+
+/* ---------------- 专题页 ---------------- */
+@Composable
+private fun BoxScope.TopicScreen(
+    topic: Topic,
+    memo: TopicMemo,
+    onBack: () -> Unit,
+    openDetail: (String) -> Unit,
+    handoff: FocusHandoff,
+) {
+    val apps = remember(topic, Prefs.filterKey) { topic.resolved() }
+    SubHead(
+        title = topic.title(),
+        sub = str(R.string.topic_sub, apps.size),
+        onBack = onBack,
+    )
+    if (apps.isEmpty()) {
+        T(
+            str(R.string.room_empty), 12.sp, Modifier.at(0, 56).width(1152.dp), color = C.Fg3,
+        )
+        return
+    }
+
+    val target = memo.last.value?.takeIf { id -> apps.any { it.id == id } } ?: apps.first().id
+
+    LazyColumn(
+        state = memo.list,
+        /* 页头 0..44；列表从 52 起，底部留 18 —— 6 行 × 84 + 5×10 = 554，
+           加上导语与内边距约 610，超出的部分靠滚动（专题超过 6 款时会变长）。 */
+        modifier = Modifier.at(0, 52).width(1152.dp).height(596.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item(key = "lead") {
+            val lead = topic.lead()
+            if (lead.isNotBlank()) {
+                T(
+                    lead, 13.sp, Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                    color = C.Fg2, maxLines = 2, line = 1.5f,
+                )
+            }
+        }
+        items(apps, key = { it.id }) { a ->
+            TopicAppRow(
+                a = a,
+                why = topic.whyOf(a.id) ?: Summaries.text(a),
+                requester = if (a.id == target) handoff.target else null,
+                onFocus = { memo.last.value = a.id },
+                onOpen = { openDetail(a.id) },
+            )
+        }
+    }
+}
+
+/** 专题页一行：横幅缩略 + 名称 + 一句话理由 + 星标。
+ *
+ *  理由（`why`）是专题区别于普通列表的唯一东西，所以给它两行、字号只比名称小 3.5sp；
+ *  数据里缺这条（或切到没有译文的语言）时退回应用自己的多语言简介，绝不空着。 */
+@Composable
+private fun TopicAppRow(
+    a: App,
+    why: String?,
+    requester: FocusRequester? = null,
+    onFocus: () -> Unit = {},
+    onOpen: () -> Unit,
+) {
+    val raw = art(a.art.banner ?: a.art.icon, 480)
+    val bmp = remember(raw) { if (blankArt(raw)) null else raw }
+    /* 121×68 的缩略图只有横幅的 1/8 宽，不裁掉自带留白的话，文字标类的横幅（Next Player、
+       Metrolist）缩到里面只剩一小块。与「每日发现」行共用同一个裁白边 + Fit 铺法。 */
+    val thumb = remember(bmp) { bmp?.let { trimIcon(it) } }
+    val edges = remember(bmp) { bmp?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
+    val shape = RoundedCornerShape(12.dp)
+    Focusable(onOpen, Modifier.fillMaxWidth().height(84.dp), requester = requester, onFocus = onFocus) { f ->
+        Row(
+            Modifier.fillMaxSize().ring(f, 12.dp, 1.006f)
+                .clip(shape).background(C.Card)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.width(121.dp).fillMaxHeight().clip(RoundedCornerShape(9.dp))
+                    .background(Brush.horizontalGradient(listOf(edges.first, edges.second))),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (bmp != null) {
+                    Image(
+                        thumb ?: bmp, null, Modifier.fillMaxSize().padding(6.dp),
+                        contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
+                    )
+                } else NameCard(a)
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                T(
+                    a.name, 16.sp, color = C.Fg,
+                    weight = FontWeight.SemiBold, maxLines = 1,
+                )
+                if (!why.isNullOrBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    T(
+                        why, 12.5.sp, color = C.Fg2,
+                        maxLines = 2, line = 1.35f,
+                    )
+                }
+            }
+            Spacer(Modifier.width(16.dp))
+            StarChip(a.stars)
+        }
+    }
+}
+
 /** 星标胶囊：金色星形 + 深色圆角底 + 白色数字。
     右栏行尾与最近更新卡片右上角共用这一份 —— 之前行尾是裸数字，同一屏里
     两个「星标」一个带星形一个不带，看着像两种东西。深色底是刻意的：
@@ -1029,7 +1410,10 @@ internal fun BannerArt(
     Image(bmp, null, modifier, contentScale = artScale(bmp, cropAt), filterQuality = filterQuality)
 }
 
-/** 最近更新横幅卡：上图下文（名称在图标下方），无分类/版本 */
+/** 最近更新横幅卡：上图下文（名称在图标下方），无分类/版本。
+ *  图高不写死，吃满父行剩余高度 —— 首页那行 148dp，故图 = 148 − 8 − 16.25 = 123.75，
+ *  比专题卡 148 的卡面矮 24.25dp（用户 2026-12-14 选择恢复这个原高度）。
+ *  单独复用这张卡时自己定行高。 */
 @Composable
 private fun WideCard(
     a: App,
@@ -2224,38 +2608,82 @@ private fun BoxScope.SearchScreen(
         }
     }
 
+    /* 结果列表的滚动状态。换词要回到顶部，否则上一次滚到第 30 条的偏移会留在原地，
+       新词只剩 3 条结果时看到的是空白，像「没搜到」 */
+    val list = rememberLazyListState()
+    LaunchedEffect(q) { runCatching { list.scrollToItem(0) } }
+
     if (q.isNotEmpty()) {
+        /* 132 起、486 高（6 顶部呼吸位 + 7 行 × 60 + 6 × 10 行距）到底 618。原来写死 330，
+           只露 4 行半，下面空着 200 多像素，还让人以为结果就这么多。高度必须把顶部那 6
+           一起算进容器，否则第 7 行会被容器裁掉一条边，看着像渲染坏了。 */
         LazyColumn(
-            Modifier.at(0, 132).width(596.dp).height(330.dp),
+            state = list,
+            modifier = Modifier.at(0, 132).width(596.dp).height(486.dp),
+            /* 顶部留 6：聚焦环的 halo 画在行 bounds 之外，LazyColumn 会裁掉越界内容 */
+            contentPadding = PaddingValues(top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (hits.isEmpty()) {
-                item { T(str(R.string.search_none, q), 12.sp, Modifier.padding(top = 8.dp), color = C.Fg3) }
+                /* 没搜到的时候顺手给一条退路：search_tip 这条文案 1.0.x 就翻译好了，
+                   一直没人用，空结果页原来只有一行「没有匹配」 */
+                item {
+                    Column(Modifier.padding(top = 8.dp)) {
+                        T(str(R.string.search_none, q), 12.sp, color = C.Fg3, maxLines = 1)
+                        Spacer(Modifier.height(6.dp))
+                        T(str(R.string.search_tip), 12.sp, Modifier.width(520.dp), color = C.Fg3, maxLines = 2)
+                    }
+                }
             }
             /* 不截断：这个容器本来就能滚。以前 take(5)，按星标排在第 6 名之后的应用永远点不到 */
             items(hits, key = { it.id }) { a ->
                 SearchRow(a) { Prefs.pushRecent(q); openDetail(a.id) }
             }
         }
+        /* 底部「下面还有 N 个」：列表固定露 7 行，没有这行提示，用户看不出下面还有内容。
+           滚到底就不显示——那时这句话已经没用了。 */
+        val lastVisible by remember(list) {
+            derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+        }
+        val rest = hits.size - lastVisible - 1
+        /* lastVisible < 0 是首帧还没布局完，这时算出来会多 1；宁可不显示也不显示错数 */
+        if (lastVisible >= 0 && rest > 0) {
+            Row(
+                Modifier.at(0, 626).width(596.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Ico(Icons.Down, 13.dp, C.Fg3)
+                Spacer(Modifier.width(6.dp))
+                T(str(R.string.search_more, rest), 12.sp, color = C.Fg3, maxLines = 1)
+            }
+        }
     } else {
-        Column(Modifier.at(0, 132).width(596.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            /* 空输入时左边这一列：有真实的历史就列历史（最后一行清除），没有就列热词。
-               以前这里是固定的 5 个热词配一组写死的「2 分钟前 / 昨天…」，看着像历史、其实不是 */
+        /* 空输入时左边这一列：有真实的历史就列历史（最后一行清除），没有就列热词。
+           以前这里是固定的 5 个热词配一组写死的「2 分钟前 / 昨天…」，看着像历史、其实不是。
+           改成 LazyColumn 是因为「5 条历史 + 清除」一共 6 行（374），原来那个不设高度的
+           Column 会一路顶到下面的提示文案上，两行字压在最后一行记录上。 */
+        LazyColumn(
+            Modifier.at(0, 132).width(596.dp).height(382.dp),
+            contentPadding = PaddingValues(top = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             val recents = Prefs.recents
             if (recents.isEmpty()) {
-                hotWords().take(5).forEach { w ->
+                items(hotWords().take(5)) { w ->
                     KeywordRow(w, str(R.string.search_hot)) { Prefs.pushRecent(w); onQuery(w) }
                 }
             } else {
-                recents.forEach { w ->
+                items(recents) { w ->
                     KeywordRow(w, str(R.string.recent_search)) { Prefs.pushRecent(w); onQuery(w) }
                 }
-                KeywordRow(str(R.string.search_clear_history), null, icon = Icons.Trash) { Prefs.clearRecents() }
+                item {
+                    KeywordRow(str(R.string.search_clear_history), null, icon = Icons.Trash) { Prefs.clearRecents() }
+                }
             }
         }
         T(
             str(R.string.search_kb_tip), 12.sp,
-            Modifier.at(0, 472).width(500.dp), color = C.Fg3,
+            Modifier.at(0, 520).width(500.dp), color = C.Fg3,
         )
     }
 
@@ -2429,7 +2857,8 @@ private fun BoxScope.DetailScreen(
     /* 索引里有新版时，详情页整页都用「最新那一版」的数据：版本号、下载体积、
        版本脉络、安装按钮都跟着变，但签名仍按 catalog 记录的 certSha256 校验 */
     val live = UpdateIndex.effective(app)
-    val apk = remember(live.id, live.version) { pickApk(live) }
+    val choice = remember(live.id, live.version) { chooseApk(live) }
+    val apk = choice.apk
     val job = Installer.jobs[app.id]
     val rel = live.releases.take(4)
     /* 判「有没有更新」必须拿已装版本比目标版本（见 UpdateIndex.needsInstall）：
@@ -2548,7 +2977,7 @@ private fun BoxScope.DetailScreen(
             DetailCta(
                 /* 文案用 catalog 里的原始 app 判「有没有更新」：live 的 version 已经是新版，
                    拿它去比永远相等，会把「更新」误判成「打开」 */
-                text = installLabel(app, installed, job),
+                text = installLabel(app, installed, job, choice.compat),
                 version = live.version,
                 icon = if (installed != null && !updatable) Icons.Play else Icons.Down,
                 progress = (job as? Job.Downloading)?.fraction,
@@ -2556,7 +2985,14 @@ private fun BoxScope.DetailScreen(
                 /* 有任务在跑时把焦点交给下面的取消键：此时点主按钮是无效的
                    （start() 里 busy 会挡掉），焦点停在它上面等于把用户按在那儿 */
                 requester = if (Installer.busy(app.id)) null else handoff.target,
-            ) { installOrOpen(ctx, app) }
+            ) { installOrOpen(ctx, app, choice) }
+
+            /* 没装过且预检就判定装不上：把原因直接写在按钮下面，不用点进去才知道。
+               已装旧版时仍可打开，不在这里显示，避免让用户以为旧版也不能用。 */
+            if (choice.compat != ApkCompat.OK && installed == null) {
+                Spacer(Modifier.height(10.dp))
+                T(compatMessage(choice), 12.sp, color = C.Fg3, maxLines = 2)
+            }
 
             /* 下载/校验/安装中给一个明确的中断出口。没有它，用户点主按钮没反应、
                也不知道怎么停，只能退出详情页 —— 而下载还在后台继续。 */
@@ -4512,6 +4948,13 @@ private fun trimIconOnce(b: ImageBitmap): ImageBitmap {
 /**
  * 纯色占位图（SkyTube 的 banner_default.png 就是一张 #222222 的纯色图）。
  * 这种图当横幅用只会得到一块死黑/死白的卡片，按「没有横幅」处理，退回图标卡。
+ *
+ * **取样必须用最近邻 32×32，不能用 8×8 双线性**（2026-12-14 用户现场报的问题）：
+ * Zangetsu 的 tv_banner 是「大片纯黑 + 左侧圆环 + 一行 ZANGETSU 细字标」，8×8 双线性
+ * 把这行字整片抹平，64 个采样点里只剩一个亮度 1，亮度差 = 1 < 8 → 被当成纯色占位，
+ * 详情页/所有大卡退回图标色卡，而列表缩略图（[AppIcon]）不看这条判据、照常显示横幅 ——
+ * 同一条横幅在列表和详情里长成了两张不同的图。取样点提到 32×32 且不插值后，
+ * 这张横幅的亮度差实测 245，不再误判；真正纯色的占位图（亮度差 0）照旧被判掉。
  */
 private val ART_BLANK = android.util.LruCache<String, Boolean>(120)
 
@@ -4520,8 +4963,9 @@ private fun blankArt(b: ImageBitmap?): Boolean {
     val key = System.identityHashCode(b).toString() + "-" + b.width + "x" + b.height
     ART_BLANK.get(key)?.let { return it }
     val blank = runCatching {
-        val n = 8
-        val bm = Bitmap.createScaledBitmap(b.asAndroidBitmap(), n, n, true)
+        val n = 32
+        /* filter = false（最近邻）：插值会把细笔画和底色先混成一个色，等于又退回旧判据 */
+        val bm = Bitmap.createScaledBitmap(b.asAndroidBitmap(), n, n, false)
         val px = IntArray(n * n)
         bm.getPixels(px, 0, n, 0, 0, n, n)
         var lo = 255
@@ -4629,23 +5073,32 @@ private fun vivid(base: Color, fallbackHue: Float): Color {
    安装状态
    ============================================================ */
 @Composable
-private fun installLabel(app: App, installed: Installed?, job: Job?): String = when {
+private fun installLabel(app: App, installed: Installed?, job: Job?, compat: ApkCompat): String = when {
     job is Job.Held -> str(R.string.action_held)
     job is Job.Downloading -> "${(job.fraction * 100).toInt()}%"
     job == Job.Checking -> str(R.string.job_checking)
     job == Job.Installing -> str(R.string.job_installing)
+    /* 已经装着且不需要更新：先给「打开」，即使索引里的新版装不上也不影响用旧版 */
+    installed != null && !UpdateIndex.needsInstall(app, installed) -> str(R.string.action_open)
+    /* 没装过、或要更新但目标包装不上：在按钮上直接说清楚，不等到下载完 */
+    compat != ApkCompat.OK -> str(R.string.action_unsupported)
     /* 装了旧版、或者本机版本落后于索引里的最新 Release，都算「可更新」 */
-    installed != null && UpdateIndex.needsInstall(app, installed) -> str(R.string.action_update)
-    installed != null -> str(R.string.action_open)
+    installed != null -> str(R.string.action_update)
     else -> str(R.string.hero_install)
 }
 
-private fun installOrOpen(ctx: Context, app: App) {
+private fun installOrOpen(ctx: Context, app: App, choice: ApkChoice) {
     val inst = Device.installedAs(ctx, app)
     /* 已经是最新（含等于索引那一版）就直接打开。以前这里用 `!isNewer(app) && versionCode >=`，
        装完索引版后两个条件一真一假，判断永远落不到 launch 上，于是点一次装一次、永远「有新版本」。 */
-    if (inst != null && !UpdateIndex.needsInstall(app, inst)) launch(ctx, Device.installedPkg(ctx, app) ?: app.pkg)
-    else Installer.start(ctx, app)
+    if (inst != null && !UpdateIndex.needsInstall(app, inst)) {
+        launch(ctx, Device.installedPkg(ctx, app) ?: app.pkg)
+    } else if (choice.compat != ApkCompat.OK) {
+        /* 预检结论直接弹出来：不下载、不问安装权限 */
+        Installer.reportIncompatible(app, choice)
+    } else {
+        Installer.start(ctx, app)
+    }
 }
 
 private data class LocalApp(val pkg: String, val label: String, val version: String?, val icon: ImageBitmap?)

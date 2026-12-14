@@ -85,6 +85,10 @@
     <string name="err_conflict">A cópia instalada foi assinada por outra pessoa. Desinstale-a e instale por aqui.</string>
     <string name="err_storage">Não há espaço suficiente nesta TV.</string>
     <string name="err_incompatible">Este build não funciona nesta TV.</string>
+    <string name="action_unsupported">Não suportado</string>
+    <string name="err_unsupported_android">Este app requer %1$s. Esta TV usa %2$s.</string>
+    <string name="err_unsupported_new">Este build é para %1$s ou anterior. Esta TV usa %2$s.</string>
+    <string name="err_unsupported_abi">Este build é para %1$s. Esta TV suporta %2$s.</string>
     <string name="err_pkg_changed">Nome de pacote diferente: o Android não atualiza no lugar. Desinstale a versão antiga e instale de novo.</string>
     <string name="migrate_title">Esta atualização é outro app</string>
     <string name="migrate_body">O %1$s mudou de nome de pacote (%2$s → %3$s). O Android não atualiza entre pacotes diferentes, então é preciso desinstalar a versão antiga primeiro.</string>
@@ -121,6 +125,10 @@
     <string name="row_tv_sub">apps com arte de TV</string>
     <string name="row_recent">Atualizados há pouco</string>
     <string name="row_recent_sub">novos releases no GitHub</string>
+    <string name="topic_badge">Temas</string>
+    <string name="topic_sub">%1$d apps · seleção</string>
+    <string name="row_topics">Coleções</string>
+    <string name="row_topics_sub">seleção à mão</string>
     <string name="shelf_all">Ver tudo</string>
     <string name="shelf_sub">%1$d em destaque</string>
     <string name="row_starred">Com mais estrelas</string>
@@ -158,6 +166,7 @@
     <string name="search_try">Tentar</string>
     <string name="search_clear">Limpar</string>
     <string name="search_none">Nenhum app corresponde a “%1$s”</string>
+    <string name="search_more">Mais %1$d abaixo</string>
     <plurals name="search_results">
         <item quantity="one">%1$d app para “%2$s”</item>
         <item quantity="other">%1$d apps para “%2$s”</item>

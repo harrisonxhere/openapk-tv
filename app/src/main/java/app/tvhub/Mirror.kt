@@ -201,7 +201,10 @@ object Mirror {
         val out = withData.sortedByDescending { it.second }.map { it.first } + noData + cooled
         if (!loggedOrder) {
             loggedOrder = true
-            android.util.Log.i("Mirror", "score order: ${withData.sortedByDescending { it.second }}")
+            android.util.Log.i(
+                "Mirror", "score order: ${withData.sortedByDescending { it.second }} " +
+                    "noData=$noData cooled=$cooled",
+            )
         }
         return out
     }

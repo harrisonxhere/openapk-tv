@@ -1,0 +1,291 @@
+{
+  "version": 1,
+  "topics": [
+    {
+      "id": "new-tv",
+      "name": {
+        "zh": "新机必备",
+        "zh-TW": "新機必備",
+        "en": "New TV starter pack",
+        "es": "Imprescindibles para tu TV",
+        "pt": "Essenciais para TV nova",
+        "ru": "Базовый набор для ТВ",
+        "id": "Paket wajib TV baru",
+        "hi": "नई टीवी के लिए ज़रूरी ऐप",
+        "de": "Startpaket für den TV",
+        "fr": "Pack indispensable pour TV",
+        "ja": "新しいテレビの必需品",
+        "ko": "새 TV 필수 앱",
+        "it": "Pacchetto essenziale per la TV"
+      },
+      "blurb": {
+        "zh": "刚拆箱的电视先装这六款：换掉原厂桌面、YouTube 去广告、本地片源和网页都能打开。",
+        "zh-TW": "剛拆箱的電視先裝這六款：換掉原廠桌面、YouTube 去廣告、本機片源和網頁都能打開。",
+        "en": "A fresh TV needs six apps: clean launcher, ad-free YouTube, local player, browser, file transfer.",
+        "es": "Seis apps para estrenar la TV: launcher limpio, YouTube sin anuncios, player local, navegador, archivos.",
+        "pt": "Seis apps para estrear a TV: launcher limpo, YouTube sem anúncios, player local, navegador, arquivos.",
+        "ru": "Шесть приложений для новой ТВ: чистый лончер, YouTube без рекламы, плеер, браузер, файлы.",
+        "id": "Enam aplikasi untuk TV baru: launcher bersih, YouTube tanpa iklan, pemutar lokal, browser, file.",
+        "hi": "नई टीवी के लिए छह ऐप: साफ़ लॉन्चर, बिना विज्ञापन YouTube, लोकल प्लेयर, ब्राउज़र, फ़ाइल।",
+        "de": "Sechs Apps für einen neuen TV: sauberer Launcher, YouTube ohne Werbung, Player, Browser, Dateien.",
+        "fr": "Six applis pour une TV neuve : lanceur propre, YouTube sans pub, lecteur local, navigateur, fichiers.",
+        "ja": "新しいテレビに入れる6本：ランチャー置き換え、広告なしYouTube、ローカル再生、ブラウザ、ファイル転送。",
+        "ko": "새 TV용 여섯 앱: 런처 교체, 광고 없는 YouTube, 로컬 재생, 브라우저, 파일 전송.",
+        "it": "Sei app per una TV nuova: launcher pulito, YouTube senza pubblicità, player locale, browser, file."
+      },
+      "apps": [
+        {
+          "id": "pengchujin-aerial-tv",
+          "why": {
+            "zh": "换掉原厂桌面：没有推荐位和广告，开机就是自己的应用",
+            "zh-TW": "換掉原廠桌面：沒有推薦位和廣告，開機就是自己的應用",
+            "en": "Replaces the stock launcher: no promo rows, no ads",
+            "es": "Sustituye el launcher original: sin filas promocionadas ni anuncios",
+            "pt": "Substitui o launcher original: sem linhas de propaganda e sem anúncios",
+            "ru": "Заменяет штатный лончер: без рекламных строк и баннеров",
+            "id": "Menggantikan launcher bawaan: tanpa baris promosi dan iklan",
+            "hi": "स्टॉक लॉन्चर की जगह: कोई प्रोमो पंक्ति नहीं, कोई विज्ञापन नहीं",
+            "de": "Ersetzt den Werks-Launcher: keine Werbezeilen, keine Anzeigen",
+            "fr": "Remplace le lanceur d'origine : sans lignes promo ni publicités",
+            "ja": "純正ランチャーを置き換え：おすすめ欄も広告もなし",
+            "ko": "기본 런처를 교체: 추천 줄과 광고 없음",
+            "it": "Sostituisce il launcher originale: niente righe promo né pubblicità"
+          }
+        },
+        {
+          "id": "yuliskov-smarttube",
+          "why": {
+            "zh": "YouTube 无广告，还能跳过赞助片段",
+            "zh-TW": "YouTube 無廣告，還能跳過贊助片段",
+            "en": "YouTube without ads, and sponsor segments skipped",
+            "es": "YouTube sin anuncios y con los patrocinios saltados",
+            "pt": "YouTube sem anúncios e com patrocínios pulados",
+            "ru": "YouTube без рекламы, спонсорские вставки пропускаются",
+            "id": "YouTube tanpa iklan, segmen sponsor dilewati",
+            "hi": "बिना विज्ञापन YouTube, स्पॉन्सर हिस्से छूट जाते हैं",
+            "de": "YouTube ohne Werbung, Sponsorenblöcke werden übersprungen",
+            "fr": "YouTube sans pub, segments sponsorisés ignorés",
+            "ja": "YouTube を広告なしで、スポンサー区間も自動スキップ",
+            "ko": "광고 없는 YouTube, 스폰서 구간 자동 건너뛰기",
+            "it": "YouTube senza pubblicità e con gli sponsor saltati"
+          }
+        },
+        {
+          "id": "anilbeesetti-nextplayer",
+          "why": {
+            "zh": "本地视频直接播，遥控器就能操作",
+            "zh-TW": "本機影片直接播，遙控器就能操作",
+            "en": "Plays local video files straight from a remote",
+            "es": "Reproduce vídeos locales directamente con el mando",
+            "pt": "Reproduz vídeos locais direto pelo controle",
+            "ru": "Играет локальные видео, управление с пульта",
+            "id": "Memutar video lokal langsung dari remote",
+            "hi": "लोकल वीडियो सीधे रिमोट से चलाएँ",
+            "de": "Spielt lokale Videos direkt per Fernbedienung",
+            "fr": "Lit les vidéos locales directement à la télécommande",
+            "ja": "ローカル動画をリモコンだけで再生",
+            "ko": "로컬 영상을 리모컨만으로 재생",
+            "it": "Riproduce video locali direttamente col telecomando"
+          }
+        },
+        {
+          "id": "truefedex-tv-bro",
+          "why": {
+            "zh": "电视上少数能用的浏览器，遥控器操作顺手",
+            "zh-TW": "電視上少數能用的瀏覽器，遙控器操作順手",
+            "en": "One of the few browsers that works with a TV remote",
+            "es": "Uno de los pocos navegadores que funcionan con el mando",
+            "pt": "Um dos poucos navegadores que funcionam no controle",
+            "ru": "Один из немногих браузеров, удобных с пульта",
+            "id": "Salah satu dari sedikit browser yang enak dipakai dengan remote",
+            "hi": "टीवी रिमोट के साथ चलने वाले गिने-चुने ब्राउज़र में से एक",
+            "de": "Einer der wenigen Browser, die mit der TV-Fernbedienung gehen",
+            "fr": "L'un des rares navigateurs utilisables à la télécommande",
+            "ja": "テレビのリモコンで使える数少ないブラウザ",
+            "ko": "TV 리모컨으로 쓸 수 있는 몇 안 되는 브라우저",
+            "it": "Uno dei pochi browser utilizzabili col telecomando"
+          }
+        },
+        {
+          "id": "localsend-localsend",
+          "why": {
+            "zh": "手机里的文件传到电视，不用数据线",
+            "zh-TW": "手機裡的檔案傳到電視，不用傳輸線",
+            "en": "Send files from your phone to the TV, no cable",
+            "es": "Envía archivos del móvil a la TV sin cable",
+            "pt": "Envie arquivos do celular para a TV sem cabo",
+            "ru": "Передаёт файлы с телефона на ТВ без кабеля",
+            "id": "Kirim file dari ponsel ke TV tanpa kabel",
+            "hi": "फ़ोन से टीवी पर फ़ाइल भेजें, केबल की ज़रूरत नहीं",
+            "de": "Dateien vom Handy auf den TV schicken, ohne Kabel",
+            "fr": "Envoie les fichiers du téléphone vers la TV, sans câble",
+            "ja": "スマホのファイルをケーブルなしでテレビへ",
+            "ko": "케이블 없이 폰 파일을 TV로 전송",
+            "it": "Invia i file dal telefono alla TV senza cavo"
+          }
+        },
+        {
+          "id": "metrolistgroup-metrolist",
+          "why": {
+            "zh": "本地音乐在大屏上放，界面为遥控器做成",
+            "zh-TW": "本機音樂在大螢幕上播，介面為遙控器設計",
+            "en": "Local music on the big screen, built for a remote",
+            "es": "Música local en pantalla grande, pensada para el mando",
+            "pt": "Música local na tela grande, feita para o controle",
+            "ru": "Локальная музыка на большом экране, под пульт",
+            "id": "Musik lokal di layar besar, dibuat untuk remote",
+            "hi": "बड़ी स्क्रीन पर लोकल संगीत, रिमोट के लिए बना",
+            "de": "Lokale Musik auf dem großen Bildschirm, für die Fernbedienung gebaut",
+            "fr": "Musique locale sur grand écran, pensée pour la télécommande",
+            "ja": "ローカル音楽を大画面で、リモコン向けの画面",
+            "ko": "큰 화면으로 듣는 로컬 음악, 리모컨에 맞춘 UI",
+            "it": "Musica locale sul grande schermo, pensata per il telecomando"
+          }
+        }
+      ]
+    },
+    {
+      "id": "play-games",
+      "name": {
+        "zh": "电视当游戏机",
+        "zh-TW": "電視當遊戲機",
+        "en": "TV as a console",
+        "es": "La TV como consola",
+        "pt": "A TV como console",
+        "ru": "ТВ как игровая приставка",
+        "id": "TV jadi konsol game",
+        "hi": "टीवी को गेम कंसोल बनाएँ",
+        "de": "TV als Spielkonsole",
+        "fr": "La TV en console de jeu",
+        "ja": "テレビをゲーム機に",
+        "ko": "TV를 게임기로",
+        "it": "La TV come console"
+      },
+      "blurb": {
+        "zh": "电视跑不动 3A，也没有触屏。配一只手柄，剩下三条路：串流、模拟器、开源游戏。",
+        "zh-TW": "電視跑不動 3A，也沒有觸控螢幕。配一支手把，剩下三條路：串流、模擬器、開源遊戲。",
+        "en": "No GPU and no touchscreen. Pair a controller, then pick: streaming, emulation, or open-source games.",
+        "es": "Sin GPU ni pantalla táctil. Conecta un mando y elige: streaming, emulación o juegos libres.",
+        "pt": "Sem GPU e sem tela sensível. Conecte um controle e escolha: streaming, emulação ou jogos livres.",
+        "ru": "Нет GPU и сенсорного экрана. Геймпад, потом выбирайте: стриминг, эмуляция, открытый код.",
+        "id": "Tanpa GPU dan layar sentuh. Sambungkan stik, lalu pilih: streaming, emulasi, atau open source.",
+        "hi": "न GPU, न टचस्क्रीन। गेमपैड जोड़ें, फिर चुनें: स्ट्रीमिंग, एमुलेशन या ओपन-सोर्स।",
+        "de": "Kein GPU, kein Touchscreen. Controller anstecken, dann wählen: Streaming, Emulation, Open Source.",
+        "fr": "Ni GPU ni écran tactile. Une manette, puis choisir : streaming, émulation, jeux libres.",
+        "ja": "GPUもタッチもない。パッドを挿して、ストリーミング・エミュ・オープンソースから選ぶ。",
+        "ko": "GPU도 터치도 없다. 패드를 연결해 스트리밍, 에뮬레이션, 오픈소스 중 고르세요.",
+        "it": "Niente GPU né touchscreen. Collegate un controller, poi scegliete: streaming, emulazione, open source."
+      },
+      "apps": [
+        {
+          "id": "moonlight-stream-moonlight-android",
+          "why": {
+            "zh": "电脑上的游戏串到电视，电视不必有独显",
+            "zh-TW": "電腦上的遊戲串到電視，電視不必有獨顯",
+            "en": "Streams games from your PC; the TV needs no GPU",
+            "es": "Juega en la TV los juegos del PC, sin GPU en el televisor",
+            "pt": "Jogue na TV os jogos do PC, sem GPU no televisor",
+            "ru": "Игры с ПК на телевизоре, без видеокарты в ТВ",
+            "id": "Streaming game PC ke TV, TV tak perlu GPU",
+            "hi": "PC के गेम TV पर, टीवी में GPU की ज़रूरत नहीं",
+            "de": "Spiele vom PC auf den TV streamen, ohne GPU im Fernseher",
+            "fr": "Les jeux du PC sur la TV, sans GPU dans le téléviseur",
+            "ja": "PCのゲームをテレビへ。テレビにGPUは不要",
+            "ko": "PC 게임을 TV로. TV에 GPU 필요 없음",
+            "it": "I giochi del PC sulla TV, senza GPU nel televisore"
+          }
+        },
+        {
+          "id": "swordfish90-lemuroid",
+          "why": {
+            "zh": "一个 App 从 GB 覆盖到 PSP，插手柄读 ROM 就能玩",
+            "zh-TW": "一個 App 從 GB 涵蓋到 PSP，插手把讀 ROM 就能玩",
+            "en": "One app from Game Boy to PSP: plug in a pad, load ROMs",
+            "es": "Una app de Game Boy a PSP: conecta el mando y carga ROMs",
+            "pt": "Um app do Game Boy ao PSP: conecte o controle e carregue ROMs",
+            "ru": "Одно приложение от Game Boy до PSP: геймпад и ROM-файлы",
+            "id": "Satu aplikasi dari Game Boy sampai PSP: colok stik, muat ROM",
+            "hi": "Game Boy से PSP तक एक ही ऐप: गेमपैड लगाइए, ROM चलाइए",
+            "de": "Eine App von Game Boy bis PSP: Controller anstecken, ROMs laden",
+            "fr": "Une appli de la Game Boy à la PSP : manette branchée, ROMs chargées",
+            "ja": "ゲームボーイからPSPまで1本。パッドを挿してROMを読むだけ",
+            "ko": "게임보이부터 PSP까지 한 앱. 패드 꽂고 ROM만 넣으면 끝",
+            "it": "Un'app dal Game Boy al PSP: controller collegato e ROM caricate"
+          }
+        },
+        {
+          "id": "flyinghead-flycast",
+          "why": {
+            "zh": "Dreamcast 与街机 Naomi，1998 年街机画质的顶点",
+            "zh-TW": "Dreamcast 與街機 Naomi，1998 年街機畫質的頂點",
+            "en": "Dreamcast and Naomi arcade: the 1998 peak of arcade visuals",
+            "es": "Dreamcast y recreativas Naomi: el techo gráfico de 1998",
+            "pt": "Dreamcast e arcade Naomi: o topo gráfico de 1998",
+            "ru": "Dreamcast и автоматы Naomi: пик аркадной графики 1998-го",
+            "id": "Dreamcast dan arcade Naomi: puncak grafis arcade 1998",
+            "hi": "Dreamcast और Naomi आर्केड: 1998 के ग्राफ़िक्स का शिखर",
+            "de": "Dreamcast und Naomi-Automaten: der Grafikgipfel von 1998",
+            "fr": "Dreamcast et bornes Naomi : le sommet graphique de 1998",
+            "ja": "DreamcastとNaomi基板。1998年のアーケード画質の頂点",
+            "ko": "드림캐스트와 Naomi 아케이드, 1998년 아케이드 그래픽의 정점",
+            "it": "Dreamcast e cabinati Naomi: il picco grafico del 1998"
+          }
+        },
+        {
+          "id": "thextech-thextech",
+          "why": {
+            "zh": "开源马里奥引擎，装完自带关卡，不用另找 ROM",
+            "zh-TW": "開源瑪利歐引擎，裝完自帶關卡，不用另找 ROM",
+            "en": "Open-source Mario engine with levels included, no ROM hunting",
+            "es": "Motor de Mario libre con niveles incluidos, sin buscar ROMs",
+            "pt": "Engine de Mario livre com fases inclusas, sem caçar ROMs",
+            "ru": "Открытый движок Mario со встроенными уровнями, ROM не нужен",
+            "id": "Engine Mario open source dengan level bawaan, tanpa cari ROM",
+            "hi": "ओपन-सोर्स मारियो इंजन, लेवल साथ में — ROM ढूँढ़ने की ज़रूरत नहीं",
+            "de": "Open-Source-Mario-Engine mit Levels an Bord, kein ROM-Suchen",
+            "fr": "Moteur Mario libre avec niveaux inclus, sans chercher de ROM",
+            "ja": "オープンソースのマリオエンジン。ステージ同梱でROM探し不要",
+            "ko": "오픈소스 마리오 엔진, 스테이지 내장이라 ROM 찾을 필요 없음",
+            "it": "Motore Mario open source con livelli inclusi, niente ROM da cercare"
+          }
+        },
+        {
+          "id": "supertuxkart-stk-code",
+          "why": {
+            "zh": "开源卡丁车，本地分屏能和朋友对撞",
+            "zh-TW": "開源卡丁車，本機分割畫面能和朋友對撞",
+            "en": "Open-source kart racer with local split-screen",
+            "es": "Karts de código abierto con pantalla dividida local",
+            "pt": "Corrida de kart livre com tela dividida local",
+            "ru": "Открытые гонки на картах, сплитскрин на двоих",
+            "id": "Balapan kart open source dengan layar terbagi lokal",
+            "hi": "ओपन-सोर्स कार्ट रेस, स्थानीय स्प्लिट-स्क्रीन के साथ",
+            "de": "Open-Source-Kartrennen mit lokalem Splitscreen",
+            "fr": "Course de kart libre avec écran partagé local",
+            "ja": "オープンソースのカートレース。ローカル分割画面で対戦",
+            "ko": "오픈소스 카트 레이싱, 로컬 분할 화면 대전",
+            "it": "Kart open source con schermo diviso locale"
+          }
+        },
+        {
+          "id": "diasurgical-devilutionx",
+          "why": {
+            "zh": "暗黑破坏神 1 完整移植，需自备原版数据文件",
+            "zh-TW": "暗黑破壞神 1 完整移植，需自備原版資料檔",
+            "en": "The full Diablo port; bring your own game data",
+            "es": "El port completo de Diablo; necesitas los datos originales",
+            "pt": "O port completo de Diablo; traga os dados originais",
+            "ru": "Полный порт Diablo; нужны файлы оригинальной игры",
+            "id": "Port lengkap Diablo; bawa sendiri data gim aslinya",
+            "hi": "Diablo का पूरा पोर्ट; असली गेम डेटा खुद लाना होगा",
+            "de": "Der komplette Diablo-Port; Originalspieldaten nötig",
+            "fr": "Le port complet de Diablo ; fichiers du jeu original requis",
+            "ja": "Diablo完全移植。元のゲームデータは各自で用意",
+            "ko": "디아블로 완전 이식. 원본 게임 데이터는 직접 준비",
+            "it": "Il port completo di Diablo; servono i dati originali"
+          }
+        }
+      ]
+    }
+  ]
+}

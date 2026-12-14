@@ -44,8 +44,10 @@
 3. **设计坐标** 界面按 **1280×720 设计稿**写死 dp，`DesignCanvas` 会用 `LocalDensity` 整体缩放
    （1080p 电视 960×540dp → 缩放 0.75）。位置一律用 `Modifier.at(x, y)`（= `offset(x.dp, y.dp)`），
    **不要**在视图内部再引入自适应布局；滚动容器只允许出现在四处：首页 `HomeScreen` 的 `LazyColumn`、
-   `RoomScreen` 的 `LazyVerticalGrid`、`MineScreen` 的 `LazyColumn`、搜索结果的 `LazyColumn`，
-   别处加滚动会破坏设计稿的整屏构图。滚动容器顶部要留 12dp `contentPadding` 给聚焦环的 halo。
+   `RoomScreen` 的 `LazyVerticalGrid`、`MineScreen` 的 `LazyColumn`、搜索页的两处 `LazyColumn`
+   （结果列表 + 空输入时的热词 / 历史），别处加滚动会破坏设计稿的整屏构图。
+   滚动容器顶部要留 `contentPadding` 给聚焦环的 halo：首页 12dp（主推卡的环更大），搜索页 6dp
+   （行 60 高、halo 含 gap 只有 5.5dp）。**这 6dp 要算进容器高度**，否则最后一行会被裁掉一条边。
    画布只吃**安全区**（`WindowInsets.systemBars ∪ displayCutout`），墙纸 `Wall` 仍铺满整块物理屏幕：
    TV 的 insets 恒为 0（不受影响），手机贴高时顶栏/齿轮不再落进状态栏的触摸带。IME 不算进安全区，
    否则软键盘一弹整屏构图会跳。
@@ -151,7 +153,7 @@ openapk-tv/
 | 文件 | 行数 | 职责 |
 |---|---|---|
 | `MainActivity.kt` | 73 | 唯一 Activity。初始化顺序固定：`Prefs.init` → `L.init` → `Images.init`（顺序错了语言/主题会失效） |
-| `Data.kt` | 1075 | `Catalog`（读 assets/catalog.json，`visible` / `homeFeed` / `recentUpdates()`）、`App`/`Apk` 模型、`pickApk()` ABI 选择、`L`+`str()` 本地化、`Fmt` 格式化、`Images` 内存+磁盘图片缓存、`Warm` 图片预热、`Device` 已安装列表、`Prefs` 偏好（主题 深/暖/浅 / 语言 / 下载源 / 显示网络工具 / 搜索历史） |
+| `Data.kt` | 1075 | `Catalog`（读 assets/catalog.json，`visible` / `homeFeed` / `recentUpdates()`）、`App`/`Apk` 模型、`chooseApk()` 安装前兼容性预检（`pickApk()` 是其 `.apk` 包装）、`L`+`str()` 本地化、`Fmt` 格式化、`Images` 内存+磁盘图片缓存、`Warm` 图片预热、`Device` 已安装列表、`Prefs` 偏好（主题 深/暖/浅 / 语言 / 下载源 / 显示网络工具 / 搜索历史） |
 | `Ui.kt` | 571 | 设计系统层：`DesignCanvas` 坐标系、`C` 颜色令牌、`Wall` 背景、`T` 字体、`Icons` 24×24 自绘图标、`Focusable`、`Modifier.ring`、`cardShadow`、`RoundBtn`、`GlassPill`、`Ring` |
 | `Screens.kt` | 4142 | 根组合 `TvHub()` + `TopBar`（含更新角标）+ 8 个视图 + 全部子部件 + 图片渲染工具（`art` / `MaskedArt` / `edgeColors` / `vivid` / `wallTints`）；`installedApps()` 是「我的应用」页和顶栏角标共用的取数 |
 | `Installer.kt` | 706 | 下载 → `PackageInstaller` 会话写入 → 结果 `BroadcastReceiver` → 状态机（`Job`）；`checkSignature()` 的两道预检把结果写成 `Job.Held`，详情页再用 `JobDialog` 解释原因并给「先卸载再装 / 仍然尝试」；`uninstallThenInstall()` 走系统卸载界面（`ACTION_DELETE`）+ 监听 `ACTION_PACKAGE_REMOVED` 续装；`startSelfUpdate()` 是自更新入口，跳过签名比对 |
@@ -338,6 +340,10 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
 28. **搜索**：`matches()` 的范围 = 名称 + 仓库 + 作者 + 分类名 + **`Summaries.text()`** + note / desc，
     空格分开的词都要命中。简介快照是中文搜索的主要来源，去掉它「弹幕」「投屏」就都搜不到。
     `remember` 的 key 要带 `L.rev` 和 `Summaries.epoch`。结果列表**不截断**（以前 `take(5)`）。
+    列表底边固定在 618（`132 + 486` = 6 顶部呼吸位 + 7 行），下面一行「↓ 下面还有 N 个结果」，
+    N = `hits.size - 1 - lastVisibleIndex`，滚到底自动消失。7 行是这套行高能放满的整数行，
+    别把高度改小——改回 330 就只剩 4 行半，也看不出还能往下滚（`DECISIONS.md` §80）。
+    换关键词要 `scrollToItem(0)`，否则沿用上一次的滚动偏移，新词看着像「没搜到」。
     历史 `Prefs.recents` 只在「选了某个词」或「从结果点进详情」时记，逐字母输入的中间态不记。
 29. **小字号下限 12sp**：`Screens.kt` 里 ≤ 11sp 的说明文字已全部抬到 12sp（1080p 画布缩放 0.75，
     实际约 9sp）。唯一例外是顶栏角标里的数字（11sp）。再加文字不要低于 12sp。
@@ -375,6 +381,70 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
     `workers/app.ts`，跟网站同域名（`openapktv.com`）同一次 `npm run deploy` 上线；
     白名单含 raw/api/codeload/objects + CSP 摘除 + 跳转改写，与 `/img`（访客图片中转，
     只认图片域名、有缩放缓存）各管一条链路。限流耗尽仍由 `fetch_tree` 自动降级 codeload。
+
+35. **人工专题只有一份源，落在 catalog 根级 `topics`**（2026-12-13）。源文件
+    `data/topics.json`（标题 / 导语 / 每款一句话理由，13 语键用 **zh、pt**，与网站
+    `locales.ts`、简介快照的 `LOCALES` 同一套），改完跑 `python tools/apply_topics.py`
+    注入两份 `catalog.json`（TV assets + web data），不要手改 5MB 的 JSON。
+    **应用内的 `topics` 是 GitHub 仓库标签，根级的才是专题**，同名字段不同层。
+    客户端 `Topic` 只依赖 id：目录里没有的 id 静默跳过，所以专题可以引用还没入库的应用名
+    之外的任何现有条目，但别引用不存在的。
+    远程快照**缺 `topics` 键**时保留内置专题（旧快照/第三方裁字段不能把专题清空）；
+    显式空数组才清空。`BinCache.FORMAT` 已因专题升到 7 —— 再改 `Topic` 字段要再 +1。
+
+37. **`blankArt()` 取样必须是 32×32 最近邻，别退回 8×8 双线性**（2026-12-14 用户现场报）。
+    判据是「横幅缩到网格后最小/最大亮度差 < 8 → 纯色占位」。8×8 双线性会把「大片纯黑 +
+    一行细字标」这类真实横幅整片抹平（Zangetsu 的 `tv_banner` 只剩差 1），详情页与主推/
+    专题/最近更新/分类全部退回 `NameCard`（图标色卡），而列表缩略图 `AppIcon` **不查**这条
+    判据、照常显示横幅 —— 同一张图在两处长成两张，被当成 bug 报上来。改 32×32 +
+    `filter = false` 后同图实测差 245；真占位（SkyTube `banner_default.png` #222）仍是 0。
+    `AppIcon` 至今不查 blankArt：真·纯色横幅在列表里仍是一块平色（详情是图标卡），
+    要对齐就在那里也回退图标。
+
+38. **单个应用补「配图」走 overlay，别手改 catalog.json**（2026-12-14）。把图放
+    `art/apps/<app-id>/shot-N.jpg|png`（N 从 1 起，**文件名自然序 = 详情页显示顺序**，
+    用户给图的先后就按 1、2、3 排），再 `python tools/apply_overlay.py`：URL 写成
+    `<repo>/main/art/apps/<id>/shot-N.ext` 并打 `artSrc: "overlay"`，`fetch_art.py` 见标记跳过。
+    单张 **≤ 600 KB**（脚本会给警告）：统一转 1600×900 JPEG q86 足够，详情页只按 720 宽解码。
+    上限 `take(5)`；3 张 16:9 铺得下不滚，再多就横向滚。**URL 没 push 就是 404**，
+    模拟器又不通外网 —— 本地核验只能按 `cache/img/<sha1(url)>` 塞设备缓存
+    （`adb shell` 的 pty 会把二进制 stdin 截断，用 base64 分块 + `base64 -d` 再 sha1sum 对）。
+    改完跑一次 `openapk-web/scripts/sync-data.mjs`，网站那份 catalog 才跟上。
+
+36. **专题期数会涨，首页是横向货架而不是单张通栏**（2026-12-13，第二期上线时改）。加一期
+    只改 `data/topics.json` 再跑注入脚本（加一期不用动 `Screens.kt`）：首页专题区是
+    `LazyRow`，卡 566×148。**滚动容器会在自己的 bounds 处裁掉越界内容**，而聚焦环画在
+    卡片外面（gap 2 + 环 2 + halo 7，再乘 1.012 放大 ≈ 横向 12.5dp），所以行要比内容宽：
+    `BoxWithConstraints(contentAlignment = Center)` + `requiredWidth(maxWidth + 28dp)` +
+    `contentPadding horizontal 14dp`（居中各探 14，内容仍从 0 起）。首页 `LazyColumn`
+    同理 `at(-16) + requiredWidth(1184) + padding 16`。
+    **两个必须**：① 用 `requiredWidth`，`width()` 会被父级 maxWidth 夹回，内容缩水、行变可滚，
+    选中一卡会把另一张推出视口（用户报过）；② 不要用 `offset` 挪行 —— 这里实测被叠加成
+    2×room，整行左移 14dp，用居中摆放。改完用 `positionInRoot` 核一遍坐标。
+    **最近更新行高 148（用户 2026-12-14 先抬 172 对齐专题卡、当天又要求「恢复原来高度」）**：
+    `WideCard` 是「图 + 8 间距 + 名 16.25」，148 行只给图 123.75，卡面比专题卡 148 矮 24.25dp ——
+    这是用户明确选的那口气，别单方面再抬。`WideCard` 的图 `weight(1f)` 吃父行剩余高，
+    **改这行行高就等于改卡面高**，也别往行里加 padding。分类栏 148 行 + 16:9 图（121）。
+    卡尺寸（2026-12-14 用户定）：**566×148 = 两张最近更新卡（273×2）夹 20 间距**。行内容宽
+    1152（1184 − padding 32），4 卡时 (1152−60)/4 = 273，改最近更新卡数要重算。**别把
+    padding 扣两遍**（算出 1120 → 550 会让右沿短 32dp，实测报过）。
+    卡内布局（第二版，2026-12-14）：**左 236dp 封面 + 右实心信息面板**，不再整张横幅压字。
+    面板内自下而上：眉标 11sp（`topic_sub`，别再放「专题」胶囊，行标题已经写了）、
+    标题 24sp、导语 12sp 两行、底部 20dp 小图标一排（`MiniIcon`，最多 8 个 + `+N`）。
+    **首页专题行头 = 标题 + 4 字副标「精选合集」**（2026-12-14 用户最终口径：先删副标、
+    当天又要求加回来）。`SectionHead(str(row_topics), str(row_topics_sub))`，副标参数可空；
+    别再写回「编辑挑的，每款一句理由」那种复述卡面导语的长句，中文 10 字以内。
+    `row_topics_sub` 13 语都在，非中文只留「手挑/精选」的形容词（en `hand-picked`），
+    不加 collection 之类的名词，免得和行标题重复。
+    眉标文案是「N 款 · **精选**」（`topic_sub`），不是「编辑精选」—— 用户 2026-12-14 改的口径，
+    专题页 `SubHead` 同一份键。
+    面板是实心色，导语吃满可用宽即可，**不再需要 0.68f 那种让位比例**（那是老版为避开
+    横幅亮区）。焦点态整块面板反色（HiBg/HiFg），封面不动。148 高只够这些，再加一行就溢出。
+    导语两行预算：中文 ≤ 43 字、拉丁 ≤ 105 字符（日文 ≤ 54、韩文 ≤ 50 字），超了会被
+    `maxLines = 2` 截成省略号。`featuredTopic` 已删。
+    **首页行序：0 主推 → 1 专题（有专题时）→ 2 最近更新 → 3+i 分类**（2026-12-14 用户
+    连换两次后定回这一序）。行号用 `topicRow = 1` / `recentRow = if (topics.isNotEmpty()) 2 else 1` /
+    `shelfBase = if (topics.isNotEmpty()) 3 else 2`，别写死 —— 专题在离线旧目录下可以没有。
 
 ---
 

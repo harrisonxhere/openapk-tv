@@ -85,6 +85,10 @@
     <string name="err_conflict">इंस्टॉल की गई कॉपी किसी और ने साइन की है। पहले उसे अनइंस्टॉल करें, फिर यहाँ से इंस्टॉल करें।</string>
     <string name="err_storage">इस टीवी में जगह कम है।</string>
     <string name="err_incompatible">यह बिल्ड इस टीवी पर नहीं चलता।</string>
+    <string name="action_unsupported">असमर्थित</string>
+    <string name="err_unsupported_android">यह ऐप %1$s चाहता है। यह टीवी %2$s पर चलता है।</string>
+    <string name="err_unsupported_new">यह बिल्ड %1$s या पुराने के लिए है। यह टीवी %2$s पर चलता है।</string>
+    <string name="err_unsupported_abi">यह बिल्ड %1$s के लिए है। यह टीवी %2$s का समर्थन करता है।</string>
     <string name="err_pkg_changed">पैकेज नाम अलग है — Android जगह पर अपडेट नहीं करता। पुराना वर्ज़न अनइंस्टॉल करके फिर इंस्टॉल करें।</string>
     <string name="migrate_title">यह अपडेट दूसरा ऐप है</string>
     <string name="migrate_body">%1$s ने पैकेज नाम बदल दिया है (%2$s → %3$s)। Android अलग पैकेज पर अपडेट नहीं कर सकता, इसलिए पुराना बिल्ड पहले अनइंस्टॉल करना होगा।</string>
@@ -121,6 +125,10 @@
     <string name="row_tv_sub">टीवी ग्राफ़िक्स वाले ऐप</string>
     <string name="row_recent">हाल में अपडेट</string>
     <string name="row_recent_sub">GitHub पर नई रिलीज़</string>
+    <string name="topic_badge">विषय</string>
+    <string name="topic_sub">%1$d ऐप · चयन</string>
+    <string name="row_topics">संग्रह</string>
+    <string name="row_topics_sub">हाथ से चुने</string>
     <string name="shelf_all">सभी देखें</string>
     <string name="shelf_sub">%1$d चुनिंदा</string>
     <string name="row_starred">सबसे ज़्यादा स्टार</string>
@@ -158,6 +166,7 @@
     <string name="search_try">आज़माएँ</string>
     <string name="search_clear">मिटाएँ</string>
     <string name="search_none">“%1$s” से कोई ऐप नहीं मिला</string>
+    <string name="search_more">नीचे %1$d और</string>
     <plurals name="search_results">
         <item quantity="one">“%2$s” के लिए %1$d ऐप</item>
         <item quantity="other">“%2$s” के लिए %1$d ऐप</item>

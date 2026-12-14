@@ -85,6 +85,10 @@
     <string name="err_conflict">Установленная копия подписана другим человеком. Сначала удалите её, затем установите отсюда.</string>
     <string name="err_storage">На телевизоре не хватает места.</string>
     <string name="err_incompatible">Эта сборка не работает на этом телевизоре.</string>
+    <string name="action_unsupported">Не поддерживается</string>
+    <string name="err_unsupported_android">Приложению нужен %1$s. На этом ТВ установлен %2$s.</string>
+    <string name="err_unsupported_new">Эта сборка для %1$s или старше. На этом ТВ установлен %2$s.</string>
+    <string name="err_unsupported_abi">Эта сборка для %1$s. Этот ТВ поддерживает %2$s.</string>
     <string name="err_pkg_changed">Другое имя пакета — Android не обновляет поверх. Удалите старую версию и установите заново.</string>
     <string name="migrate_title">Это обновление — другое приложение</string>
     <string name="migrate_body">%1$s сменило имя пакета (%2$s → %3$s). Android не обновляет между разными пакетами, поэтому старую сборку нужно сначала удалить.</string>
@@ -121,6 +125,10 @@
     <string name="row_tv_sub">приложения с ТВ-графикой</string>
     <string name="row_recent">Недавно обновлённые</string>
     <string name="row_recent_sub">новые релизы на GitHub</string>
+    <string name="topic_badge">Подборки</string>
+    <string name="topic_sub">%1$d приложений · подборка</string>
+    <string name="row_topics">Подборки</string>
+    <string name="row_topics_sub">отобрано вручную</string>
     <string name="shelf_all">Показать все</string>
     <string name="shelf_sub">%1$d в подборке</string>
     <string name="row_starred">Больше всего звёзд</string>
@@ -160,6 +168,7 @@
     <string name="search_try">Попробовать</string>
     <string name="search_clear">Очистить</string>
     <string name="search_none">Нет приложений по запросу «%1$s»</string>
+    <string name="search_more">Ниже ещё %1$d</string>
     <plurals name="search_results">
         <item quantity="one">%1$d приложение по запросу «%2$s»</item>
         <item quantity="few">%1$d приложения по запросу «%2$s»</item>

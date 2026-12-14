@@ -87,6 +87,10 @@
     <string name="err_conflict">The installed copy was signed by someone else. Uninstall it first, then install from here.</string>
     <string name="err_storage">Not enough space on this TV.</string>
     <string name="err_incompatible">This build doesn\'t run on this TV.</string>
+    <string name="action_unsupported">Unsupported</string>
+    <string name="err_unsupported_android">This app needs %1$s. This TV runs %2$s.</string>
+    <string name="err_unsupported_new">This build is for %1$s or older. This TV runs %2$s.</string>
+    <string name="err_unsupported_abi">This build is for %1$s. This TV supports %2$s.</string>
     <string name="err_pkg_changed">Different package name — Android won\'t update in place. Uninstall the old version, then install again.</string>
     <string name="migrate_title">This update is a different app</string>
     <string name="migrate_body">%1$s switched to a new package name (%2$s → %3$s). Android can\'t update across package names, so the old build has to be uninstalled first.</string>
@@ -124,6 +128,10 @@
     <string name="row_tv_sub">apps that ship TV artwork</string>
     <string name="row_recent">Recently updated</string>
     <string name="row_recent_sub">new releases on GitHub</string>
+    <string name="topic_badge">Topic</string>
+    <string name="topic_sub">%1$d apps · picked</string>
+    <string name="row_topics">Collections</string>
+    <string name="row_topics_sub">hand-picked</string>
     <string name="shelf_all">View all</string>
     <string name="shelf_sub">%1$d featured</string>
     <string name="row_starred">Most starred</string>
@@ -161,6 +169,7 @@
     <string name="search_try">Try</string>
     <string name="search_clear">Clear</string>
     <string name="search_none">No apps match “%1$s”</string>
+    <string name="search_more">%1$d more below</string>
     <plurals name="search_results">
         <item quantity="one">%1$d app for “%2$s”</item>
         <item quantity="other">%1$d apps for “%2$s”</item>

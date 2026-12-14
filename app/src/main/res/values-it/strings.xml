@@ -87,6 +87,10 @@
     <string name="err_conflict">La copia installata è firmata da qualcun altro. Disinstallala prima, poi installa da qui.</string>
     <string name="err_storage">Spazio insufficiente su questa TV.</string>
     <string name="err_incompatible">Questa build non funziona su questa TV.</string>
+    <string name="action_unsupported">Non supportata</string>
+    <string name="err_unsupported_android">Questa app richiede %1$s. Questa TV usa %2$s.</string>
+    <string name="err_unsupported_new">Questa build è per %1$s o precedente. Questa TV usa %2$s.</string>
+    <string name="err_unsupported_abi">Questa build è per %1$s. Questa TV supporta %2$s.</string>
     <string name="err_pkg_changed">Nome del pacchetto diverso: Android non può aggiornare sul posto. Disinstalla la versione precedente e installa di nuovo.</string>
     <string name="migrate_title">Questo aggiornamento è un\'altra app</string>
     <string name="migrate_body">%1$s è passata a un nuovo nome di pacchetto (%2$s → %3$s). Android non può aggiornare tra pacchetti diversi, quindi la vecchia build va disinstallata prima.</string>
@@ -124,6 +128,10 @@
     <string name="row_tv_sub">app con grafica per la TV</string>
     <string name="row_recent">Aggiornate di recente</string>
     <string name="row_recent_sub">nuove release su GitHub</string>
+    <string name="topic_badge">Temi</string>
+    <string name="topic_sub">%1$d app · selezione</string>
+    <string name="row_topics">Raccolte</string>
+    <string name="row_topics_sub">scelte a mano</string>
     <string name="shelf_all">Vedi tutto</string>
     <string name="shelf_sub">%1$d in evidenza</string>
     <string name="row_starred">Più stellate</string>
@@ -161,6 +169,7 @@
     <string name="search_try">Prova</string>
     <string name="search_clear">Cancella</string>
     <string name="search_none">Nessuna app corrisponde a “%1$s”</string>
+    <string name="search_more">Altri %1$d sotto</string>
     <plurals name="search_results">
         <item quantity="one">%1$d app per “%2$s”</item>
         <item quantity="other">%1$d app per “%2$s”</item>
