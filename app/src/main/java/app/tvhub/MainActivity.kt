@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
         L.init(this)
         Images.init(this)
         UpdateIndex.init(this)
+        DirectCheck.init(this)
         Summaries.init(this)
         CatalogIndex.init(this)
         Hero.init(this)
@@ -91,5 +92,11 @@ class MainActivity : ComponentActivity() {
            所以「只在启动时拉一次目录」在长待机的机器上等于永不更新。
            这里补一次「距上次成功超过 6 小时才真的联网」，304 命中时几乎零成本。 */
         lifecycleScope.launch { CatalogIndex.refreshIfStale(6 * 60 * 60 * 1000L) }
+        /* 服务端更新索引对沉寂应用最多退避 7 天，这里对**已装的**那几十个直接问 GitHub，
+           每仓库 6 小时内只查一次、一轮最多 20 个。冷启动也会走到 onResume，所以不用
+           再在 onCreate 里重复排一次。 */
+        lifecycleScope.launch {
+            DirectCheck.run(applicationContext, installedApps(applicationContext).map { it.first })
+        }
     }
 }

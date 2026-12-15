@@ -258,25 +258,72 @@ object UpdateIndex {
     fun target(a: App): String = pkgVersion(a) ?: a.version
 
     /**
-     * 本机这一份是否落后于目标版本（= 该装 / 该更新）。
+     * Whether the installed copy is behind the target version (i.e. should be installed/updated).
      *
-     * **判据必须是「已装 vs 目标」，不能是「catalog vs 索引」。** 后者在装完索引那一版
-     * 之后依然成立（索引 tag 仍然比 catalog 新），于是详情页把「打开」永远显示成「更新」，
-     * 点进去又下一个同样的包 —— 用户看到的就是「装完还提示有新版本，再装还是提示」。
+     * **The comparison must be "installed vs target", not "catalog vs index".** The latter stays
+     * true even after the indexed version is installed (the index tag is still newer than the
+     * catalog), so the detail page would keep showing "Update" instead of "Open", and the user
+     * would download the same APK again and again.
      *
-     * 版本号只比**公共前缀**：APK 的 versionName 经常带 build 号（`1.2.3.456`）而 Release
-     * tag 只有 `v1.2.3`，多出来那段不能算「更新」，否则又是每次装完都继续报更新。
-     * 两边都解析不出数字（nightly / 空）时退回 versionCode 比较 —— 宁可漏报一次。
+     * Compare only the **common numeric prefix**: an APK's versionName often carries a build
+     * number (`1.2.3.456`) while the release tag is just `v1.2.3`; the extra segment must not
+     * count as "newer", or every install would keep reporting an update. When neither side has
+     * numbers (nightly / empty), fall back to versionCode comparison — better to miss one.
      */
     fun needsInstall(a: App, i: Installed): Boolean {
-        /* 索引里的新版装不上这台电视（架构 / 最低系统不符）时，不要催更新：
-           否则按钮写着「更新」，点下去才在下载入口被预检拦住。 */
+        /* If the indexed release cannot run on this TV (ABI / min SDK mismatch), do not prompt
+           an update: the button would say "Update" but the download precheck would block it. */
         if (chooseApk(effective(a)).compat != ApkCompat.OK) return false
         val c = compareVersion(target(a), i.versionName.orEmpty())
-        return c ?: (i.versionCode < a.versionCode)
+        if (c == true) return true
+        /* When versionName does not report "newer" (equal / older / unparseable), fall back to
+           versionCode. Some apps put the incrementing version only in versionCode while the APK's
+           versionName stays fixed (myMusic is always `1.1`; the real increment is 78 -> 166 ->
+           167), so comparing versionName alone always says "up to date". Prefer the code of the
+           APK selected from the index: the catalog snapshot's versionCode is frozen at build
+           time, so comparing against it changes nothing. Both codes must be > 0: with no
+           trustworthy value, treat it as no update — better to miss one than to prompt an
+           update to an APK that cannot be installed. */
+        val wantCode = targetCode(a)
+        return wantCode > 0L && i.versionCode > 0L && i.versionCode < wantCode
     }
 
-    /** true = want 比 have 新；null = 判断不了（任一侧没有数字段） */
+    /** The versionCode the target release should install: prefer the code of the APK selected
+        from the index; fall back to the catalog snapshot value when there is no index entry or
+        the APK carries no code (direct-check entries). */
+    private fun targetCode(a: App): Long {
+        val l = latest[a.id] ?: return a.versionCode
+        val apk = apkFor(a, l.apks) ?: return a.versionCode
+        return apk.code.takeIf { it > 0 } ?: a.versionCode
+    }
+
+    /**
+     * Boolean version check for [DirectCheck]: whether the remote tag is newer than the local
+     * version. Same semantics as [newer] (numeric segments only; unparseable input means no
+     * update). Better to miss one than to falsely report — a false positive makes the user
+     * download an APK that cannot be installed.
+     */
+    fun isNewer(remote: String, local: String): Boolean = newer(remote, local)
+
+    /**
+     * Merge versions discovered by the client. Only write entries that are genuinely newer
+     * than the current index, so direct checks can cover gaps when the server index has not
+     * caught up; once it does, the coarse direct-check metadata (no pkg/ver/code) cannot roll
+     * it back.
+     *
+     * Do not write when apks is empty: a tag-only entry would make [effective] replace a good
+     * APK list with an empty one.
+     */
+    fun mergeDirect(id: String, tag: String, date: String, apks: List<Apk>): Boolean {
+        if (tag.isBlank() || apks.isEmpty()) return false
+        val cur = latest[id]
+        if (cur != null && !newer(tag, cur.tag)) return false
+        latest = latest + (id to Latest(tag, date, apks))
+        epoch++
+        return true
+    }
+
+    /** true = want is newer; null = cannot tell (neither side has numeric segments) */
     private fun compareVersion(want: String, have: String): Boolean? {
         val r = key(want)
         val l = key(have)

@@ -348,6 +348,10 @@
     <string name="set_check_failed">Update failed · %1$s</string>
     <string name="set_check_checking">Checking…</string>
     <string name="set_check_retry">Check failed · Tap to retry</string>
+    <!-- 直查已装应用：服务端索引的兜底，只查这台电视上装了的 -->
+    <string name="set_check_apps">Check installed apps</string>
+    <string name="set_check_apps_sub">Ask GitHub directly · catches missed updates</string>
+    <string name="set_check_apps_result">Checked %1$d apps · %2$d updates found</string>
     <!-- 目录同步：数据来自 updates release，与 App 自身更新是两条独立的链路 -->
     <string name="set_catalog_off">Remote catalog not configured</string>
     <string name="set_catalog_never">Not synced yet · Press OK to check</string>

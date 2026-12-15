@@ -131,6 +131,17 @@ data class App(
      * 网站已用标签做筛选，这里同一份 slug；显示名走 [tagName]。
      */
     val tags: List<String> = emptyList(),
+    /**
+     * Apps whose APKs live outside GitHub Releases, on a self-hosted directory (buildbot).
+     * Value is a directory URL with a `{v}` placeholder, e.g.
+     * `https://buildbot.libretro.com/stable/{v}/android/`.
+     *
+     * Official RetroArch ships only source in its GitHub Release; the APKs are all on
+     * buildbot. When set, both fetch_updates.py and DirectCheck read versions and APKs
+     * from that directory. Empty keeps the original GitHub Release behavior for all
+     * other entries.
+     */
+    val apkFeed: String? = null,
 ) {
     val runsHere: Boolean get() = (minSdk ?: 0) <= Build.VERSION.SDK_INT
 }
@@ -393,6 +404,7 @@ object Catalog {
         var version = ""; var date = ""; var cert: String? = null; var forkOf: String? = null; var parentStars = 0
         var topics: List<String> = emptyList()
         var tags: List<String> = emptyList()
+        var apkFeed: String? = null
         var art = AppArt(null, null, null, emptyList())
         val apks = ArrayList<Apk>(4); val releases = ArrayList<Release>(4)
         r.beginObject()
@@ -412,6 +424,7 @@ object Catalog {
             "desc" -> desc = r.strOrNull().orEmpty()
             "topics" -> topics = r.strings()
             "tags" -> tags = r.strings()
+            "apkFeed" -> apkFeed = r.strOrNull()
             "maker" -> maker = r.nextString()
             "stars" -> stars = r.nextInt()
             "licence" -> licence = r.strOrNull()
@@ -439,7 +452,7 @@ object Catalog {
             streams = STREAMS.containsMatchIn("$name $note $desc $repo $pkg ${topics.joinToString(" ")}"),
             version = version, date = date, certSha256 = cert, art = art, apks = apks, releases = releases,
             forkOf = forkOf, parentStars = parentStars,
-            tags = tags,
+            tags = tags, apkFeed = apkFeed,
         )
     }
 
@@ -555,37 +568,8 @@ object Catalog {
        目录里所有 IPTV / 串流应用始终显示（见 DECISIONS.md §24）。 */
     private val STREAMS = Regex("iptv|\\bm3u8?\\b|xtream|debrid|torbox|torrserv|stremio|cloudstream|live ?tv\\b|电视直播|直播源|tvbox", RegexOption.IGNORE_CASE)
 
-    /** 上游房间名：VPN 类工具全在这一个房间里，隐藏时按它整批摘掉（见 [Prefs.showNetTools]） */
-    const val ROOM_VPN = "VPN & network"
-
-    /**
-     * 名字/包名里直接写着 VPN、代理协议的那些。
-     *
-     * 房间判定漏得掉两类：SkiVPN 被上游标成 `Other`，v2rayV 被标成 `Launchers`。
-     * 只看房间的话，开关关了它们在搜索结果里还照常出现，看起来就像开关没生效。
-     * 只看名字又会漏掉 Lantern / Karing / FClash 这些不带关键词的，所以两个条件取并集。
-     * 不拿 desc 匹配：RemovedDPI 的说明是「不用 VPN 也能绕过 DPI 封锁」，那反而会误伤。
-     */
-    private val NET_TOOL_NAME = Regex(
-        "vpn|clash|mihomo|v2ray|xray|shadowsocks|sing-?box|hiddify|wireguard|trojan|\\bproxy\\b",
-        RegexOption.IGNORE_CASE,
-    )
-
-    fun isNetTool(a: App) = a.room == ROOM_VPN || NET_TOOL_NAME.containsMatchIn(a.name + " " + a.pkg)
-
-    /**
-     * 会被 [Prefs.showNetTools] 摘掉的条数。
-     *
-     * 不是房间里全部 233 条：目录门禁（[MIN_STARS]）本来就在挡一批，
-     * 实际能看到的只有 154（另两条名字带 vpn 但房间标错，一起算上）。设置页的副标写这个数，
-     * 才与分类页「VPN 与网络」胶囊上的一致；写成 233 会让人以为点开能数到 233 款。
-     */
-    val netToolCount: Int
-        get() = apps.count {
-            isNetTool(it) && (isSelf(it) || it.stars >= MIN_STARS || it.parentStars >= MIN_STARS)
-        }
-
-    fun shown(a: App) = Prefs.showNetTools || !isNetTool(a)
+    /* 2026-12-15：去掉「显示 VPN 与网络工具」开关，这类应用一律显示。
+       原 isNetTool / netToolCount / shown 过滤已删，目录不再按内容过滤。 */
 
     /* 目录末条是本应用自己（跑分只有几颗星），星标门槛对它不成立：
        卡在 MIN_STARS 下面会让「全站 N 款」与实际能翻到的条目差一条，
@@ -594,7 +578,7 @@ object Catalog {
 
     val visible: List<App>
         get() = apps.filter {
-            (isSelf(it) || it.stars >= MIN_STARS || it.parentStars >= MIN_STARS) && shown(it)
+            isSelf(it) || it.stars >= MIN_STARS || it.parentStars >= MIN_STARS
         }
 
     /* 首页货架的取数池：自家条目收录在目录里是给「分类›应用商店」翻的，
@@ -698,7 +682,7 @@ object Catalog {
  * 改了 App / AppArt / Apk / Release / Topic 的字段 → 必须把 FORMAT +1。
  */
 private object BinCache {
-    const val FORMAT = 7
+    const val FORMAT = 8
     private const val MAGIC = 0x54564842 // "TVHB"
     private fun file(ctx: Context) = File(ctx.filesDir, "catalog.bin")
 
@@ -773,7 +757,7 @@ private object BinCache {
         s(a.art.banner); s(a.art.feature); s(a.art.icon); ss(a.art.shots)
         writeInt(a.apks.size); a.apks.forEach { s(it.name); s(it.abi); s(it.url); writeLong(it.size); s(it.pkg); s(it.ver); writeLong(it.code); writeInt(it.sdk); writeInt(it.maxSdk) }
         writeInt(a.releases.size); a.releases.forEach { s(it.tag); s(it.date) }
-        s(a.forkOf); writeInt(a.parentStars); ss(a.tags)
+        s(a.forkOf); writeInt(a.parentStars); ss(a.tags); s(a.apkFeed)
     }
 
     private fun DataInputStream.app(): App {
@@ -786,9 +770,9 @@ private object BinCache {
         val art = AppArt(s(), s(), s(), ss())
         val apks = List(readInt()) { Apk(s()!!, s()!!, s()!!, readLong(), s(), s(), readLong(), readInt(), readInt()) }
         val rels = List(readInt()) { Release(s()!!, s()!!) }
-        val forkOf = s(); val ps = readInt(); val tags = ss()
+        val forkOf = s(); val ps = readInt(); val tags = ss(); val apkFeed = s()
         return App(id, repo, name, pkg, aliases, vc, vn, min, room, group, sub, note, desc, maker, stars, licence,
-            archived, streams, version, date, cert, art, apks, rels, forkOf, ps, tags)
+            archived, streams, version, date, cert, art, apks, rels, forkOf, ps, tags, apkFeed)
     }
 }
 
@@ -1480,33 +1464,17 @@ object Prefs {
     }
 
     /* ---------- VPN 与网络工具 ----------
-
-       目录里有 233 款 VPN / 代理客户端（全部落在上游 room = `VPN & network`）。
-       电视装在客厅，家里多半不是只给一个人用：开机就是首页，主推和「每日发现」里
-       混进一张代理工具的卡，对多数人是噪声。所以默认**不露出**这一类，
-       要装的人去设置里把开关打开，分类 › 系统 › VPN 与网络 就回来了。
-
-       只摘这一类，不动 Tools / Files & downloads：那两组是正经工具，与网络无关。 */
-    var showNetTools by mutableStateOf(false)
-        private set
-
-    fun toggleNetTools() {
-        showNetTools = !showNetTools
-        file.edit().putBoolean("showNetTools", showNetTools).apply()
-    }
+       2026-12-15 已去掉「显示 VPN 与网络工具」开关：用户要求目录全部显示，
+       不再按内容隐藏。旧的 SharedPreferences 键 showNetTools 留着不读，无影响。 */
 
     /**
-     * 过滤条件的合并键，给 UI 的 `remember(...)` 用。
+     * 目录整体的合并键，给 UI 的 `remember(...)` 用。
      *
-     * 目录过滤挂在 [Catalog.shown] 上，而 `Catalog.visible` 不是 State —— 单靠它
-     * 不会触发重组。组合期间读这个 State 就能建立订阅，key 变化时各处重算。
-     *
-     * 2026-12-04 并入 [Catalog.epoch]：远程目录整体替换后，`visible` / `homeFeed`
-     * 这些派生 getter 的返回值已经变了，但它们本身不是 State —— 不同步进 key 的话，
-     * 首帧之后拉到新目录也不会让搜索结果、分类列表、首页重算，用户看到的就是
-     * 「明明更新了却搜不到」。
+     * `Catalog.visible` 不是 State —— 单靠它不会触发重组。组合期间读这个 State
+     * 就能建立订阅；远程目录整体替换后 [Catalog.epoch] +1，`visible` / `homeFeed`
+     * 这些派生 getter 的返回值也变了，各处 key 变化重算，搜索结果、分类列表、首页都跟上。
      */
-    val filterKey: Int get() = Catalog.epoch * 2 + if (showNetTools) 1 else 0
+    val filterKey: Int get() = Catalog.epoch
 
     /* ---------- 下载源：0 自动 / 1 直连 GitHub / 2 国内镜像（见 Mirror） ---------- */
     const val SOURCE_AUTO = 0
@@ -1573,7 +1541,6 @@ object Prefs {
         theme = file.getInt("theme", 0).coerceIn(themes.indices)
         lang = file.getInt("lang", 0).coerceIn(Langs.all.indices)
         recents = file.getString("recents", "").orEmpty().split(RECENT_SEP).filter { it.isNotBlank() }.take(RECENT_MAX)
-        showNetTools = file.getBoolean("showNetTools", false)
         /* 旧版的 mirrorAuto 布尔迁到三档：当时手动关掉的算「直连」，其余交给「自动」按语言重判 */
         source = when {
             file.contains("source") -> file.getInt("source", SOURCE_AUTO)
