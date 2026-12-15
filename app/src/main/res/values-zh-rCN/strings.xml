@@ -347,6 +347,10 @@
     <string name="set_check_failed">更新失败 · %1$s</string>
     <string name="set_check_checking">正在检查…</string>
     <string name="set_check_retry">检查失败 · 点一下重试</string>
+    <!-- 直查已装应用：服务端索引的兜底，只查这台电视上装了的 -->
+    <string name="set_check_apps">检查已装应用更新</string>
+    <string name="set_check_apps_sub">直接问 GitHub，补上服务端漏掉的版本</string>
+    <string name="set_check_apps_result">已查 %1$d 款 · 发现 %2$d 个更新</string>
     <!-- 目录同步：数据来自 updates release，与 App 自身更新是两条独立的链路 -->
     <string name="set_catalog_off">远程目录未配置</string>
     <string name="set_catalog_never">尚未同步 · 按确认键检查</string>

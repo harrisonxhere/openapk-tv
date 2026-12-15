@@ -118,6 +118,83 @@ def abi_of(name):
     return "any"
 
 
+# ---------------------------------------------------------------- 外部 APK 源（buildbot）
+#
+# 有的开源项目（libretro/RetroArch）根本不把 APK 挂到 GitHub Release 上，只发源码包，
+# 真正的安装包在自建 buildbot 的目录列表里。对这类条目，catalog 用 `apkFeed` 记一个
+# 带 `{v}` 占位符的目录 URL，这里直接以 buildbot 为版本源：先抓-stable 目录列出所有
+# 版本号取最大，再抓该版本的 android 目录拿 APK 名/大小/日期，包名与 ABI 从 catalog 里
+# 已有的同名 APK 继承（文件名跨版本稳定）。这样不需要下载 180MB 的 APK 去读 manifest，
+# 也绕开了 `META_MAX_BYTES` 的限制。
+
+H5AI_ROW = re.compile(
+    r'<td class="fb-n"><a href="[^"]*/([^"/]+)">[^<]*</a></td>'
+    r'<td class="fb-d">([^<]*)</td><td class="fb-s">([^<]*)</td>'
+)
+H5AI_VER = re.compile(r'href="[^"]*/([0-9][0-9.]*)/"')
+
+
+def fetch_page(url):
+    """抓一个可解析的目录页 HTML。失败返回 None，不抛 —— 一轮里一个源挂了不该拖垮全库。"""
+    for attempt in (0, 1):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.read().decode("utf-8", "replace")
+        except Exception as e:
+            if attempt:
+                print("  ! apkFeed 抓取失败 %s: %s" % (url, e), file=sys.stderr)
+        time.sleep(1)
+    return None
+
+
+def feed_latest(app):
+    """apkFeed 条目的「最新 Release」，结构与 parse_release 一致，供 push() 复用。"""
+    tmpl = app.get("apkFeed")
+    if not tmpl or "{v}" not in tmpl:
+        return None
+    index = tmpl.split("{v}", 1)[0]
+    page = fetch_page(index)
+    if not page:
+        return None
+    vers = H5AI_VER.findall(page)
+    if not vers:
+        return None
+    ver = max(vers, key=ver_key)
+    dir_url = tmpl.replace("{v}", ver)
+    if not dir_url.endswith("/"):
+        dir_url += "/"
+    page = fetch_page(dir_url)
+    if not page:
+        return None
+
+    base = {a["name"]: a for a in app.get("apks", [])}
+    apks, dates = [], []
+    for name, day, size_text in H5AI_ROW.findall(page):
+        if not name.lower().endswith(".apk"):
+            continue
+        ref = base.get(name) or {}
+        size_match = re.search(r"([\d.]+)", size_text)
+        size = int(float(size_match.group(1)) * 1024) if size_match else 0
+        apks.append({
+            "name": name,
+            "abi": ref.get("abi") or abi_of(name),
+            "url": dir_url + name,
+            "size": size,
+            "pkg": ref.get("pkg"),
+            # ver / code 故意留空：版本由 tag 驱动。写死会让以后每版都停在 1.22.2。
+            "ver": "",
+            "code": 0,
+            "sdk": ref.get("sdk") or 0,
+        })
+        if day.strip():
+            dates.append(day.strip()[:10])
+    if not apks:
+        return None
+    apks.sort(key=lambda x: ABI_ORDER.index(x["abi"]) if x["abi"] in ABI_ORDER else 99)
+    return {"tag": ver, "date": max(dates) if dates else "", "pre": False, "apks": apks[:3]}
+
+
 def ver_key(tag):
     """把 tag 拆成数字元组：v1.18.2 / 1.18.2-beta / release-1.18 → (1,18,2)。
     `+build` 这类构建元数据先丢掉，否则 v1.2.3+build5 会被判成比 v1.2.3 新。
@@ -603,8 +680,12 @@ def main():
     checked_ts = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     new_state = dict(state)
 
+    # apkFeed 条目（官方 APK 在自建 buildbot、GitHub Release 只有源码）不从 GitHub 抓，
+    # 单独走 buildbot 目录页。其余照旧。两类合并进同一个 results，后面的判定逻辑不用分叉。
+    rest_apps = [a for a in picked if not a.get("apkFeed")]
+    feed_apps = [a for a in picked if a.get("apkFeed")]
     if args.graphql:
-        batches = [picked[i : i + 50] for i in range(0, len(picked), 50)]
+        batches = [rest_apps[i : i + 50] for i in range(0, len(rest_apps), 50)]
         results = {}
         for bi, batch in enumerate(batches, 1):
             data = graphql_batch(batch, token)
@@ -613,7 +694,15 @@ def main():
             print("  批次 %d/%d" % (bi, len(batches)))
             time.sleep(0.2)
     else:
-        results = fetch_rest(picked, token, args.workers)
+        results = fetch_rest(rest_apps, token, args.workers)
+    if feed_apps:
+        print("  apkFeed 条目 %d 个（走 buildbot 目录，不走 GitHub API）" % len(feed_apps))
+        for a in feed_apps:
+            try:
+                results[a["id"]] = feed_latest(a)
+            except Exception as e:
+                print("  ! apkFeed %s 抓取异常: %s" % (a["id"], e), file=sys.stderr)
+                results[a["id"]] = None
 
     # 3. 判定 + 更新间隔
     for a in picked:

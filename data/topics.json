@@ -19,21 +19,39 @@
         "it": "Pacchetto essenziale per la TV"
       },
       "blurb": {
-        "zh": "刚拆箱的电视先装这六款：换掉原厂桌面、YouTube 去广告、本地片源和网页都能打开。",
-        "zh-TW": "剛拆箱的電視先裝這六款：換掉原廠桌面、YouTube 去廣告、本機片源和網頁都能打開。",
-        "en": "A fresh TV needs six apps: clean launcher, ad-free YouTube, local player, browser, file transfer.",
-        "es": "Seis apps para estrenar la TV: launcher limpio, YouTube sin anuncios, player local, navegador, archivos.",
-        "pt": "Seis apps para estrear a TV: launcher limpo, YouTube sem anúncios, player local, navegador, arquivos.",
-        "ru": "Шесть приложений для новой ТВ: чистый лончер, YouTube без рекламы, плеер, браузер, файлы.",
-        "id": "Enam aplikasi untuk TV baru: launcher bersih, YouTube tanpa iklan, pemutar lokal, browser, file.",
-        "hi": "नई टीवी के लिए छह ऐप: साफ़ लॉन्चर, बिना विज्ञापन YouTube, लोकल प्लेयर, ब्राउज़र, फ़ाइल।",
-        "de": "Sechs Apps für einen neuen TV: sauberer Launcher, YouTube ohne Werbung, Player, Browser, Dateien.",
-        "fr": "Six applis pour une TV neuve : lanceur propre, YouTube sans pub, lecteur local, navigateur, fichiers.",
-        "ja": "新しいテレビに入れる6本：ランチャー置き換え、広告なしYouTube、ローカル再生、ブラウザ、ファイル転送。",
-        "ko": "새 TV용 여섯 앱: 런처 교체, 광고 없는 YouTube, 로컬 재생, 브라우저, 파일 전송.",
-        "it": "Sei app per una TV nuova: launcher pulito, YouTube senza pubblicità, player locale, browser, file."
+        "zh": "刚拆箱的电视先装这七款：开源商店、干净桌面、去广告 YouTube、本地播放、浏览器。",
+        "zh-TW": "剛拆箱的電視先裝這七款：開源商店、乾淨桌面、去廣告 YouTube、本地播放、瀏覽器。",
+        "en": "A fresh TV needs seven apps: open-source store, clean launcher, ad-free YouTube, local player, browser.",
+        "es": "Siete apps para una TV nueva: tienda libre, launcher limpio, YouTube sin anuncios, player, navegador.",
+        "pt": "Sete apps para estrear a TV: loja livre, launcher limpo, YouTube sem anúncios, player local, navegador.",
+        "ru": "Семь приложений для новой ТВ: открытый магазин, чистый лончер, YouTube без рекламы, плеер, браузер.",
+        "id": "Tujuh aplikasi untuk TV baru: toko open source, launcher bersih, YouTube tanpa iklan, pemutar, browser.",
+        "hi": "नई टीवी के लिए सात ऐप: ओपन-सोर्स स्टोर, साफ़ लॉन्चर, बिना विज्ञापन YouTube, लोकल प्लेयर, ब्राउज़र।",
+        "de": "Sieben Apps für einen neuen TV: Open-Source-Store, Launcher, YouTube ohne Werbung, Player, Browser.",
+        "fr": "Sept applis pour une TV neuve : boutique libre, lanceur propre, YouTube sans pub, lecteur, navigateur.",
+        "ja": "新しいテレビに入れる7本：オープンソースストア、ランチャー、広告なしYouTube、ローカル再生、ブラウザ。",
+        "ko": "새 TV용 일곱 앱: 오픈소스 스토어, 깔끔한 런처, 광고 없는 YouTube, 로컬 플레이어, 브라우저.",
+        "it": "Sette app per una TV nuova: store open source, launcher, YouTube senza pubblicità, player, browser."
       },
       "apps": [
+        {
+          "id": "harrisonxhere-openapk-tv",
+          "why": {
+            "zh": "开源电视应用商店，一个入口装齐目录里的开源 TV 应用",
+            "zh-TW": "開源電視應用商店，一個入口裝齊目錄裡的開源 TV 應用",
+            "en": "Open-source TV app store: one place to install the catalog apps",
+            "es": "Tienda de apps libres para TV: instala las apps del catálogo en un solo lugar",
+            "pt": "Loja de apps livres para TV: instale os apps do catálogo em um só lugar",
+            "ru": "Открытый магазин ТВ-приложений: все приложения каталога в одном месте",
+            "id": "Toko aplikasi TV open source: semua aplikasi katalog di satu tempat",
+            "hi": "ओपन-सोर्स टीवी ऐप स्टोर: कैटलॉग की ऐप्स एक ही जगह से इंस्टॉल करें",
+            "de": "Open-Source-TV-App-Store: alle Apps des Katalogs an einem Ort installieren",
+            "fr": "Boutique d'applis TV libres : toutes les applis du catalogue au même endroit",
+            "ja": "オープンソースの TV アプリストア。カタログのアプリを一括導入",
+            "ko": "오픈소스 TV 앱 스토어, 카탈로그 앱을 한곳에서 설치",
+            "it": "Store di app TV open source: installa le app del catalogo in un solo posto"
+          }
+        },
         {
           "id": "pengchujin-aerial-tv",
           "why": {
