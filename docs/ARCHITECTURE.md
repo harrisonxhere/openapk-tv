@@ -68,6 +68,7 @@ MainActivity.onCreate
   命中 305 / 3584 款（约 8.5%）。**2026-12-02 起只作为保留字段兼容 `BinCache` 格式，不再用于过滤**：
   用户要求目录资源全部显示，IPTV / 串流类应用始终出现在首页、分类与搜索里（`DECISIONS.md` §24）。
 - `Catalog.visible`：`stars >= 10 || parentStars >= 10` 且未被隐藏。**页面一律用 `visible`，不要用 `apps`**（除了算总数）。
+  `stars` / `parentStars` 不再依赖上游快照：每轮 update-index 由 `tools/fetch_stars.py` 用 GitHub GraphQL 批量别名查询（整轮约 38 点、不占 REST 额度）直接刷新，改完的目录同轮签名发布；fork 的父仓库星数也一并刷新。
 - `App.runsHere`：`minSdk <= Build.VERSION.SDK_INT`，只用于首页/精选的粗筛。
 - `chooseApk(app)`：安装前兼容性预检的唯一入口，返回 `ApkChoice(apk, compat, needSdk, maxSdk)`。
   判据：`App.minSdk`、`Apk.sdk/maxSdk`、文件名 `apiNN-NN`、`Apk.abi` 命中 `Build.SUPPORTED_ABIS`

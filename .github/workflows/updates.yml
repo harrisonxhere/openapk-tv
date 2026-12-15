@@ -38,6 +38,7 @@ on:
       - main
     paths:
       - "tools/fetch_updates.py"
+      - "tools/fetch_stars.py"
       - "tools/fetch_summaries.py"
       - "tools/sign_catalog.py"
       - "app/src/main/assets/catalog.json"
@@ -73,6 +74,13 @@ jobs:
       - name: 同步多语言简介
         run: python tools/fetch_summaries.py --out data/updates
 
+      # 星标数直接从 GitHub 查（GraphQL 别名批量，整轮约 38 点，不占 REST 额度），
+      # 不再依赖上游快照里的旧值。必须在签名之前：改完的目录同轮签进 catalog.json.gz。
+      - name: 刷新仓库星标
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python tools/fetch_stars.py
+
       # 远程目录：客户端首帧读 APK 内置快照，这里产出的这份是「追新」用的。
       # 签的是 gzip 原始字节，客户端在解压和解析之前验签 —— 目录走公共反代，
       # 没有签名就等于把「用户会装什么包」交给镜像决定（见 CatalogIndex 的注释）。
@@ -98,12 +106,13 @@ jobs:
         run: |
           git config user.name "tvhub-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/updates data/updates-state.json
-          if git diff --cached --quiet; then
+          scripts="data/updates data/updates-state.json app/src/main/assets/catalog.json"
+          git add $scripts
+          if git diff --cached --quiet -- $scripts; then
             echo "无变化，跳过提交"
             exit 0
           fi
-          git commit -m "chore(updates): 刷新更新索引（$TIER）[skip ci]"
+          git commit -m "chore(updates): 刷新更新索引与星标（$TIER）[skip ci]" -- $scripts
           git push
 
       # 固定 tag 的 release：下载地址永远是
