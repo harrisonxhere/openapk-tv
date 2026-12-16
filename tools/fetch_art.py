@@ -790,10 +790,11 @@ def one(app, lim, rec_in, with_art, force=False, repick=False, readme=False, rea
                 import vector_banner as VB
                 name = app["id"] + "-icon.png"
                 try:
+                    out = os.path.join(ROOT, "data", "art", name)
                     VB.render_icon([e["path"] for e in entries], v,
-                                   lambda p: fetch_raw_bytes(p, repo),
-                                   os.path.join(ROOT, "data", "art", name))
+                                   lambda p: fetch_raw_bytes(p, repo), out)
                     patch["icon"] = SELF_ART % name
+                    upload_self_hosted(out, name)
                 except Exception as e:
                     print("  ! %s 矢量图标失败 %s: %s" % (repo, v, e), file=sys.stderr)
     if sha:
@@ -812,7 +813,20 @@ def load_cache():
         return {}
 
 
-SELF_ART = "https://raw.githubusercontent.com/harrisonxhere/openapk-tv/main/data/art/%s"
+SELF_ART = "https://openapktv.com/art/%s"   # R2 bucket openapk-art，见 tools/r2_art.py
+
+
+def upload_self_hosted(path, name):
+    """自托管图落在本地后同步到 R2；失败不阻塞写回，但提示手动补传。"""
+    try:
+        import r2_art
+        rel = os.path.relpath(path, ROOT).replace("\\", "/")
+        r2_art.upload_rel(rel)
+        return True
+    except Exception as e:
+        print("  ! 上传 R2 失败 %s: %s（手动执行 python tools/r2_art.py data/art/%s）" % (name, e, name),
+              file=sys.stderr)
+        return False
 
 
 def fetch_raw_bytes(path, repo, tries=3):
@@ -873,7 +887,7 @@ def detect_banner_mode(ids=None, write=False, token="", limit=0, top=0, dry_run=
         raster = pick_banner(entries, allow_feature=True)
         cur = (a.get("art") or {}).get("banner") or ""
         name = a["id"] + "-banner.png"
-        self_hosted = "/data/art/" in cur
+        self_hosted = cur.startswith(SELF_ART % "") or "/data/art/" in cur
         info = {"vec": len(vec), "raster": raster, "cur": cur, "name": name,
                 "self_hosted": self_hosted}
         if not (write and vec and (force or not self_hosted)):
@@ -882,6 +896,7 @@ def detect_banner_mode(ids=None, write=False, token="", limit=0, top=0, dry_run=
         try:
             info["size"] = VB.render_banner(
                 paths, vec[0], lambda p, repo=a["repo"]: fetch_raw_bytes(p, repo), out)
+            upload_self_hosted(out, name)
         except Exception as e:
             info["err"] = "渲染失败 %s: %s" % (vec[0], e)
             return a, info

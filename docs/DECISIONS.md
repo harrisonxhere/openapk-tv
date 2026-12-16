@@ -3492,3 +3492,25 @@ Releases 列表为空、`v0.1.29` APK 直链 404，banner / icon / 3 张截图 r
   先去重后截断、MyBV 修订号比较与 `r0.6.5` 例外、索引结构校验；`updates.yml` 在抓取前跑单测，
   并把 `tools/apkmeta.py`、`tools/test_*.py` 加入 push 触发路径。`write_index` 写出前执行
   `validate_entries`（不许缺 APK、缺字段、同条重复 `(pkg, abi)`），坏索引直接失败不发布。
+
+## 97. 自托管配图迁到 Cloudflare R2（bucket `openapk-art`，公开地址 `openapktv.com/art/`）（2026-12-16）
+
+用户提出用 R2 存我们自己找的截图/配图，不再让目录里的自托管图依赖 `raw.githubusercontent.com`：
+
+- **存量**：目录 985 处 `art` 引用指向本仓库 `harrisonxhere/openapk-tv` 的 `data/art/*.png`
+  （974 处）、`art/apps/`（7 处：overlay 人工补图）、`art/source/`（2 处）、`docs/screenshots/current/`（3 处）。
+- **R2 结构**：bucket `openapk-art`；key 约定：`data/art/<file> → <file>`、`art/apps/<id>/<file> → apps/<id>/<file>`、
+  `art/source/<file> → source/<file>`、`docs/screenshots/<path> → screenshots/<path>`；
+  公开地址统一 `https://openapktv.com/art/<key>`（由现有 Worker 转发 R2 并带边缘缓存，不另开子域）。
+- **Worker**（openapk-web）：`wrangler.jsonc` 加 `r2_buckets` 绑定 `ART → openapk-art`；
+  `workers/app.ts` 在页面缓存前拦 `/art/*`，直接读 `env.ART.get(key)`，返回 `Content-Type/ETag`、
+  `Cache-Control: public, max-age=86400, stale-while-revalidate=604800`、`Access-Control-Allow-Origin: *`，
+  支持 HEAD/404，SVG 加 CSP 禁止脚本。该路由列入 `NO_CACHE` 不参与 SSR 整页缓存。
+- **工具**：新增 `tools/r2_art.py`（映射、并发 `wrangler r2 object put --remote`、`--all` 全量同步、
+  `--dry-run/--list`）；`fetch_art.py` 的 `SELF_ART` 改 `https://openapktv.com/art/%s`，渲染矢量横幅/图标后
+  自动上传；`apply_overlay.py` 的 `BASE` 改 `https://openapktv.com/art/apps`，写入目录后自动上传 `art/apps/**`。
+- **数据**：`catalog.json` 985 处、`art-cache.json` 947 处自托管 URL 重写为 `openapktv.com/art/...`；
+  同步 `openapk-web/data/catalog.json`。TV 端 `Mirror.candidates()` 对非 GitHub 域名直接走原链，
+  无需改客户端；网站 `Img` 组件对非 GitHub 域名也直接用原链。
+- 仓库内 `data/art`、`art/apps` 等文件保留作母本，不删除；改图/新增图后跑 `python tools/r2_art.py --all`
+  （或 `apply_overlay.py` 自动上传），R2 上的对象才会更新。

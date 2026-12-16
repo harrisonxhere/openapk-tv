@@ -40,7 +40,8 @@ ART_DIR = os.path.join(ROOT, "art", "apps")
 
 REPO = "harrisonxhere/openapk-tv"
 BRANCH = "main"
-BASE = "https://raw.githubusercontent.com/%s/%s/art/apps" % (REPO, BRANCH)
+# 人工补图存 R2 bucket openapk-art，公开地址 /art/apps/<id>/<file>（见 tools/r2_art.py）
+BASE = "https://openapktv.com/art/apps"
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -206,6 +207,22 @@ def main():
             json.dump(doc, f, ensure_ascii=False, separators=(",", ":"))
         os.replace(tmp, CATALOG)
         print("已写回 %s" % CATALOG)
+
+    # 人工图同步到 R2：新文件不上传的话 /art/apps/... 会 404
+    try:
+        import r2_art
+        files = r2_art.all_local_files()
+        files = [f for f in files if f.startswith("art/apps/")]
+        if files:
+            ok, fail = r2_art.upload_many(files, workers=4)
+            print("R2 同步 art/apps：成功 %d，失败 %d" % (len(ok), len(fail)))
+            if fail:
+                for rel, err in fail[:5]:
+                    print("  ! %s: %s" % (rel, err), file=sys.stderr)
+                return 1
+    except Exception as e:
+        print("  ! R2 上传失败：%s（手动执行 python tools/r2_art.py --all）" % e, file=sys.stderr)
+
     return 0
 
 
