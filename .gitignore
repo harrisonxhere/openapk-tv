@@ -25,6 +25,7 @@ tools/*
 !tools/apply_topics.py
 !tools/r2_art.py
 !tools/scan_missing_art.py
+!tools/probe_icon_dims.py
 # 目录签名公钥：CI 打包后用它自检，签名有问题就不往上传。
 # 私钥（catalog-signing.key）永远不进仓库，只存在 GitHub Secret 里。
 !tools/catalog-signing.pub
