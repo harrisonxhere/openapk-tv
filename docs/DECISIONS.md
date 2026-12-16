@@ -3579,3 +3579,29 @@ web `db/summaries.json`）；线上 D1 靠 `sync-d1.mjs` 的 `DELETE FROM apps W
 实测右键逐个经过 全部→点播内容→IPTV与直播→待分类→媒体库客户端→本地播放器→标签，
 在「待分类」按 OK 列表从 478 款筛成 89 款。若将来 sub 变多溢出，要改成专题卡那种
 **给 item 明确 width 的 LazyRow**（有固定尺寸的 item 能进焦点链），不要回到 wrap-content 的滚动行。
+
+## 102. 下架 47 个仓库已删的应用（2026-12-16）
+
+用户发现 `asfaraguest/tatap` 404，要求全量排查。对 catalog 里 3,813 个不重复仓库逐个
+HEAD `https://github.com/<repo>`（32 并发，跟着重定向）：47 个 404、37 个 429（GitHub 网页端
+密集请求限流）、26 个 ERR（代理偶发）。对 429/ERR 的低速复核（6 并发+退避）全部恢复 200，
+确认误报不计。GitHub 对改名仓库会 301 跳新地址被跟随成 200，故 47 个是确实删除/转私有。
+完整清单见 `docs/repo-404-2026-12-16.md` 与 `data/repo-404-2026-12-16.tsv`。
+
+47 个应用的 64 个 APK 下载链接**全部托管在 github.com**，无外部镜像；抽样 Range GET 返回
+连接失败（对照正常 release 206）。按 §59/§95/§100 先例（删库导致 APK/素材全失效直接下架，
+不留僵尸条目），用户选择「配图也删除、现在执行」：
+
+- catalog：TV 内置与 web `data/catalog.json` 各删 47 条（3,813 → 3,766，仅删 47 无其他变动）；
+  `catalog-source-2026-11-22.json` 种子快照 3,579 → 3,534。
+- `updates-state.json`：apps 删 47 个状态键（3,805 → 3,758）；apkmeta 只删 7 个「被删应用
+  独有」的键（其余 147 个同 key 被剩余应用共用，保留）。
+- 简介：内置 `summaries-zh.json` 1378 → 1369（仅 9 条有 zh 简介）；`data/updates/summaries.json`
+  与 web `db/summaries.json` 各 3,777 → 3,731；`.gz` 重压（内容不含末尾 CRLF、`XFL=02`/`mtime=0`）。
+- 自托管配图：6 个应用（gameioproject-gameio / minorcell-slate / rjbiermann-super-bassoon /
+  daniel96865-a11y-iptvstream / deaflight-homehub / rogerioamaralnf-droid-tela-limpa）共 9 个
+  R2 对象删除，带 App UA 复查 `/art/<key>` 返回 404；本地 `data/art/` 9 张母本 `git rm`。
+- D1：`sync-d1.mjs --src ../openapk-tv` 同步（首次 12.4MB SQL 上传 `fetch failed`，重试成功）；
+  核对 apps 3,766，47 个 id 在 apps/apks/app_media/app_summary/releases/app_source_text 六表残留 0。
+- 未动：`updates.json`（无命中）、`art-cache.json`（同 §100 缓存不清理）、web `db/fastlane.json`
+  与 `export/en-summaries.json`（历史快照/未跟踪生成物，同 §95）。`revision`/`generated` 保持原值留 CI 重算。
