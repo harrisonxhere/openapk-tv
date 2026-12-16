@@ -357,17 +357,38 @@ object UpdateIndex {
      * 只比数字段：v1.18.2 / 1.18.2 / release-1.18.2 视为同一版；
      * `1.18.2-beta` 和 `1.18.2` 数字段相同，也算同一版（不催用户上 beta）。
      * 任一边没有数字（nightly、latest）时返回 false —— 宁可漏报，也不要天天误报。
+     *
+     * 例外：上游把 tag 从「只有修订号」换成「版本号 + 修订号」（myBV：
+     * alpha-r1125 → v1.1.0.r1241.e916647f.release）后，直接比数字段会把
+     * [1,1,0,1241] 和 [1125] 判成更旧。两边都带 rN 且有一边是老式修订号时按 rN 比。
      */
     private fun newer(remote: String, local: String): Boolean {
         val r = key(remote)
         val l = key(local)
         if (r.isEmpty() || l.isEmpty()) return false
+        val rr = revOf(remote)
+        val lr = revOf(local)
+        if (rr != null && lr != null && (revOnly(remote) || revOnly(local))) return rr > lr
         for (i in 0 until maxOf(r.size, l.size)) {
             val a = r.getOrElse(i) { 0 }
             val b = l.getOrElse(i) { 0 }
             if (a != b) return a > b
         }
         return false
+    }
+
+    /** 显式修订号 rN（alpha-r1125 / v1.1.0.r1241... / 13.7.1-r63）；`r0.6.5` 的 r0 不算。 */
+    private val REV_RE = Regex("(?<![A-Za-z0-9])[rR](\\d+)(?![0-9A-Za-z])(?!\\.\\d)")
+
+    private fun revOf(tag: String): Long? =
+        REV_RE.find(tag)?.groupValues?.get(1)?.toLongOrNull()
+
+    /** 只有修订号、没有其他版本数字的老式 tag（alpha-r1125 / bridge-r1057 / R6）。
+     *  带日期或别处数字的（v7a-stable-20260706-r5）不算，仍按原来的数字段比。 */
+    private fun revOnly(tag: String): Boolean {
+        val m = REV_RE.find(tag) ?: return false
+        val rest = tag.substring(0, m.range.first) + tag.substring(m.range.last + 1)
+        return rest.none { it.isDigit() }
     }
 
     private fun key(tag: String): List<Int> {

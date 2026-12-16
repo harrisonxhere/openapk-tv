@@ -208,14 +208,48 @@ def ver_key(tag):
     return tuple(int(x) for x in nums[:4])
 
 
+# 显式修订号 `rN`（alpha-r1125 / v1.1.0.r1241.e916647f.release / 13.7.1-r63）。
+# 不能把 `r0.6.5` 里的 r0 当修订号（那是 release 0.6.5），所以排除后面跟点分小数的。
+_REV_RE = re.compile(r"(?<![a-z0-9])r(\d+)(?![0-9a-z])(?!\.\d)", re.I)
+_DOTTED_RE = re.compile(r"\d+\.\d+")
+
+
+def rev_of(tag):
+    """ tag 里显式的修订号 rN；没有返回 None。"""
+    if not tag:
+        return None
+    m = _REV_RE.search(str(tag))
+    return int(m.group(1)) if m else None
+
+
+def rev_only(tag):
+    """只有修订号、没有其他版本数字的老式 tag：alpha-r1125 / bridge-r1057 / R6。
+    带日期或别处数字的（v7a-stable-20260706-r5）不算，仍按原来的数字段比。"""
+    if not tag:
+        return False
+    s = str(tag)
+    m = _REV_RE.search(s)
+    if not m:
+        return False
+    rest = s[:m.start()] + s[m.end():]
+    return not re.search(r"\d", rest)
+
+
 def compare(remote, local):
     """返回 1 / 0 / -1（remote 比 local 新 / 一样 / 更旧），无法判断返回 None。
 
     只信数字：一边没有数字（nightly、latest、日期区间）时宁可不报，
-    也不要用字符串比较硬猜——那会把「nightly」当成比 v1.2.1 新，天天提示更新。"""
+    也不要用字符串比较硬猜——那会把「nightly」当成比 v1.2.1 新，天天提示更新。
+
+    例外：项目把 tag 从「只有修订号」换成「版本号 + 修订号」后（myBV：
+    alpha-r1125 → v1.1.0.r1241.e916647f.release），直接比数字元组会把
+    (1,1,0,1241) < (1125) 误判成更旧。两边都带 rN、且有一边是老式修订号时按 rN 比。"""
     rk, lk = ver_key(remote), ver_key(local)
     if not rk or not lk:
         return None
+    rr, lr = rev_of(remote), rev_of(local)
+    if rr is not None and lr is not None and (rev_only(remote) or rev_only(local)):
+        return (rr > lr) - (rr < lr)
     if rk > lk:
         return 1
     if rk < lk:
@@ -288,7 +322,7 @@ def dedupe_same_pkg(apks, tag):
     return [a for a in apks if id(a) not in drop]
 
 
-def annotate_apks(apks):
+def annotate_apks(apks, force=False):
     """给多包 Release 里的每个 APK 补上包名 / 版本号。
 
     为什么只在「一个 Release 挂了多个 APK」时才做：那种情况客户端没法靠 ABI 区分。
@@ -297,8 +331,10 @@ def annotate_apks(apks):
     `INSTALL_FAILED_INVALID_APK: specified package`，用户看到的就是「装完还提示可更新」。
 
     单 APK 的条目不用补：客户端按 tag 比版本已经够用，多下几百 MB 没有意义。
+    force=True：版本号换了写法（修订号 → 版本号 + 修订号）时也要补 —— 老客户端
+    按 tag 比不出新旧，但带 `ver` 的条目会直接按 APK 的 versionName 走（见 push）。
     """
-    if len(apks) < 2:
+    if len(apks) < 2 and not force:
         return apks
     ok = fail = 0
     for a in apks:
@@ -881,11 +917,16 @@ def push(app, rel, entries, stats):
         stats["same" if cmp == 0 else "older"] += 1
         return
     stats["newer"] += 1
+    apks = rel["apks"]
+    # 单 APK 也要注解：老客户端不认修订号（alpha-r1125 vs v1.1.0.r1241）时，
+    # 带 pkg/ver/code 的条目会绕过 tag 比较直接拿 APK versionName 来比。
+    if len(apks) == 1 and (rev_only(rel["tag"]) or rev_only(app.get("version"))):
+        apks = annotate_apks(apks, force=True)
     entries[app["id"]] = {
         "tag": rel["tag"],
         "date": rel["date"],
         "from": app.get("version") or "",
-        "apks": rel["apks"],
+        "apks": apks,
     }
 
 
