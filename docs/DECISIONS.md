@@ -3544,3 +3544,25 @@ Releases 列表为空、`v0.1.29` APK 直链 404，banner / icon / 3 张截图 r
   抓取脚本 UA `TVHub-*` → `OpenAPK-*`。
 - **Worker 兼容**：`/art/*` 放行 `OpenAPK/`，同时暂时保留旧 UA `TVHub/` 兼容未升级的已装版本，
   待新版普及后删除该分支。
+
+## 100. 下架 6 个仓库已删的失效条目（2026-12-16）
+
+对 `art-gaps-2026-12-16.md` 里横幅和图标都缺的 135 条跑解析技能时，有 6 条仓库
+GitHub 404（clone 报 `Repository not found`）。逐条实测：仓库主页、APK 直链全部 404，
+且没有可用 fork。按 §59 / §95 先例（删库导致 APK/素材全失效直接下架，不留僵尸条目）：
+
+| id | 仓库 | 名称 |
+|---|---|---|
+| `graf-git-hub-pok-mon-klon` | Graf-Git-Hub/Pok-mon_Klon | Echo-Chroniken |
+| `halebtv-haleb-tv` | HALEBTV/haleb-tv | HALEB-TV |
+| `koude-aurora` | koude/Aurora | Aurora |
+| `poli0981-jsonprism` | poli0981/jsonPrism | JsonPrism |
+| `reinansantos9090-debug-reianix` | reinansantos9090-debug/ReiAnix | ReiAnix |
+| `theyh8camps-ravine` | TheyH8CaMpS/ravine | Ravine |
+
+清理范围：两个 catalog 各删 6 条（3,819 → 3,813）；`catalog-source-2026-11-22.json`
+种子快照删 6 条；`updates-state.json` 删 6 个 app 状态键（apkmeta 段无命中）；
+简介四处对应键删除（内置 `summaries-zh.json`、`data/updates/summaries.json` + gz、
+web `db/summaries.json`）；线上 D1 靠 `sync-d1.mjs` 的 `DELETE FROM apps WHERE id NOT IN`
+级联清理。`docs/art-gaps-*` 与 `docs/art-candidates-*` 是当时快照，保留作下架依据不改写。
+`revision` / `generated` 等元数据字段保持原值，留给 CI 重算，避免手填假版本号。
