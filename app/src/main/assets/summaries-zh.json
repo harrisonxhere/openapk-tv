@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": "94ec7a0a51ba",
-  "generated": "2026-12-15T15:58:33Z",
+  "revision": "44a928355dc0",
+  "generated": "2026-12-16T07:19:33Z",
   "apps": {
     "0991remanon-termos": "电视上的终端模拟器",
     "0x696c757a696f-lumtub": "用 mpv 播放 YouTube，支持双语字幕和弹幕",
@@ -193,7 +193,6 @@
     "cap153-lanchat": "局域网聊天，可传文件",
     "caruno-git-revera": "播放本地与在线音乐，Orpheon 的活跃分支",
     "cat-clever-xiaobaozi": "小包子影视 —— 端内双源直连的双端流媒体客户端（Android / iOS）",
-    "cat3399-blbl": "一个使用原生Android开发的哔哩哔哩安卓客户端，支持触摸、遥控，以及安卓5",
     "cesarus85-mjolnir-vr": "在头显里玩《光环：战斗进化》",
     "chadakenn-kellies-voice": "本地运行的电视语音助手",
     "chadyi-studyontv": "答对题目才能继续看电视",
@@ -792,6 +791,7 @@
     "muni-town-roomy": "多人聊天室，可自建使用",
     "muntashirakon-appmanager": "查看与管理已安装应用的详细工具",
     "muntashirakon-setedit": "直接修改系统设置项的编辑器",
+    "mymaskking-blbl-up": "基于 Blbl 二次开发的哔哩哔哩安卓客户端：面向电视遥控体验优化，支持触摸、遥控与 Android 5，新增影视/番剧/动漫分类筛选、多种主题色和遥控快捷键自定义",
     "mytv-android-bv": "在电视上看 B 站视频和直播",
     "mytv-android-mybv": "看 B 站视频和直播，手机与电视通用",
     "mytv-android-mylauncher": "简洁的电视桌面，应用和频道可自定义",

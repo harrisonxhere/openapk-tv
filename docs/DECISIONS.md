@@ -3437,3 +3437,35 @@ RE:OTAKU / TVCleanzer）不参与；其余 15 条里 12 条 `compare(latest, ver
 
 **待办**：这 19 条只在本地，尚未 push / 发版 / 同步 D1；TV 目录打进 APK，不发版看不到新条目；
 自托管配图要 push 后 raw URL 才可访问。
+
+---
+
+## 95. Blbl 删库跑路：下架 cat3399/blbl，换活跃 fork blbl-up（2026-12-16）
+
+用户发现 `https://github.com/cat3399/blbl` 删库跑路。实测：仓库 `archived: true`（12-16 04:52），
+`main` 分支只剩一个 README（公告「本项目已停止维护，相关源代码、安装包及文档已全部下架删除」），
+Releases 列表为空、`v0.1.29` APK 直链 404，banner / icon / 3 张截图 raw URL 全部 404；
+上游 openshelf 也已移除该条（换成一个同包名 0 星的 `Wksjxak/blblii`）。
+
+原条目 `cat3399-blbl` 仍标 `archived: false` 且所有链接挂死 → 详情页显示「持续维护」、配图空白、
+点安装吃 404。按 Mangayomi 先例（§59），**删库导致 APK/素材全失效的条目直接下架**，不保留
+「已归档」僵尸条目：客户端对 `archived` 仍会显示安装按钮（点了 404），首页与每日发现本来就排除
+归档条目，留着只剩搜索空壳；历史留在本决策记录即可。仓库归档但资源仍可下载的条目
+（如 `Sheathed/Saturn-Mobile`、`mytv-android/bv`）仍保留 `archived: true` 提示停止维护。
+
+用户选择用活跃 fork `MyMaskKing/blbl-up` 替换（`fork: true`、32 星、未归档，fork 自 `cat3399/blbl`，
+满足 README 的 fork 收录规则）。实测：
+
+- 同包名 `blbl.cat3399`，versionCode 63 / versionName 1.0.0，minSdk 21；APK `app-release.apk`
+  5,418,736 字节，sha256 与 GitHub asset digest 一致（`fd6b13e8…35b7`），apksigner 验签通过，
+  cert `bda1ef4d7ab100563143c4d29487b41258e84c9502577dfff625590ea2cfbeca`；manifest 声明
+  leanback（非必需）+ `tv_banner`；README 明说为 TV 遥控体验优化（影视/番剧筛选、多主题色、
+  遥控快捷键自定义）。
+- 收录为 `mymaskking-blbl-up`（目录置顶，`added: "2026-12-16"`），`forkOf: cat3399/blbl`、
+  `parentStars: 2997`；配图沿用 fork `main` 的 `tv_banner.png`、`ic_launcher.png` 与 3 张
+  `example-pic` 截图，`data/art-cache.json` 删旧键并锁 `MyMaskKing/blbl-up` 的 patch。
+- 与旧版同包名但签名不同：已装原版的用户更新时会走签名不一致的卸载重装/迁移流程。
+- 同步：catalog 3,819 条不变（-1 +1）；三处摘要 web 3,783 / TV 快照 3,783
+  （`revision 6ba281c7fb23`，gz mtime=0）/ 内置 zh 1,379（`revision 44a928355dc0`），13 语齐全、
+  `src_hash c24cd364657f3c2b` 与新 note 对齐；`updates-state` 删掉旧条；web `db/fastlane.json`、
+  `tags-*.sql` 为历史快照未动。
