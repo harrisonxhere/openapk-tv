@@ -38,6 +38,8 @@ on:
       - main
     paths:
       - "tools/fetch_updates.py"
+      - "tools/apkmeta.py"
+      - "tools/test_*.py"
       - "tools/fetch_stars.py"
       - "tools/fetch_summaries.py"
       - "tools/sign_catalog.py"
@@ -63,6 +65,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      # 回归测试先跑：多 ABI 保留（SmartTube「不支持」）、修订号比较（MyBV）、
+      # 索引结构校验。失败就别抓取了，坏规则不能产出索引。
+      - name: 索引回归测试
+        run: python -m unittest discover -s tools -p "test_*.py" -v
 
       - name: 抓取 latest release（tier=${{ env.TIER }}）
         env:

@@ -746,6 +746,15 @@ def main():
 
     print("本轮 tier=%s 需检查 %d 个（其余未到期，跳过）" % (args.tier, len(picked)))
 
+    # 匿名 REST 只有 60 次/小时：几十个仓库以上硬跑，只会抓一小撮再逐个整包下载 APK，
+    # 看起来像「跑不完」还把更新时间耗光（2026-12-16 本地重建踩过：29 分钟只跑 263 行）。
+    # CI 永远带 token；手动全量/大批量请先 export GITHUB_TOKEN。
+    if not token and not args.sample and len(picked) > 30:
+        sys.exit(
+            "拒绝匿名跑大批量：本轮需检查 %d 个仓库，但未配置 GITHUB_TOKEN。\n"
+            "匿名只能 60 次/小时，请设置 GITHUB_TOKEN 后重跑（或加 --sample N 自检）。" % len(picked)
+        )
+
     if not picked:
         print("本轮无到期应用")
         # 索引主体不动，但 self 仍要刷新：自更新不该被调度节流拖住
@@ -911,8 +920,38 @@ def fetch_self(repo, token):
     return {"repo": repo, "tag": rel["tag"], "date": rel["date"], "apk": best}
 
 
+def validate_entries(apps):
+    """写出前的结构自检：宁可让 CI 报错，也别把会显示「不支持」的坏索引发布出去。
+
+    - 每条至少一个 APK，name/url/abi 不能缺
+    - 同一条里不能有重复的 (pkg, abi)：说明多 ABI 变体被错误合并/覆盖了
+    """
+    problems = []
+    for aid, e in (apps or {}).items():
+        apks = e.get("apks") or []
+        if not apks:
+            problems.append("%s: 没有 apk" % aid)
+            continue
+        seen = set()
+        for a in apks:
+            for k in ("name", "url", "abi"):
+                if not a.get(k):
+                    problems.append("%s: apk 缺字段 %s（%s）" % (aid, k, a.get("name") or "?"))
+            pkg = a.get("pkg")
+            key = (pkg, a.get("abi"))
+            if pkg:
+                if key in seen:
+                    problems.append("%s: 重复的 (pkg, abi)=%s" % (aid, key))
+                seen.add(key)
+    if problems:
+        raise ValueError(
+            "索引自检失败（%d 处）：\n  %s" % (len(problems), "\n  ".join(problems[:20]))
+        )
+
+
 def write_index(out, doc):
     os.makedirs(out, exist_ok=True)
+    validate_entries(doc.get("apps") or {})
     raw = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode()
     plain = os.path.join(out, "updates.json")
     gz = plain + ".gz"

@@ -3469,3 +3469,26 @@ Releases 列表为空、`v0.1.29` APK 直链 404，banner / icon / 3 张截图 r
   （`revision 6ba281c7fb23`，gz mtime=0）/ 内置 zh 1,379（`revision 44a928355dc0`），13 语齐全、
   `src_hash c24cd364657f3c2b` 与新 note 对齐；`updates-state` 删掉旧条；web `db/fastlane.json`、
   `tags-*.sql` 为历史快照未动。
+
+## 96. SmartTube 判「不支持」：多 ABI 变体按包名+ABI 保留；索引重建提速与回归护栏（2026-12-16）
+
+用户截图显示 SmartTube 详情页判「不支持」并列出只有 x86 包；AOSP TV 模拟器
+`ro.product.cpu.abilist=x86_64,arm64-v8a`，没有 x86，于是整体判不兼容。上游 Release 实际同时挂
+`arm64-v8a / armeabi-v7a / x86 / universal` 四档，均为 `org.smarttube.stable`：
+
+- **根因**：`pick_apks` 先按 ABI 排序截断到 3 个再 `dedupe_same_pkg`，而旧去重只按包名分组，
+  同包多 ABI 被合成只留一个（日志里 universal 也被挤掉），索引里只剩 x86。影响约 283 条多包条目。
+- **修复**：`pick_apks` 改为先 `annotate_apks -> dedupe_same_pkg` 再封顶 6 档；`dedupe_same_pkg`
+  按 `(pkg, abi)` 分组，同组按「standard 优先于 guard/lite、versionName 数字段与 tag 一致优先、
+  体积大优先」保留。SmartTube 四档全部回到索引；模拟器实测从应用内安装成功
+  `org.smarttube.stable 32.97`（versionCode 2487，primaryCpuAbi arm64-v8a）。
+- **重建慢的根因**：本地重建脚本未带 token，匿名 REST 仅 60 次/小时，只抓到几十条；
+  多包条目注解又为读 manifest 整包下载几十 MB APK，29 分钟仅 263 行无输出。
+  - `apkmeta.read_apk_remote`：HTTP Range 读 EOCD/中央目录/本地头/manifest 条目，
+    固定 4 次小请求、总流量 <200KB；失败才回退整包；`annotate_apks` 对缺缓存包并发补齐。
+  - `fetch_updates.main` 匿名且待查 >30 个时直接报错退出，要求设置 `GITHUB_TOKEN` 或用 `--sample`。
+  - 重建 1263 条约 4 分钟完成，`failed 0`，`updates` release 已发布。
+- **防复发**：`tools/test_fetch_updates.py`（10 项）覆盖多 ABI 保留、TV 包优先、同包同 ABI 去重、
+  先去重后截断、MyBV 修订号比较与 `r0.6.5` 例外、索引结构校验；`updates.yml` 在抓取前跑单测，
+  并把 `tools/apkmeta.py`、`tools/test_*.py` 加入 push 触发路径。`write_index` 写出前执行
+  `validate_entries`（不许缺 APK、缺字段、同条重复 `(pkg, abi)`），坏索引直接失败不发布。
