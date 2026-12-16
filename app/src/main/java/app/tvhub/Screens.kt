@@ -924,11 +924,12 @@ private fun BoxScope.HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            items(topics, key = { "topic:" + it.first.id }) { (t, apps) ->
+                            itemsIndexed(topics, key = { _, it -> "topic:" + it.first.id }) { index, (t, apps) ->
                                 val token = "topic:" + t.id
                                 TopicCard(
                                     topic = t,
                                     apps = apps,
+                                    index = index,
                                     modifier = Modifier.width(566.dp).height(148.dp),
                                     requester = if (lastId == token) handoff.target else null,
                                     onFocus = {
@@ -1142,6 +1143,7 @@ private fun ViewAllCard(
 private fun TopicCard(
     topic: Topic,
     apps: List<App>,
+    index: Int,
     modifier: Modifier = Modifier,
     requester: FocusRequester? = null,
     onFocus: () -> Unit = {},
@@ -1150,9 +1152,11 @@ private fun TopicCard(
     val first = apps.first()
     val raw = art(first.art.banner ?: first.art.icon, 240)
     val bmp = remember(raw) { if (blankArt(raw)) null else raw }
-    /* 没有可用横幅时按专题 id 稳定地挑一个色相，同一期每次打开颜色不变 */
-    val tint = remember(bmp, topic.id) {
-        val hue = TOPIC_HUES[Math.floorMod(topic.id.hashCode(), TOPIC_HUES.size)]
+    /* Fallback hue is picked by row position, not by id hash: "new-tv" and
+       "play-games" both hash to 3 mod 5, so both cards got the same orange
+       whenever their banners were too grey to supply a hue. */
+    val tint = remember(bmp, topic.id, index) {
+        val hue = TOPIC_HUES[Math.floorMod(index, TOPIC_HUES.size)]
         vivid(bmp?.let(::meanColor) ?: Color(0xFF7C8391), hue)
     }
     val deep = lerp(tint, Color.Black, 0.55f)
@@ -1238,8 +1242,10 @@ private fun TopicCard(
 /** 扇子最多几张：4 张 × 62dp 在 250 宽的扇区里展开到 58dp 间距刚好不出界 */
 private const val TOPIC_FAN = 4
 private val FAN_W = 250.dp
-/** 横幅取不到颜色时的备用色相：蓝、青、紫、橙、玫红 */
-private val TOPIC_HUES = listOf(214f, 178f, 262f, 28f, 336f)
+/** Fallback hues by row position when a banner has no usable colour: blue,
+ *  orange, purple, teal, rose. First two sit far apart so side-by-side cards differ;
+ *  "新机必备" uses blue and "电视当游戏机" uses orange (2026-12-16 用户要求互换). */
+private val TOPIC_HUES = listOf(214f, 28f, 262f, 178f, 336f)
 
 /** 扇子里的一张：白底圆角方块 + 应用图标。图标多为透明底，白底保证在任何主题色上都清楚；
  *  缺图时显示应用名首字母。 */

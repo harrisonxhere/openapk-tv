@@ -614,17 +614,44 @@ object Catalog {
 
        两个刻意的取舍：
        - 不依赖更新索引：离线 / 索引没拉到时，这一栏照样每天换（日期是本地算的）；
-       - 一组只取一个：4 张卡来自 4 个不同分类，看起来像人挑的，不像按分数筛的。 */
+       - 一组只取一个：4 张卡来自 4 个不同分类，看起来像人挑的，不像按分数筛的；
+       - VPN / 代理类工具不参与：这类条目在 system 里占比高，容易把「每日发现」变成工具推荐。 */
     const val PICK_MIN_STARS = 50
     const val PICK_MAX_STARS = 2_000
     const val PICK_DAYS = 90L
 
     data class Pick(val app: App, val last: String)
 
+    /** VPN / 代理类工具不进「每日发现」：首页四个位置留给内容与应用本身
+     *  （2026-12-16 用户要求「尽量不要出现 vpn 工具」）。
+     *  目录里除 `system/VPN & network` 外，还有一批误分到其它分类、note 只写
+     *  “Open-source Android TV app.” 的条目，所以名称/仓库/简介也一起认。
+     *  正文只认协议与「代理客户端」等强特征，避免误伤「零 VPN 防火墙」「经 WireGuard 共享」这类描述。 */
+    private val VPN_HEAD_WORDS = listOf(
+        "vpn", "v2ray", "xray", "clash", "mihomo", "shadowsocks", "trojan",
+        "sing-box", "hysteria", "tun2socks", "vless", "vmess",
+        "代理客户端", "代理工具", "翻墙", "梯子", "科学上网", "proxy client",
+    )
+    private val VPN_DESC_WORDS = listOf(
+        "v2ray", "xray", "clash", "mihomo", "shadowsocks", "trojan",
+        "sing-box", "hysteria", "tun2socks", "vless", "vmess",
+        "代理客户端", "代理工具", "翻墙", "梯子", "科学上网", "proxy client",
+    )
+
+    private fun App.isVpnTool(): Boolean {
+        if (sub.contains("vpn", ignoreCase = true) || room.contains("vpn", ignoreCase = true) ||
+            tags.any { it.equals("vpn", ignoreCase = true) }
+        ) return true
+        val head = listOf(id, repo, name, pkg, note).joinToString(" ").lowercase()
+        if (VPN_HEAD_WORDS.any { it in head }) return true
+        val body = desc.lowercase()
+        return VPN_DESC_WORDS.any { it in body }
+    }
+
     fun dailyPicks(limit: Int = 4, exclude: Set<String> = emptySet(),
                    day: String = LocalDate.now().toString()): List<Pick> {
         val pool = homeFeed.filter {
-            !it.archived && it.id !in exclude && it.runsHere && it.art.banner != null
+            !it.archived && it.id !in exclude && it.runsHere && it.art.banner != null && !it.isVpnTool()
         }
         if (pool.isEmpty()) return emptyList()
 
