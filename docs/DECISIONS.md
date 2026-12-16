@@ -3514,3 +3514,18 @@ Releases 列表为空、`v0.1.29` APK 直链 404，banner / icon / 3 张截图 r
   无需改客户端；网站 `Img` 组件对非 GitHub 域名也直接用原链。
 - 仓库内 `data/art`、`art/apps` 等文件保留作母本，不删除；改图/新增图后跑 `python tools/r2_art.py --all`
   （或 `apply_overlay.py` 自动上传），R2 上的对象才会更新。
+
+## 98. R2 配图访问限制：仅本站页面与自家 TV App（2026-12-16）
+
+用户要求 `/art/*` 数据只能我们网站和 App 使用，Worker `handleArt` 在读取 R2 前加访问闸门：
+
+- **放行**：UA 以 `TVHub/` 开头（TV App `Data.kt` 图片下载固定 UA）；`Sec-Fetch-Site: same-origin`
+  （本站页面同源请求）；`Referer` 或 `Origin` 主机属于 `openapktv.com / www / localhost / 127.0.0.1`
+  （老浏览器与本地开发兜底）。其余一律 403 `no-store`。
+- **配套**：`Img.tsx` 对本站 `/art/` 配图不再设 `referrerPolicy="no-referrer"`，外链图保持隐藏来源；
+  `Banner.tsx` 直出 `<img>` 本来就是默认 Referer。
+- **缓存**：`Cache-Control` 改为 `private, max-age=86400, stale-while-revalidate=604800`，
+  404 改 `private, max-age=60`，避免 Cloudflare 共享缓存把合法响应缓存后绕过闸门；
+  删除通配 `Access-Control-Allow-Origin: *`，仅同源回显 `Origin`，加 `Cross-Origin-Resource-Policy: same-origin`。
+- **验证**：无头/外站 Referer/cross-site/外站 Origin 均 403；TVHub UA、本站 Referer、same-origin 均 200（5846B）；
+  合法请求后再次无头请求仍 403；不存在 key 带 TVHub UA 为 404、裸请求 403。
