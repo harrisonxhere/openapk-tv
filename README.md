@@ -81,7 +81,7 @@ Code, artwork and decision records all live in this repository; a clone is the w
 
 | Path | Contents |
 |---|---|
-| `app/src/main/java/app/tvhub/` | All Kotlin source (7 files, ~5,700 lines): `Screens.kt` for the views, `Ui.kt` for the design system, `Data.kt` for data and preferences, `Installer.kt` for download and install, `Mirror.kt` for download sources, `UpdateIndex.kt` for version checking |
+| `app/src/main/java/app/openapk/` | All Kotlin source (7 files, ~5,700 lines): `Screens.kt` for the views, `Ui.kt` for the design system, `Data.kt` for data and preferences, `Installer.kt` for download and install, `Mirror.kt` for download sources, `UpdateIndex.kt` for version checking |
 | `app/src/main/res/values{,-zh-rCN}/` | English base strings plus Simplified Chinese (300+ keys each) |
 | `docs/screenshots/current/` | Screenshots of the current build, both themes and Settings |
 | `art/` | Brand sources: `logo.svg` (cat-eared TV with a robot face on screen) and the icon/banner generator |

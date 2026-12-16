@@ -11,13 +11,13 @@ MainActivity.onCreate
 ├── Prefs.init(this)        // 读 SharedPreferences("prefs")
 ├── L.init(this)            // 用 Prefs.lang 建 Resources（顺序不能反）
 ├── Images.init(this)       // 内存 LRU + 磁盘缓存目录
-└── setContent { TvHub() }
+└── setContent { OpenApkApp() }
         └── LaunchedEffect { Catalog.load(ctx) }   // IO 线程解析 assets/catalog.json
                 ├── Catalog.apps 空 → DesignCanvas { Splash() }
                 └── 有数据 → DesignCanvas { Wall + TopBar + 当前视图 }
 ```
 
-`TvHub()` 就是全部路由。没有 Navigation 库，靠几个状态量决定盖哪一层：
+`OpenApkApp()` 就是全部路由。没有 Navigation 库，靠几个状态量决定盖哪一层：
 
 | 状态 | 为 null 时 | 不为 null 时 |
 |---|---|---|
@@ -160,7 +160,7 @@ UI 上给的是解释 + 手动卸载引导，不是错误红字。
 3. 每个候选写 `.part`（≥4 MB 走 **Range 分片**，见 4.2.1），全部候选都失败才删 `.part` + `.meta`。
 4. 成功后 `renameTo` 正式文件名。
 
-超时：connect 15s / read 30s。`User-Agent: TVHub/<versionName> (Android TV)`，版本号取 `BuildConfig.VERSION_NAME`。
+超时：connect 15s / read 30s。`User-Agent: OpenAPK/<versionName> (Android TV)`，版本号取 `BuildConfig.VERSION_NAME`。
 
 #### 4.2.1 分片并行（2026-11-30）
 
@@ -208,8 +208,8 @@ UI 上给的是解释 + 手动卸载引导，不是错误红字。
 
 ```bash
 # 实测开关（只影响 debug 包，发版恒为自动分档）
-./gradlew :app:assembleDebug -Ptvhub.lanes=8
-adb logcat -s TVHubDl     # 每次下载打印 lanes/chunks/耗时/平均速率/每条连接搬的字节
+./gradlew :app:assembleDebug -Popenapk.lanes=8
+adb logcat -s OpenApkDl     # 每次下载打印 lanes/chunks/耗时/平均速率/每条连接搬的字节
 ```
 
 ### 4.3 校验
@@ -266,7 +266,7 @@ DisposableEffect(active) {
 
 `FLAG_KEEP_SCREEN_ON` 的生效方式值得记一笔：它不靠 Activity 自己持有唤醒锁，而是由
 `WindowManagerService` 在窗口可见期间代持一把 `SCREEN_BRIGHT_WAKE_LOCK`（`dumpsys power` 里能看到
-`'WindowManager/displayId:0'`、`ws=WorkSource{… app.tvhub}`），同时 `mHoldScreenWindow` 指向本窗口。
+`'WindowManager/displayId:0'`、`ws=WorkSource{… app.openapk}`），同时 `mHoldScreenWindow` 指向本窗口。
 因为锁在窗口层，所以即使安装确认对话框盖在上面（Activity 已 pause、但窗口仍可见），亮屏依然成立。
 
 验证方法（装到一半执行）：
@@ -290,7 +290,7 @@ adb shell dumpsys power  | grep -A2 "Wake Locks"      # → SCREEN_BRIGHT_WAKE_L
 |---|---|
 | 采集 | `tools/fetch_updates.py`：REST `releases/latest` 并发抓（8 线程），**0 次 APK 下载** |
 | 调度 | `.github/workflows/updates.yml`：每天两轮（避开整点）+ 每 6 小时一轮，按应用活跃度决定查谁（见下） |
-| 分发 | `updates.json.gz`（几十 KB）；地址写在 `gradle.properties` 的 `tvhub.updateIndexUrl`，构建期注入 `BuildConfig.UPDATE_INDEX_URL`，**留空 = 功能关闭、不发任何请求** |
+| 分发 | `updates.json.gz`（几十 KB）；地址写在 `gradle.properties` 的 `openapk.updateIndexUrl`，构建期注入 `BuildConfig.UPDATE_INDEX_URL`，**留空 = 功能关闭、不发任何请求** |
 | 客户端 | `UpdateIndex`：先读 `filesDir/updates/updates.json` 缓存（开机即可显示），首帧后 2.5s 再联网，带 `If-None-Match`，304 直接结束 |
 
 当前实例的索引地址（`releases/download/updates/` 是固定 tag，客户端只认这一个常量）：

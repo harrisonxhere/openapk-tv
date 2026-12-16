@@ -74,7 +74,7 @@ META_MAX_BYTES = 150 * 1024 * 1024
 
 GRAPHQL = "https://api.github.com/graphql"
 REST = "https://api.github.com/repos/%s/releases/latest"
-UA = "TVHub-Index/1.1 (+https://github.com)"
+UA = "OpenAPK-Index/1.1 (+https://github.com)"
 
 # 电视盒子的优先级：先 arm64，再 32 位 arm，最后才是 x86 / 通用包
 ABI_ORDER = ["arm64-v8a", "armeabi-v7a", "armeabi", "x86_64", "x86", "any"]

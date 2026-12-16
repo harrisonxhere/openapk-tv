@@ -1,4 +1,4 @@
-package app.tvhub
+package app.openapk
 
 import android.content.Context
 import android.util.Base64
@@ -212,7 +212,7 @@ object CatalogIndex {
             connectTimeout = 8_000
             readTimeout = readTimeoutMs
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "TVHub/${BuildConfig.VERSION_NAME} (Android TV)")
+            setRequestProperty("User-Agent", "OpenAPK/${BuildConfig.VERSION_NAME} (Android TV)")
             setRequestProperty("Accept-Encoding", "identity")   // 直接拿 .gz 字节，自己解压
             if (etag.isNotEmpty()) setRequestProperty("If-None-Match", etag)
         }

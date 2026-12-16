@@ -131,7 +131,7 @@
 ### 图片预热（`Warm`，`Data.kt`）
 
 慢的从来不是渲染，是网络：一张 GitHub raw 的图经 `gh-proxy` 单次要 300–800ms，进一个分类页
-要同时取十几张，于是有 2–4 秒的空白。`Warm.start()` 在目录读完后（`TvHub` 的 `LaunchedEffect`）
+要同时取十几张，于是有 2–4 秒的空白。`Warm.start()` 在目录读完后（`OpenApkApp` 的 `LaunchedEffect`）
 把首屏的图**先下到磁盘**，UI 真正要显示时只差一次本地解码。
 
 | 约束 | 取值 | 理由 |
@@ -155,7 +155,7 @@ VPN & network 与 Other（队列最后一组）1 秒内 18/15 张全出图。
 
 ## 0. 外壳
 
-### `TvHub()` 根
+### `OpenApkApp()` 根
 
 ```kotlin
 Box(Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 30.dp)) {

@@ -1,4 +1,4 @@
-package app.tvhub
+package app.openapk
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -75,11 +75,11 @@ object Installer {
      *  `Toast already killed` 取消（2026-12-03 模拟器实测，日志里能看到这条警告，
      *  屏幕上什么都没有）。`ToastHost` 是本项目自己的底部胶囊，跟设置页的
      *  「已切换下载源」等提示同一套视觉，不会被窗口变化打断。
-     *  UI 读到后请置空（见 `Screens.TvHub` 的 LaunchedEffect），避免下次进界面又弹一次。 */
+     *  UI 读到后请置空（见 `Screens.OpenApkApp` 的 LaunchedEffect），避免下次进界面又弹一次。 */
     var mirrorNotice by mutableStateOf<String?>(null)
 
-    /** logcat 过滤用：`adb logcat -s TVHubDl` */
-    private const val TAG = "TVHubDl"
+    /** logcat 过滤用：`adb logcat -s OpenApkDl` */
+    private const val TAG = "OpenApkDl"
 
     val jobs = mutableStateMapOf<String, Job>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -331,7 +331,7 @@ object Installer {
             openInstallPermission(ctx)
             return
         }
-        val file = File(Device.cacheDir(appCtx), "tvhub-${apk.name}")
+        val file = File(Device.cacheDir(appCtx), "openapk-${apk.name}")
         val token = CancelToken()
         tokens[SELF_ID] = token
         put(SELF_ID, Job.Downloading(0, apk.size))
@@ -535,7 +535,7 @@ object Installer {
      *  1.14 核（共 4 核），每 MB 的 CPU 时间与 4 路持平（约 0.53 CPU 秒/MB），
      *  说明开销在解密和落盘，而不在连接数。
      *
-     *  [BuildConfig.LANE_OVERRIDE] 是实测用的开关（`-Ptvhub.lanes=N`），发版恒为 0。 */
+     *  [BuildConfig.LANE_OVERRIDE] 是实测用的开关（`-Popenapk.lanes=N`），发版恒为 0。 */
     private fun laneCount(size: Long) = when {
         BuildConfig.LANE_OVERRIDE > 0 -> BuildConfig.LANE_OVERRIDE
         size >= 24L * 1024 * 1024 -> 8
@@ -632,7 +632,7 @@ object Installer {
                这个源就废了。读超时保持 30 秒 —— 慢速源是「有数据但慢」，不是连不上。 */
             connectTimeout = 8_000
             readTimeout = 30_000
-            setRequestProperty("User-Agent", "TVHub/${BuildConfig.VERSION_NAME} (Android TV)")
+            setRequestProperty("User-Agent", "OpenAPK/${BuildConfig.VERSION_NAME} (Android TV)")
             if (range != null) setRequestProperty("Range", range)
         }
 

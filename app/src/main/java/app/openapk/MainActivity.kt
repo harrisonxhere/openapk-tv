@@ -1,4 +1,4 @@
-package app.tvhub
+package app.openapk
 
 import android.content.res.Configuration
 import android.os.Bundle
@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
             /* 多语言简介：同样是「先读缓存，首帧后联网」。两条链路互不依赖，
                简介拉不到不影响版本检测，也不会让详情页空着。 */
             LaunchedEffect(Unit) { Summaries.refresh() }
-            /* 远程目录：首帧读的是 TvHub() 里 Catalog.load() 的内置快照，这里只负责追新。
+            /* 远程目录：首帧读的是 OpenApkApp() 里 Catalog.load() 的内置快照，这里只负责追新。
                验签不过 / 拉不到就继续用内置那份，不报错、不空屏。 */
             LaunchedEffect(Unit) { CatalogIndex.refresh() }
             KeepScreenOnWhileInstalling()
@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
                 controller.isAppearanceLightStatusBars = !C.dark
                 controller.isAppearanceLightNavigationBars = !C.dark
             }
-            TvHub()
+            OpenApkApp()
         }
     }
 

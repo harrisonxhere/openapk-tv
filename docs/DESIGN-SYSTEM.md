@@ -1,6 +1,6 @@
 # 设计系统
 
-> 视觉部分的唯一真源是 `app/src/main/java/app/tvhub/Ui.kt`。
+> 视觉部分的唯一真源是 `app/src/main/java/app/openapk/Ui.kt`。
 > 这份文档解释设计坐标系与实现之间的换算规则。
 
 ---
@@ -49,7 +49,7 @@ private fun Modifier.at(x: Int, y: Dp): Modifier = offset(x.dp, y)   // 少数�
 | 数字 | 含义 | 出处 |
 |---|---|---|
 | `1280 × 720` | 设计舞台 | `DesignCanvas` |
-| `horizontal 64dp / vertical 30dp` | 内容与屏幕边缘的距离（用户要求「增加两边的距离」后的值） | `TvHub()` 根 `Box` 的 padding |
+| `horizontal 64dp / vertical 30dp` | 内容与屏幕边缘的距离（用户要求「增加两边的距离」后的值） | `OpenApkApp()` 根 `Box` 的 padding |
 | `1152dp` | 内容区宽度 = 1280 − 64×2 | 几乎所有视图的 `width` |
 
 改左右留白时：`1152 = 1280 - 64*2`，各视图内部的 `x` 坐标（883、728、748 等）都要跟着重算。

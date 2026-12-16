@@ -1,4 +1,4 @@
-package app.tvhub
+package app.openapk
 
 import android.content.Context
 import androidx.compose.runtime.getValue
@@ -44,7 +44,7 @@ object DirectCheck {
     private const val TTL = 6 * 60 * 60 * 1000L
     private const val MAX_PER_RUN = 20
     private const val CONCURRENCY = 4
-    private const val UA = "TVHub/${BuildConfig.VERSION_NAME} (Android TV)"
+    private const val UA = "OpenAPK/${BuildConfig.VERSION_NAME} (Android TV)"
 
     /** 一轮检查的汇总，给设置页 / 「我的」页显示结果 */
     data class Result(val asked: Int, val found: Int, val failed: Int)

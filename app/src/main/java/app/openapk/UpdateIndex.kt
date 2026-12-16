@@ -1,4 +1,4 @@
-package app.tvhub
+package app.openapk
 
 import android.content.Context
 import androidx.compose.runtime.getValue
@@ -126,7 +126,7 @@ object UpdateIndex {
                 connectTimeout = 8_000
                 readTimeout = 15_000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "TVHub/${BuildConfig.VERSION_NAME} (Android TV)")
+                setRequestProperty("User-Agent", "OpenAPK/${BuildConfig.VERSION_NAME} (Android TV)")
                 setRequestProperty("Accept-Encoding", "identity")   // 直接拿 .gz 的字节，自己解压
                 if (etag.isNotEmpty()) setRequestProperty("If-None-Match", etag)
             }

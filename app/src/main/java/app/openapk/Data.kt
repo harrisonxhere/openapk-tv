@@ -1,4 +1,4 @@
-package app.tvhub
+package app.openapk
 
 import android.content.Context
 import android.content.pm.PackageInfo
@@ -1355,7 +1355,7 @@ object Images {
             instanceFollowRedirects = true
             connectTimeout = connectMs
             readTimeout = readMs
-            setRequestProperty("User-Agent", "TVHub/${BuildConfig.VERSION_NAME} (Android TV)")
+            setRequestProperty("User-Agent", "OpenAPK/${BuildConfig.VERSION_NAME} (Android TV)")
         }
         try {
             if (conn.responseCode !in 200..299) {

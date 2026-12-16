@@ -111,7 +111,7 @@ jobs:
 
       - name: 提交索引与调度状态（内容不变则跳过）
         run: |
-          git config user.name "tvhub-bot"
+          git config user.name "openapk-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           scripts="data/updates data/updates-state.json app/src/main/assets/catalog.json"
           git add $scripts

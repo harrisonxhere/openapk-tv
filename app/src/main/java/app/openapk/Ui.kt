@@ -1,4 +1,4 @@
-package app.tvhub
+package app.openapk
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode

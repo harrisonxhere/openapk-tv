@@ -82,7 +82,7 @@ adb install openapk-tv-1.1.9.apk
 
 | 位置 | 内容 |
 |---|---|
-| `app/src/main/java/app/tvhub/` | 全部 Kotlin 源码（7 个文件，约 5,700 行）：`Screens.kt` 各视图、`Ui.kt` 设计系统、`Data.kt` 数据与偏好、`Installer.kt` 下载安装、`Mirror.kt` 下载源、`UpdateIndex.kt` 版本检测 |
+| `app/src/main/java/app/openapk/` | 全部 Kotlin 源码（7 个文件，约 5,700 行）：`Screens.kt` 各视图、`Ui.kt` 设计系统、`Data.kt` 数据与偏好、`Installer.kt` 下载安装、`Mirror.kt` 下载源、`UpdateIndex.kt` 版本检测 |
 | `app/src/main/res/values*` | 英文基准 + 9 套译文（简中 / 繁中 / 西 / 葡 / 俄 / 印尼 / 印地 / 德 / 法，各 335 条 + 4 个复数） |
 | `docs/screenshots/current/` | 当前界面实拍（深浅主题、设置页） |
 | `art/` | 品牌真源：`logo.svg`（猫耳电视 + 屏幕内机器人头）与图标/横幅生成脚本 |

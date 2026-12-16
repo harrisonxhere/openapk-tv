@@ -36,7 +36,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOG = os.path.join(ROOT, "app", "src", "main", "assets", "catalog.json")
 GRAPHQL = "https://api.github.com/graphql"
-UA = "TVHub-Stars/1.0 (+https://github.com/harrisonxhere/openapk-tv)"
+UA = "OpenAPK-Stars/1.0 (+https://github.com/harrisonxhere/openapk-tv)"
 
 
 def graphql(token, query, timeout=60):

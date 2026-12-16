@@ -16,7 +16,7 @@ import urllib.request
 import zipfile
 import zlib
 
-UA = "TVHub-Index/1.1 (+https://github.com)"
+UA = "OpenAPK-Index/1.1 (+https://github.com)"
 
 RES_STRING_POOL = 0x0001
 RES_XML_TYPE = 0x0003

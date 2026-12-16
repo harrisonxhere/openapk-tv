@@ -1,4 +1,4 @@
-package app.tvhub
+package app.openapk
 
 import android.content.Context
 import android.content.res.Resources

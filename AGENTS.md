@@ -12,8 +12,8 @@
 （星标 ≥ 10 的约 1,230 款进浏览，其余只能按完整名字搜到），
 从各项目 Releases 下载 APK 并调用系统 `PackageInstaller` 安装。
 
-- `applicationId`：`app.openapk`（1.1.0 起）；`namespace` / Kotlin 包：`app.tvhub`；显示名：`OpenAPK TV`
-- adb 启动组件必须写全类名：`-n app.openapk/app.tvhub.MainActivity`（`-n app.openapk/.MainActivity` 会解析到不存在的类）
+- `applicationId`：`app.openapk`（1.1.0 起）；`namespace` / Kotlin 包：`app.openapk`；显示名：`OpenAPK TV`
+- adb 启动组件：`-n app.openapk/app.openapk.MainActivity`（简写 `-n app.openapk/.MainActivity` 也可）
 - 上游：[wingedpanther/openshelf](https://github.com/wingedpanther/openshelf) commit `1e18709`，**GPL-3.0-only**
 - 本项目是**非官方衍生版**，首次修改 2026-11-14。相对上游的实质改动：
   1. 全量简体中文化（`values-zh-rCN`）
@@ -71,7 +71,7 @@
    `.part.meta` 要能在换镜像后继续续传；切片进度要能在进程被杀后接上。
    **路数不要按「多开一定更快」去调**：真机（MiTV-NSOP0，4 核）实测 8 路 > 6 路 > 4 路是成立的，
    但那是小样本、且镜像在漂（同 IP 反复拉会被降速）。动阈值前用
-   `-Ptvhub.lanes=N` 交替跑同一文件 3 次以上再下结论。
+   `-Popenapk.lanes=N` 交替跑同一文件 3 次以上再下结论。
 9. **「有没有新版」只能比「已装 vs 目标」** 判据是 `UpdateIndex.needsInstall(app, installed)`，
    比的是机器上那一份与 `target() = latestTag ?: a.version`。**不要**再写成
    `installed.versionCode < app.versionCode || UpdateIndex.isNewer(app)` —— 右半个条件比的是
@@ -117,7 +117,7 @@ openapk-tv/
 │   └── src/main/
 │       ├── AndroidManifest.xml
 │       ├── assets/catalog.json        ← 4.3MB 目录快照，3587 款应用 / 19 分类（快照 2026-11-22，末条是自身条目）
-│       ├── java/app/tvhub/            ← 全部源码，8 个文件约 7,100 行
+│       ├── java/app/openapk/            ← 全部源码，8 个文件约 7,100 行
 │       └── res/values{,-zh-rCN}/strings.xml
 ├── art/                       ← 品牌标识（设计真源）
 │   ├── logo.svg               ← 启动器图标的真源：猫耳电视 + 屏幕内机器人头（1024 画布）
@@ -155,13 +155,13 @@ openapk-tv/
 | `MainActivity.kt` | 73 | 唯一 Activity。初始化顺序固定：`Prefs.init` → `L.init` → `Images.init`（顺序错了语言/主题会失效） |
 | `Data.kt` | 1075 | `Catalog`（读 assets/catalog.json，`visible` / `homeFeed` / `recentUpdates()`）、`App`/`Apk` 模型、`chooseApk()` 安装前兼容性预检（`pickApk()` 是其 `.apk` 包装）、`L`+`str()` 本地化、`Fmt` 格式化、`Images` 内存+磁盘图片缓存、`Warm` 图片预热、`Device` 已安装列表、`Prefs` 偏好（主题 深/暖/浅 / 语言 / 下载源 / 显示网络工具 / 搜索历史） |
 | `Ui.kt` | 571 | 设计系统层：`DesignCanvas` 坐标系、`C` 颜色令牌、`Wall` 背景、`T` 字体、`Icons` 24×24 自绘图标、`Focusable`、`Modifier.ring`、`cardShadow`、`RoundBtn`、`GlassPill`、`Ring` |
-| `Screens.kt` | 4142 | 根组合 `TvHub()` + `TopBar`（含更新角标）+ 8 个视图 + 全部子部件 + 图片渲染工具（`art` / `MaskedArt` / `edgeColors` / `vivid` / `wallTints`）；`installedApps()` 是「我的应用」页和顶栏角标共用的取数 |
+| `Screens.kt` | 4142 | 根组合 `OpenApkApp()` + `TopBar`（含更新角标）+ 8 个视图 + 全部子部件 + 图片渲染工具（`art` / `MaskedArt` / `edgeColors` / `vivid` / `wallTints`）；`installedApps()` 是「我的应用」页和顶栏角标共用的取数 |
 | `Installer.kt` | 706 | 下载 → `PackageInstaller` 会话写入 → 结果 `BroadcastReceiver` → 状态机（`Job`）；`checkSignature()` 的两道预检把结果写成 `Job.Held`，详情页再用 `JobDialog` 解释原因并给「先卸载再装 / 仍然尝试」；`uninstallThenInstall()` 走系统卸载界面（`ACTION_DELETE`）+ 监听 `ACTION_PACKAGE_REMOVED` 续装；`startSelfUpdate()` 是自更新入口，跳过签名比对 |
 | `Mirror.kt` | 73 | 下载源三档（自动 / 直连 / 镜像）+ 系统语言判定：把 `github.com` / `raw.githubusercontent.com` 重写成镜像候选（`gh-proxy.com` → `ghproxy.net` → 原链），自动档只在简中系统走镜像 |
 | `UpdateIndex.kt` | 286 | 更新索引：拉 `updates.json.gz`（ETag/304、缓存 `filesDir/updates`）、按 tag 数字段判定「有新版本」、`effective(app)` 把最新版本与 APK 叠加到 catalog 条目上；`self` 段用于 OpenAPK TV 自更新 |
 | `Summaries.kt` | 180 | 多语言简介快照：内置 `assets/summaries-zh.json` 兜底 + 拉网站导出的 `summaries.json.gz`；`Summaries.text(app)` 给详情页、主推位卖点、搜索匹配用 |
 
-**视图清单**（都在 `Screens.kt`，全部 `private`，由 `TvHub()` 分发）
+**视图清单**（都在 `Screens.kt`，全部 `private`，由 `OpenApkApp()` 分发）
 
 | 视图 | 组合函数 | 入口 |
 |---|---|---|
@@ -174,7 +174,7 @@ openapk-tv/
 | 设置 | `SettingsScreen` | 顶栏齿轮 / `Tab.Settings` |
 | 关于 | `AboutScreen` | 设置页「关于」→ `about != null`，覆盖在设置之上 |
 
-状态全在 `TvHub()` 里用 `remember { mutableStateOf(...) }` 管：`tab`、`detail`、`room`、`about`、`chip`、`byDate`、`heroIdx`、`query`、`typing`、`toast`。**没有 ViewModel，没有导航库**——刻意保持单文件可读。
+状态全在 `OpenApkApp()` 里用 `remember { mutableStateOf(...) }` 管：`tab`、`detail`、`room`、`about`、`chip`、`byDate`、`heroIdx`、`query`、`typing`、`toast`。**没有 ViewModel，没有导航库**——刻意保持单文件可读。
 
 ---
 
@@ -192,7 +192,7 @@ app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 
 # 重启应用（改完必做，首次冷启动读 catalog.json 要 ~20s）
-adb shell am force-stop app.openapk && adb shell am start -n app.openapk/app.tvhub.MainActivity
+adb shell am force-stop app.openapk && adb shell am start -n app.openapk/app.openapk.MainActivity
 ```
 
 `local.properties` 里的 `sdk.dir` 是本机绝对路径，**不纳入版本库**（已在 `.gitignore`）；
@@ -256,7 +256,7 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
 `ring` 要在外面再套一层传 `focused`，`Focusable` 本身不画环。
 
 **跨视图换焦点**（进详情 / 进房间 / 切 tab 之后）
-用 `handoff.pending = true`，让 `TvHub()` 里的 `LaunchedEffect` 去重试 `requestFocus()`——
+用 `handoff.pending = true`，让 `OpenApkApp()` 里的 `LaunchedEffect` 去重试 `requestFocus()`——
 新视图控件此刻还没组合好，直接请求会抛 `IllegalStateException`。
 
 ---
@@ -315,7 +315,7 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
     客户端的读取顺序是 磁盘快照 → 内置快照 → `desc` → `note`，内置那份只在没有磁盘快照时才解析。
     不跑只是内容旧（联网一次就被快照覆盖），不会出错；但别把它塞进 `catalog.json`——
     那要动解析路径并让 `BinCache.FORMAT` +1，且每次发版往 git 里加一个 4.3 MB 的 blob。
-23. **debug 包可以按 id 直达详情页**：`adb shell am start -n app.openapk/app.tvhub.MainActivity -e app <app id>`
+23. **debug 包可以按 id 直达详情页**：`adb shell am start -n app.openapk/app.openapk.MainActivity -e app <app id>`
     （`-e app anilbeesetti-nextplayer`）。只在 `BuildConfig.DEBUG` 下生效，靠 `Catalog.apps.size` 触发
     —— 目录是流式异步解析的，`LaunchedEffect(Unit)` 时 `Catalog.byId()` 还是空的。核对详情页的
     截图 / 配图时用它，别再一路 D-pad 从首页摸过去（搜索页、我的应用的焦点顺序都不稳定，
@@ -514,4 +514,4 @@ Focusable(onClick = onOpen, modifier = Modifier.ring(false, 20.dp), requester = 
 | 为什么是现在这个设计（含被否定的方案） | `docs/DECISIONS.md` |
 | 对外介绍 / 项目页正文 | `docs/INTRO.md` |
 | 项目页正文（多语言，英文为默认） | `README.md`（English，GitHub 首屏）· `README.zh-CN.md`（中文） |
-| 视觉真源 | `app/src/main/java/app/tvhub/Ui.kt` |
+| 视觉真源 | `app/src/main/java/app/openapk/Ui.kt` |

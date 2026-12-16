@@ -76,8 +76,8 @@
 ### 任务 4 —— `openapk-tv`：Kotlin 代码读取并展示 `summary`
 
 文件：
-- `app/src/main/java/app/tvhub/Data.kt`（或者 `App` 数据类定义所在文件）：给 `App` 数据类新增可选字段 `summary: Map<String, String>? = null`（或者拆成 `summaryZh`/`summaryEn` 两个可空字段，依现有代码风格是用 `Map` 还是独立字段，参照同文件里其他类似结构决定），解析 `catalog.json` 时读取这个新字段。
-- `app/src/main/java/app/tvhub/UpdateIndex.kt`：
+- `app/src/main/java/app/openapk/Data.kt`（或者 `App` 数据类定义所在文件）：给 `App` 数据类新增可选字段 `summary: Map<String, String>? = null`（或者拆成 `summaryZh`/`summaryEn` 两个可空字段，依现有代码风格是用 `Map` 还是独立字段，参照同文件里其他类似结构决定），解析 `catalog.json` 时读取这个新字段。
+- `app/src/main/java/app/openapk/UpdateIndex.kt`：
   1. `Latest` 数据类新增字段 `val summary: Map<String, String>? = null`。
   2. `parse()` 函数解析 `updates.json` 时，读取每条记录里的 `summary` 对象（结构同 `catalog.json` 里的一致）。
   3. `effective(a: App): App` 函数：现在只覆盖 `version/versionName/date/apks/releases`，新增逻辑——如果 `latest[a.id]?.summary` 非空，覆盖/合并到返回的 `App.summary` 字段上（原则：联网拿到的更新优先于内置快照，但不要在没有联网数据时清空内置的 `summary`）。

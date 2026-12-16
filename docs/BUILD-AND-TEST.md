@@ -35,8 +35,7 @@
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 ```
 
-改过 `applicationId` 的话新旧包不覆盖，会并存或冲突 —— 1.1.0 起固定为 `app.openapk`（`namespace`
-仍是 `app.tvhub`，启动组件要写全类名：`app.openapk/app.tvhub.MainActivity`）。
+改过 `applicationId` 的话新旧包不覆盖，会并存或冲突 —— 1.1.0 起固定为 `app.openapk`（`namespace` 与 Kotlin 包同为 `app.openapk`，启动组件：`app.openapk/app.openapk.MainActivity`）。
 2026-12-02 那次改成 `app.openapk` 的尝试已回退：它让老设备彻底失去应用内更新，而包名用户看不见。
 
 ---
@@ -68,7 +67,7 @@ adb -s emulator-5556 emu kill
 ```bash
 # 首次冷启动读 3.3MB catalog.json 约 20 秒；截图前要等够，否则拍到 Splash
 adb -s emulator-5556 shell am force-stop app.openapk
-adb -s emulator-5556 shell am start -n app.openapk/app.tvhub.MainActivity
+adb -s emulator-5556 shell am start -n app.openapk/app.openapk.MainActivity
 sleep 22
 
 # 截图
@@ -98,7 +97,7 @@ printf '%s\n' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>" "<map>"
   '    <int name="theme" value="2" />' '    <int name="lang" value="1" />' "</map>" \
 | MSYS_NO_PATHCONV=1 $A -s emulator-5556 shell "run-as app.openapk sh -c 'cat > /data/data/app.openapk/shared_prefs/prefs.xml'"
 
-$A -s emulator-5556 shell am start -n app.openapk/app.tvhub.MainActivity
+$A -s emulator-5556 shell am start -n app.openapk/app.openapk.MainActivity
 ```
 
 - **必须 `MSYS_NO_PATHCONV=1`**，否则 Git Bash 把 `/data/...` 翻译成 `D:/Program Files/...`。

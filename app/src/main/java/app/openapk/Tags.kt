@@ -1,4 +1,4 @@
-package app.tvhub
+package app.openapk
 
 /**
  * 内容标签的显示名与排序。

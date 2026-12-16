@@ -45,7 +45,7 @@ CATALOG = os.path.join(ROOT, "app", "src", "main", "assets", "catalog.json")
 CACHE = os.path.join(ROOT, "data", "art-cache.json")
 TREE = "https://api.github.com/repos/%s/git/trees/HEAD?recursive=1"
 RAW = "https://raw.githubusercontent.com/%s/HEAD/%s"
-UA = "TVHub-Art/1.0 (+https://github.com)"
+UA = "OpenAPK-Art/1.0 (+https://github.com)"
 
 MAX_SHOTS = 5                 # 详情页截图条最多 5 张（用户 2026-12-01 定）
 MIN_BYTES = 15 * 1024         # 小于这个基本是占位图 / 1×1 透明块

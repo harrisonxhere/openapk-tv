@@ -25,11 +25,10 @@
   又当天撤回（见 `docs/DECISIONS.md` §26、§27），12-03 重新改过来并接受代价：已装 `app.tvhub`
   的设备需要卸载重装一次，偏好 / 缓存 / 已装列表重置。之所以这次能做，是因为 1.0.8 / 1.0.9
   已经带了**跨包名兜底** —— 点「检查更新」下载完会直接拉起系统安装器并提示「装好后请卸载旧版」，
-  不会再只丢一句 `INSTALL_FAILED_INVALID_APK`。`namespace` 与 Kotlin 包仍是 `app.tvhub`
-  （两者不必一致），但启动组件要写全类名。**这一版之后 applicationId 永不再动。**
+  不会再只丢一句 `INSTALL_FAILED_INVALID_APK`。`namespace` 与 Kotlin 包已于 2026-12-16 统一为 `app.openapk`。**这一版之后 applicationId 永不再动。**
 - **`applicationId` / `namespace` / Kotlin package 由 `io.github.wingedpanther.openshelf`
-  改为 `app.tvhub`**；主 Composable 由 `OpenShelf()` 改为 `TvHub()`；`rootProject.name`
-  改为 `tv-hub`
+  改为 `app.openapk`**；主 Composable 由 `OpenShelf()` 改为 `OpenApkApp()`；`rootProject.name`
+  改为 `openapk-tv`
 - 更名不涉及 `catalog.json`、签名校验逻辑与安装链路，目录数据与 APK 字节均未改动
 
 ## 许可证与源码

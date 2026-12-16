@@ -1,4 +1,4 @@
-package app.tvhub
+package app.openapk
 
 import android.app.Activity
 import android.content.Context
@@ -214,7 +214,7 @@ private fun roomTotal(k: String): Int = Catalog.apps.count { it.room == k }
    根
    ============================================================ */
 @Composable
-fun TvHub() {
+fun OpenApkApp() {
     val activity = LocalContext.current as Activity
     val ctx = LocalContext.current
     LaunchedEffect(Unit) {
@@ -260,7 +260,7 @@ fun TvHub() {
     val topicMemo = remember { HashMap<String, TopicMemo>() }
     fun memoOfTopic(k: String) = topicMemo.getOrPut(k) { TopicMemo() }
 
-    /* 调试直达：`adb shell am start -n app.tvhub/.MainActivity -e app <id>`
+    /* 调试直达：`adb shell am start -n app.openapk/.MainActivity -e app <id>`
        直接落到某款应用的详情页，方便按 id 截图核对（只在 debug 包里生效）。
        key 用目录大小：目录是流式异步解析的，Unit 时机还没读完，byId 必然为空。 */
     var deepLinked by remember { mutableStateOf(false) }

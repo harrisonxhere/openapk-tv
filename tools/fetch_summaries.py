@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_OUT = os.path.join(ROOT, "data", "updates")
 DEFAULT_URL = "https://openapktv.com/api/summaries-export"
-UA = "TVHub-Summaries/1.0 (+https://github.com)"
+UA = "OpenAPK-Summaries/1.0 (+https://github.com)"
 
 # 一句话简介的合理上限（中文 ≤ 30 字、英文 ≤ 90 字符）。超过这个数说明导出侧写坏了，
 # 宁可整份丢弃，也不要把脏数据发到几千台电视上。

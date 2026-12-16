@@ -3529,3 +3529,18 @@ Releases 列表为空、`v0.1.29` APK 直链 404，banner / icon / 3 张截图 r
   删除通配 `Access-Control-Allow-Origin: *`，仅同源回显 `Origin`，加 `Cross-Origin-Resource-Policy: same-origin`。
 - **验证**：无头/外站 Referer/cross-site/外站 Origin 均 403；TVHub UA、本站 Referer、same-origin 均 200（5846B）；
   合法请求后再次无头请求仍 403；不存在 key 带 TVHub UA 为 404、裸请求 403。
+
+## 99. 旧名清理：UA / 源码包 / 属性 / 日志标签统一为 OpenAPK（2026-12-16）
+
+旧项目名 `TVHub` 已彻底停用（仅历史决策条目与旧版升级说明保留事实记录）：
+
+- **App UA**：所有网络请求 `User-Agent` 由 `TVHub/<ver> (Android TV)` 改为 `OpenAPK/<ver> (Android TV)`
+  （`Data.kt`、`Installer.kt`、`CatalogIndex.kt`、`Summaries.kt`、`UpdateIndex.kt`、`DirectCheck.kt`）。
+- **源码包**：`namespace` / Kotlin 包 `app.tvhub` → `app.openapk`（与 `applicationId` 一致），
+  源码目录移至 `app/src/main/java/app/openapk/`；主 Composable `TvHub()` → `OpenApkApp()`；
+  启动组件 `app.openapk/.MainActivity`。`applicationId` 不变，已装用户可正常覆盖升级。
+- **其他标识**：logcat TAG `TVHubDl` → `OpenApkDl`；下载临时文件前缀 `tvhub-` → `openapk-`；
+  Gradle 属性 `tvhub.*` → `openapk.*`；CI bot 名 `tvhub-bot` → `openapk-bot`；
+  抓取脚本 UA `TVHub-*` → `OpenAPK-*`。
+- **Worker 兼容**：`/art/*` 放行 `OpenAPK/`，同时暂时保留旧 UA `TVHub/` 兼容未升级的已装版本，
+  待新版普及后删除该分支。
