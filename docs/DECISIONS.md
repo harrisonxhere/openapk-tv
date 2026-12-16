@@ -3215,3 +3215,225 @@ LazyRow 还是 `requiredWidth(maxWidth + 28) + contentPadding 14`，内容刚好
 
 **再验证**（emulator-5556，debug 覆盖安装）：首页显示「专题 精选合集」，两卡眉标「6 款 · 精选」，
 副标基线比标题低 2dp（`padding(bottom = 2.dp)`）读起来不飘；无 crash。
+
+## 92. 从 openshelf 只取仓库地址，自补 13 个电视向候选（2026-12-15）
+
+用户定的发现源口径：上游 `wingedpanther/openshelf` 线上 `catalog.json`（GitHub Pages，每周一重建）
+只用来**发现新项目**，只取 `repo` 地址（`owner/repo`），其余元数据一律走本仓库自己的链路，
+且不得与现有目录重复。第一轮挑 13 个电视向候选跑通全流程，作为后续批量收录的样板。
+
+**去重**：`id` / `repo`（小写）/ `package` 任一命中即视为已收录；名称再做一次防呆。
+- `trbrnt/Veil` 因 `name` 命中库内 `the-veil-foundation-veil-android` 放弃收录。
+- `KC900/vesper-home` 与库内 `sergio-asenjo-vesperhome` 仅名称近似，repo/package 不同，保留并在 desc 说明。
+- `BeatsAD/quiet-tv`、`shellvon/prismaura-tv` 同理与同名近似条目无 repo/package 碰撞。
+
+**自补元数据**（不抄上游的 room / note / stars）：
+- stars / licence / topics / releases：GitHub API（REST，代理 `127.0.0.1:10808`，token 从 `git credential fill` 取）；
+  `NOASSERTION`/无许可 → `licence: null`，非商用/自定义许可在 desc 里写明（BB Cast 的 PolyForm、AC+ 的原创部分）。
+  例外：Vesper Home 的 LICENSE 被 GitHub 判 `NOASSERTION`，但 README 明确链到「MIT licence」，按 MIT 记。
+- package / versionCode / versionName / minSdk / Leanback / ABI：下载 APK 用 `aapt dump badging` + `apksigner verify --print-certs` 实测；
+  minSdk 以 APK 为准（如 AC+ 实际 minSdk 21 / code 502325，Q Launcher code 1 / minSdk 24，Jellume code 121 / minSdk 24）。
+- 多包取舍：
+  - Quiet TV 三个包同包名同签名（code 10756/10757/10758，minSdk 21/14/19）→ 只收主力 Android 5.0+ 包（10756），desc 说明；
+    顶层 versionCode/minSdk 与主包一致，避免更新索引选包歧义。
+  - Summer TV 只收 `universal`（com.yiwan.tv，code 26，minSdk 21）；tv-armv7 与海信专用包（包名 `com.github.hisense.osc.tk`）不收，
+    desc 说明。后续更新索引的 `pick_apks` 会带上海信包，但 `apkCandidates` 按 `pkg` 过滤掉，误装风险可控。
+  - TrackFerry（arm64 code 123002 / armv7 code 123001）、易影视（arm64 / arm32，code 3）、Q Launcher（arm64 / armv7，code 1）两个包都收，
+    `apks[]` 各自带 `pkg/ver/code/sdk`。
+  - Jellume 只收 arm64 直装包（code 121，minSdk 24）；armv7 包未下未收，desc 注明。
+  - AC+ 只收标准版 `ACPlus-TV-Launcher.apk`，不收 NoHome 版（给 TCL/海信等不能改默认桌面的机型，靠无障碍接管主页键）。
+- 一级/二级分类按本站 `GROUP_OF` 重定（不沿用上游乱标的 room）：
+  BB Cast `system/Tools`；Quiet TV / Vesper Home / AC+ / Q Launcher `desktop/Launchers`；
+  Summer TV / 易影视 `video/Live TV`；VisionMPV `video/Video players`；Jellume `video/Media servers`；
+  TrackFerry / Potify / 极光音乐 / Apple Music TV `music/Music`。
+  `tags` 只用 `taxonomy.py` / `taxonomy_tags.py` 的既有词表。
+- `version` 字段与 GitHub Release tag 严格一致，否则「检查更新」会误报：
+  Vesper Home tag 固定为 `latest`（`ver_key` 为空 → `compare=None`，不会提示更新）；Jellume 用 `direct-v1.19.4+121-…`（`ver_key` 先丢 `+` 之后的部分）；
+  AC+ `v26.12152005`、易影视 `v1.0.2-202612051825`、Q Launcher `0.1.7` 原样照抄。已逐条跑 `compare(tag, version)==0` 验证（Vesper 为 None）。
+
+**配图**：`tools/fetch_art.py --ids … --art --readme --banner-from-feature --token …` 先补齐；
+- **坑**：同时传 `--vector-icon` 会把整轮变成 `icon_only`，位图横幅全部跳过（`need_banner = with_art and not icon_only`），
+  所以要分两次跑：先 `--art --vector-icon` 补矢量图标，再不带 `--vector-icon` 补横幅。
+- 矢量横幅另跑 `--detect-banner --write`（Q Launcher 栅格化自托管到 `data/art/cygnusx-1-org-qlauncher-banner.png`）。
+- 自动挑选错/漏的手工覆盖（并同步写入 `data/art-cache.json` 的 `patch`，否则下次批量会被旧缓存盖回去）：
+  Q Launcher 图标 `examples/qicon/…/logo.png`（示例图标）→ `assets/icons/ic_launcher.png`；
+  TrackFerry 图标 `docs/images/logo.png`（字标 1344×384）→ `drawable-nodpi/trackferry_icon.png`；
+  Vesper Home 图标 `livetv-addon/worker/logo.png` → `launcher/res/drawable-xxhdpi/icon.png`；
+  极光音乐横幅 `site/images/cover-faye-live.webp`（518×518 方形）→ `res/drawable-xhdpi/prismaura_banner.png`（320×180）；
+  Summer TV 横幅补 `res/drawable/app_banner.png`（1280×720）；易影视横幅补 `mipmap-xxhdpi/ic_banner.png`（960×540）。
+- 横幅与截图去重：Quiet TV / VisionMPV / Potify 的 banner 同时被 `pick_shots` 选进 shots，从 `shots` 剥掉同 URL。
+- 结果：13 条全部有 banner + icon；shots：7 条有（1–3 张，全横屏），BB Cast / Summer TV / 易影视 / Jellume 仓库里没有可用界面图，留空。
+
+**摘要**：13 条写入三处 —— `openapk-web/db/summaries.json`（`mode: translate`、`model: editor-manual`、
+`src_hash = sha1(note)[:16]`，13 语）；`openapk-tv/data/updates/summaries.json(.gz)`（重算 `revision`、`generated`，gz 用 `mtime=0`）；
+`app/src/main/assets/summaries-zh.json`（只 zh，一行一条，重算 `revision`）。网站部署后 `bundle_summaries.py` 可从生产接口覆盖内置那份。
+
+**校验**：catalog 3,767 → 3,780 条，新 13 条置顶（`added: "2026-12-15"`），id/repo/package/name 四维无碰撞；
+三处摘要 JSON 可解析、新增 13 / 删除 0 / 改动 0；13×13 语齐全。
+
+**待办**：这 13 条只在本地，尚未 push / 发版 / 同步 D1；TV 目录打进 APK，不发版看不到新条目。
+
+## 93. 从 openshelf 第二批：自补 20 个电视向候选（2026-12-15）
+
+同一口径（`DECISIONS.md §92`）：上游只取 `repo`，元数据全部自测，不得与库内重复。
+本轮目录 3,780 条，上游 `catalog.json` 4,772 条 → 净新增 1,115 → 可见（stars/parentStars ≥ 10）191 →
+电视向正则门控 51 条（上轮已探查 21 条，本轮补探 30 条 + 回看 13 条，共 43 条）→ 选定 20 条。
+
+**收录**：DreddZapret TV / Reikai / Euthopiar TV / Glass Pro Launcher / 答题续时 / beacon / CanalPeer /
+Home Redirect / Secreto TV Shortcuts / FN Photo / Onix / Sukoon / Sumizuri / Peekwell / Ducker /
+Jio Installer / AniLiberty TV / Snacks / 觅影 OmniPlay / Homeframe。
+
+**剔除/留待**：同名防呆剔除 `megarohas/apple-music-android-tv`（撞上轮 Apple Music TV）、`shayanline/openiptv`
+（撞 OpenIPTV）、`mohaalak/30nama-androidtv`（撞 30namaTV）、`mr-a01/sonora`（撞 Sonora）；
+`greenman9909-cmd/re-otaku` 与库内 Otaku 近似、`dragon-manner/streamvault` 与 StreamVault IPTV 近似，未选。
+`jolabs40/TVSlim` 上轮已下 APK 但未入目录，仍可作后续候选。
+
+**下载**：GitHub release 直连经本机代理很慢；不要走 gh-proxy 镜像（本轮只有 16–24 KB/s）。
+`GET` release 链接不带跟随会 302 到 `release-assets.githubusercontent.com` CDN，经 `127.0.0.1:10808`
+用 64 KB Range + 32 线程分片可到 200–400 KB/s；多个大文件各起一个进程并行更快（单进程多文件会串行）。
+`CanalPeer` 94 MB 上轮残留全是零块，直接按零块清单重下；`Ducker` 两个 ABI 包（各 ~75/80 MB）并行下。
+下载完先扫零块再 `aapt dump badging` + `apksigner verify --print-certs`，避免半成品文件。
+
+**实测差异与特例**：
+- `antgash/BeaconHome` 发布极频繁，抓取时 latest 从 v3.3.448 → .450 → .451，重下 v3.3.451（code 551，签名不变）。
+  条目以写入时最新为准；后续更新索引自然会提示新版本。
+- `anilibria/anilibria-app` 的 latest 是手机版 `2.14.2`，TV 包在 `tv-1.3.2`（包名 `…app.tv`）。条目 version
+  用 `tv-1.3.2`，并设 `skipUpdates: true`（否则 `compare("2.14.2","tv-1.3.2")=1` 会永远提示有手机版更新）。
+  `releases[]` 只保留 `tv-*` 标签。
+- `nandieling/OmniPlay` release tag `1.9`，但 TV APK 实测 `versionName 1.42`（code 53，包名 `com.omniplay.tv`），
+  按 APK 记 versionName，version 字段仍对齐 tag `1.9`。
+- `Ducker` 两包同包名 `app.ducker.android` / code 67 / minSdk 26 / 同签名，`apks[]` 各自带 `pkg/ver/code/sdk`。
+- `Home Redirect` 仅 `armeabi-v7a` 原生库（包 `app.homeredirect.tv`），单包 abi 记 `armeabi-v7a`。
+- `答题续时`（`app.quizgate.tv`）的 LAUNCHER Activity 默认 `enabled=false`，`aapt dump badging` 不输出
+  launchable-activity（清单里 MAIN/LAUNCHER + LEANBACK_LAUNCHER 都在，可在应用内开启桌面图标）。
+- `Snacks` APK versionName 1.6.0 对应服务端 release tag `v3.6.0`，条目 version 用 `v3.6.0`、versionName 1.6.0。
+- 分类按本站 `GROUP_OF`：DreddZapret TV / Ducker `system/VPN & network`；答题续时 / Home Redirect /
+  Secreto TV Shortcuts / Jio Installer `system/Tools`；Reikai / Euthopiar TV / AniLiberty TV `video/Streaming`；
+  CanalPeer `video/Live TV`；Snacks `video/Media servers`；OmniPlay `video/Video players`；
+  Glass Pro / beacon / Onix / Sukoon `desktop/Launchers`；Sumizuri `reading/Reading`；FN Photo `photos/Photos`；
+  Peekwell / Homeframe `home/Smart home`。`tags` 全部取自既有词表。
+- `licence`：GitHub `NOASSERTION`/无许可 → `null`（beacon / Secreto / Jio / Glass Pro / Euthopiar /
+  FN Photo / OmniPlay 等以仓库实际声明为准）。
+
+**配图**（`tools/fetch_art.py --ids … --art --readme --banner-from-feature --workers 4` 跑通，再人工修正）：
+- `--detect-banner --write` 栅格化了 Peekwell / Sukoon 的矢量横幅（Sukoon 原 README `hero.png` 被矢量横幅替换），
+  Homeframe 矢量横幅也自托管；`Euthopiar TV` 的 `tv_banner.xml` 是 `<layer-list>`（纯色 #0B0B0F + 居中 112dp
+  图标），检测报 `adaptive-icon` 渲染失败 → 按同布局用 PIL 合成 640×360（`thearcreactorguy-euthopiartv-banner.png`）。
+- 自动检测漏掉的现成横幅（`res/drawable*/banner`、`ic_banner`、`banner.webp` 等命名不在正则里）手工补：
+  CanalPeer `drawable-xhdpi/banner.png`、Home Redirect `drawable-nodpi/banner.webp`、
+  AniLiberty `app-tv/…/mipmap-xhdpi/ic_banner.png`、Onix `android/res/drawable-xhdpi/banner.png`
+  （同时把图标从 `gamehub/assets/icon.png` 换成 `android/res/drawable-xxxhdpi/icon.png`）。
+- 矢量横幅命名漏网：FN Photo `app/src/main/res/drawable/app_banner.xml`、Jio `drawable/ic_tv_banner.xml`
+  直接调 `tools/vector_banner.py` 的 `render_banner`；Jio 的 `@color/installer_icon_bg` 未被解析成白底 →
+  按矢量路径 + `colors.xml` #388E3C 手动画 640×360（`v0idspace-jio-installer-banner.png`）。
+  OmniPlay `app_banner.xml` 是 layer-list（#EFF6FF→#ECFDF5 渐变 + 256px `package_icon_256`）→ 同步合成
+  （`nandieling-omniplay-banner.png`）。
+- 图标修正：Onix 换真桌面图标；Homeframe 用 `docs/store/graphics/icon-512.png`（原自动选中 955×128 字标）；
+  Snacks 自动没找到图标，补 `players/android/app/src/main/res/drawable-nodpi/icon_square.png`。
+- 截图修正：DreddZapret TV 去掉 `docs/social-preview.png`（宣传卡，仅留 `tv-main.png`）；
+  Glass Pro 剥掉与 banner 同 URL 的 `docs/banner.png`；Ducker banner 改英文 `docs/images/en/hero.png`
+  并剥离重复的 en/hero 截图（留 air/glass）；Homeframe 换成官方 TV 截图
+  `docs/store/graphics/screenshots/tv-{home,morning-brief,plex-preview,music-mode,music-playlists}.png`；
+  OmniPlay 自动选中了内嵌 GRDB Demo 的竖版截图（错误），README 外链 pixhost 是桌面版 UI，整条清空 shots；
+  Reikai 1 横 2 竖共 3 张、Sumizuri 2 张全竖（按全竖最多 2 张规则）保留。
+- 全部改动同步写入 `data/art-cache.json` 的 `patch`（Homeframe 同时清掉缓存 `readme.shots` 防旧图回灌）。
+  结果：20/20 有 banner + icon；15 条有截图（1–5 张），CanalPeer / Home Redirect / AniLiberty TV / OmniPlay 留空。
+  本批新自托管 13 个 PNG 在 `openapk-tv/data/art/`（未 push 时 raw URL 404，push 后生效）。
+
+**摘要**：20 条 × 13 语写入三处；`openapk-web/db/summaries.json` 3,744 → 3,764，TV 快照 3,744 → 3,764
+（`revision 4d86e590d734`，gz mtime=0），`assets/summaries-zh.json` 1,340 → 1,360（`revision 298e3070ce9e`）。
+
+**校验**：catalog 3,780 → 3,800 条，新 20 条置顶（`added: "2026-12-15"`），id/repo/package/name 四维无碰撞，
+既有条目 diff 为 0；三处摘要新增 20 / 删除 0 / 改动 0，13 语齐全；对 19 条 `compare(latest, version)=0`，
+AniLiberty TV 因 `skipUpdates` 不参与；APK 实测字段与脚本 SPECS 逐项一致。
+
+**待办**：这 20 条只在本地，尚未 push / 发版 / 同步 D1；TV 目录打进 APK，不发版看不到新条目；
+自托管配图与上一批一样，要 push 后 raw URL 才可访问。
+
+## 94. 从 openshelf 第三批：自补 19 个电视向候选（2026-12-15）
+
+同一口径（`DECISIONS.md §92`）：上游只取 `repo`，元数据全部自测，不得与库内重复。
+重抓上游 `catalog.json`（`curl --compressed`，4,772 条）与本地副本逐条 deep-equal → 0 新增；
+当前目录 3,800 条 → 剩余电视向候选 31 条（上两批已探查 23 条，本轮补探 8 条）→ 选定 19 条。
+
+**收录**：TwinDesk TV / Playbridge / TwinSnakesRecomp / RedTwo / MovieClaw / 10RemoteHub / OmniShizuku /
+OtherMRecompiled / Nino Game Translator / Veil Launcher / GameTranslator / Tender / RyNet / TV Slim /
+RE:OTAKU / TVCleanzer / Projectivy video wallpaper / Projectivy minimalistic wallpaper / USBAnywhere。
+
+**剔除/未选（12 条）**：`profullstack/pairux-com`（firetv/android APK 仅 4/0 字节占位）、
+`shayanline/openiptv`（name 撞 `hunter-clipper-openiptv`）、`mohaalak/30nama-androidtv` 与
+`thesaikodelik/30nama-apps`（name 撞 `soeleia-30namatv`；后者 README 以 Apple TV/macOS/Windows 为主）、
+`mr-a01/sonora`（撞 `gmstyle-sonora`）、`megarohas/apple-music-android-tv`（与上批 Apple Music TV 同质，
+APK 仅 ~0.1 MB 疑 WebView 壳）、`lynricsy/oryn`（上游 note 写 Android TV，实为自托管 Coding Agent 工作台，
+APK 是全平台客户端）、`hafizhlf/lintas-vpn`（Cloudflare WARP 客户端，无 TV 说明）、
+`vnenapravo7-source/mcrf`（通用 VPN/代理，无 TV 说明）、`felixcarmona/dw1horizon`（PS1 补丁工具，面向电脑）、
+`tgarrpro/tgarr`（APK 19,926 字节占位）、`dragon-manner/streamvault`（盗版站点客户端、与
+`davidona-streamvault-iptv` 近似，release 只有同包通用 APK）。
+
+**下载**：21 个 APK 资产 / 489 MB；大包（RedTwo 61 MB、TwinSnakesRecomp 73 MB、Playbridge 76+90 MB）
+各起独立进程并行下。`re-otaku` 的任务起初按 latest 抓成 `v4.2.19/reotaku-android.apk`（手机包），
+核对包名后改为 `v4.2.14/reotaku-tv.apk` 重下；`veil-3.0.5.apk` 首次下完大小正确但含 2 个 64 KB 全零块，
+`apksigner` 报 `CHUNKED_SHA512 digest mismatch`，sha256 与 GitHub 资产 digest 不符 → 删除重下后通过
+（`b3_download.py` 的 skip 只比大小，损坏文件不会自动重下，需先删）。
+
+**实测特例与多产品线仓库**（`releases/latest` 是全局 latest，TV 包常不在里面）：
+- `greenman9909-cmd/Re-Otaku`：手机包与 TV 包共用 Release 序列，v4.2.15–v4.2.19 只挂 `reotaku-android.apk`，
+  条目按 `v4.2.14` 的 `reotaku-tv.apk`（3,136,673，包名 `com.reotaku.app`，code 4267）收录并设
+  `skipUpdates: true`（否则 latest v4.2.19 会把手机包当更新）。`releases[]` 只保留到 v4.2.14。
+- `playbridgeapp/playbridge`：repo latest 是 `cli-v0.17.0`（无 APK）；TV Player 在 `tv-player-v0.17.0`，
+  armeabi-v7a 79,620,530 / arm64-v8a 94,669,652，同包名 `com.playbridge.player` / 0.17.0 / code 233 / minSdk 26
+  → `apks[]` 两包各自带 `pkg/ver/code/sdk`，设 `skipUpdates: true`。
+- `movieclaw/MovieClaw`：latest `v0.53.0` 无 APK；TV 端在 `androidtv-v0.9.0`（`MovieClaw-AndroidTV.apk`
+  23,268,155，`io.movieclaw.androidtv` / 0.9.0 / code 16 / minSdk 23）→ 设 `skipUpdates: true`。
+- `Meteoric-Potential-Unipessoal-Lda/tvcleanzer`：`v1.3.199` 同 tag 挂 75.8 MB `TVCleanzer-1.3.199.apk`
+  与 0.58 MB `TVCleanzer-Launcher.apk`，条目只收配套电视桌面 Launcher（`com.tvcleanzer.launcher` / 1.77 /
+  code 177 / minSdk 21，入口 `HomeActivity` 非 MAIN）→ 设 `skipUpdates: true` 防止更新索引挑错包。
+- `yzewe/ryNet`、`yunusdemirbag/nino-game-translator`、`Sefflex/GameTranslator`：latest 同挂手机包与 TV 包，
+  文件名 `-tv.apk` / `Nino-TV.apk` / `androidtv` 命中 `is_tv_variant`，索引只留 TV 包。
+  GameTranslator 的 tag 数字序 v1.9.4 > 同日 v1.8.58，TV APK versionName 1.0.33 与 tag 不同按实测记。
+- `sweebee/tender`：latest 仍指旧正式版 `android-v1.1.1`，最新正式版 `android-v1.2.5` 之后是 beta 预发布
+  → `compare(latest, version) = -1`，不误报但暂不会被索引；条目按 v1.2.5（code 632）实测记。
+- `jolabs40/TVSlim`：repo latest `windows-v1.8.0` 无 APK → `push` 走 no_apk 跳过，不误报。
+  只收 TV 辅助端 `TVSlim-TV-1.3.0.apk`（1.3 MB，显示配对二维码/待机保活），3.2 MB 遥控端未收。
+- `InukaAsith/TwinDesk`：latest v3.3.5 同挂 30 MB 主程序与 400 KB `TwinDesk-TV-3.3.5.apk`，只收 TV 包
+  （`com.twindesk.tv` / 3.3.5 / code 30305 / minSdk 24）。上游 room 标 Browsers 不适用 → `system/Tools`。
+- `krishna3163/OmniShizuku`：latest tag 名为 `latest`（滚动预发布），正式版最新 v2.0.54
+  （`com.krishna.omnishizuku` / code 517 / minSdk 26，manifest versionName 为空 → 按 tag 记 2.0.54）。
+- `gminustwo` 三个重编译项目（mgs-snakes / red_two / otherm-recomp）均只发 arm64-v8a，minSdk 29/29/30。
+- `trbrnt/Veil` 与库内同名 Veil VPN 撞名 → 应用名改 `Veil Launcher`（包名 `dev.veil.launcher` / 3.0.5 / code 30005）。
+- `yizhixiaoheigou/10RemoteHub` 同名同尺寸两包（arm64 与 universal 均 3,663,917），只收 universal；
+  `oscarlosu-lab/USBAnywhere-Android` 正式版 v3.5.4（另有 v3.5.5-rc.1 预发布），包 `com.usbanywhere`。
+- 分类按 `GROUP_OF`：Playbridge / RE:OTAKU `video/Streaming`；MovieClaw `video/Media servers`；
+  TwinDesk TV / 10RemoteHub / OmniShizuku / TV Slim / USBAnywhere `system/Tools`；
+  RyNet `system/VPN & network`；三个重编译 `games/Games`；Veil Launcher / TVCleanzer / 两个 Projectivy 插件
+  `desktop/Launchers`；Nino / GameTranslator `other/Other`；Tender `home/Smart home`。`tags` 取自既有词表。
+
+**配图**（`tools/fetch_art.py --ids-file … --art --readme --banner-from-feature --workers 4` 跑完 18/19 仓库，再人工修正）：
+- 自动选中错位：TwinDesk 图标/截图取了手机版（换 `android-tv` 图标、清 iOS 截图）；Playbridge、10RemoteHub、
+  Nino、GameTranslator、TVSlim 图标分别取了 iOS/桌面/Windows 包，换成 TV 模块图标；Nino 横幅换 TV 模块
+  `drawable-nodpi/banner.png`；Playbridge 截图换 5 张 `tv-*`；MovieClaw 去掉英文 banner/宣传预览图只留 2 张；
+  TVCleanzer 清掉手机端 App Store 截图；Tender、RE:OTAKU 换官方 TV 截图（各 5 / 3 张）。
+- 手工补漏：OmniShizuku 补 `mipmap-xhdpi/banner.png` 并换 `ic_launcher.webp`；TVCleanzer 补
+  `drawable-xhdpi/banner.png`；minimalistic 补 `mipmap-xhdpi/ic_banner.webp`（其自适应图标前景只是横幅字标
+  inset，渲染出来文字不可读 → `icon` 留空，与库内 348 条无图标条目一致）。
+- 矢量横幅：`--detect-banner --write` 栅格化 video-wallpaper / USBAnywhere / ryNet 三条自托管；
+  ryNet 另用桌面端 `app-256.png` 当图标。
+- `--vector-icon` 两个失败（minimalistic 429 限流、ryNet 选到 legacy 空白图标），不影响结果。
+- 自托管 8 个 PNG 新增在 `openapk-tv/data/art/`：`yizhixiaoheigou-10remotehub-banner`、`trbrnt-veil-banner/-icon`、
+  `yzewe-rynet-banner/-icon`、`jolabs40-tvslim-banner`、`videowallpaperpl-projectivy-video-wallpaper-banner`、
+  `oscarlosu-lab-usbanywhere-android-banner`（未 push 时 raw URL 404，push 后生效）。
+- 结果：19 条中 16 有 banner（三个重编译项目无横幅，与库内既有 recomp 条目一致）、18 有 icon、
+  10 条有截图共 35 张；所有改动同步写入 `data/art-cache.json` 的 `patch`。
+
+**摘要**：19 条 × 13 语写入三处；`openapk-web/db/summaries.json` 3,764 → 3,783，TV 快照 3,764 → 3,783
+（`revision 94475967890b`，gz mtime=0），`assets/summaries-zh.json` 1,360 → 1,379（`revision 94ec7a0a51ba`）。
+
+**校验**：catalog 3,800 → 3,819 条，新 19 条置顶（`added: "2026-12-15"`），id/repo/package/name 四维无碰撞，
+既有条目 diff 为 0；三处摘要新增 19 / 删除 0 / 改动 0，13 语齐全、src_hash 与中文正文对齐；APK 实测字段与
+SPECS 逐项一致（标题/证书/版本码/minSdk/体积）；更新判定：`skipUpdates` 4 条（Playbridge / MovieClaw /
+RE:OTAKU / TVCleanzer）不参与；其余 15 条里 12 条 `compare(latest, version)=0`，Tender 为 -1（最新正式版
+晚于 latest 指向），OmniShizuku 因 latest tag 无数字返回 None，TVSlim 为 1 但 latest（windows-v1.8.0）无 APK，
+`push` 走 no_apk 跳过——均不误报更新。
+
+**待办**：这 19 条只在本地，尚未 push / 发版 / 同步 D1；TV 目录打进 APK，不发版看不到新条目；
+自托管配图要 push 后 raw URL 才可访问。
