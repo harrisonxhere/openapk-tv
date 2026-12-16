@@ -2201,29 +2201,36 @@ private fun BoxScope.RoomScreen(
 
     /* 页头右端：货架胶囊 + 标签入口。标签不另起一行 —— 网格已经贴着 648 的底边，
        多一行 chips 就要吃掉一整排卡片（4 张），所以标签走弹层。
-       布局：货架可横向滚动（占剩余宽度），标签入口钉在最右、永不参与滚动 ——
-       否则 5 个货架 + 入口一超宽，滚到边上的就是入口本身，用户看不到「还有标签可筛」。 */
+       标签入口钉在最右、永不参与滚动，始终可见。
+
+       **必须用普通 Row，不能用横向滚动容器**（2026-12-16 修复）：原实现是
+       `Row + horizontalScroll`，改成 `LazyRow`（item 保持 wrap-content 宽）也一样——
+       这两种容器里 wrap-content 宽度的 SubChip 都不进 DPAD 焦点搜索图，遥控器从「返回」
+       按右键直接跳到行外的「标签」（按 OK 弹出标签弹层可证），中间的「全部 / 点播内容 /
+       IPTV 与直播 / 待分类 / …」一个都选不中。换成普通 Row 后逐个聚焦恢复正常
+       （实测 R1..R6 依次高亮全部→点播内容→IPTV→待分类→媒体库→本地播放器→R7 标签）。
+       各分类最多 5 个 sub（video）+ 全部 + 标签 = 7 个 chip，1152 宽放得下，不需要滚动；
+       若将来 sub 变多溢出，要改成像专题卡那样给 item 明确 width 的 LazyRow，而不是
+       wrap-content 的滚动行。 */
     val chips: (@Composable () -> Unit)? = if (subs.size > 1 || tagCounts.isNotEmpty()) {
         {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (subs.size > 1) {
+                    SubChip(
+                        label = str(R.string.sub_all),
+                        count = apps.size,
+                        selected = active == null,
+                    ) { pick = null }
+                    subs.forEach { (sub, n) ->
                         SubChip(
-                            label = str(R.string.sub_all),
-                            count = apps.size,
-                            selected = active == null,
-                        ) { pick = null }
-                        subs.forEach { (sub, n) ->
-                            SubChip(
-                                label = roomName(sub),
-                                count = n,
-                                selected = active == sub,
-                            ) { pick = sub }
-                        }
+                            label = roomName(sub),
+                            count = n,
+                            selected = active == sub,
+                        ) { pick = sub }
                     }
                 }
                 /* 未筛选时是入口（「标签 · 28」= 可选标签数），筛选后变成当前条件（「#短剧 · 11」） */

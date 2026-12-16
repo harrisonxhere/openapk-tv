@@ -3566,3 +3566,16 @@ GitHub 404（clone 报 `Repository not found`）。逐条实测：仓库主页�
 web `db/summaries.json`）；线上 D1 靠 `sync-d1.mjs` 的 `DELETE FROM apps WHERE id NOT IN`
 级联清理。`docs/art-gaps-*` 与 `docs/art-candidates-*` 是当时快照，保留作下架依据不改写。
 `revision` / `generated` 等元数据字段保持原值，留给 CI 重算，避免手填假版本号。
+
+## 101. 修复分类页二级 chips 遥控器选不中（2026-12-16）
+
+用户反馈影视分类页顶部「点播内容 / IPTV 与直播 / 待分类 …」遥控器选不中。
+模拟器实测焦点链：从卡片按上→「返回」，按右键→直接跳到行外的「标签」，中间所有 sub chip 全被跳过。
+
+根因：chips 行用的是 `Row + horizontalScroll`（也试过 `LazyRow` + wrap-content item，同样不行）。
+横向滚动容器里 wrap-content 宽度的 SubChip 不进入 DPAD 焦点搜索链，只有容器外的「标签」可聚焦。
+
+修复：改成普通 `Row`（不滚动）。影视组只有 5~6 个 sub chip，1152dp 宽足够铺下，本来也不需要滚动。
+实测右键逐个经过 全部→点播内容→IPTV与直播→待分类→媒体库客户端→本地播放器→标签，
+在「待分类」按 OK 列表从 478 款筛成 89 款。若将来 sub 变多溢出，要改成专题卡那种
+**给 item 明确 width 的 LazyRow**（有固定尺寸的 item 能进焦点链），不要回到 wrap-content 的滚动行。
