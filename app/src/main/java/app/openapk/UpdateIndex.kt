@@ -254,8 +254,17 @@ object UpdateIndex {
         return v ?: l.tag.takeIf { newer(it, a.version) }
     }
 
-    /** 这个应用「应该装成什么版本」：索引里有这个包的更新就用索引的，否则用 catalog 记录的 */
-    fun target(a: App): String = pkgVersion(a) ?: a.version
+    /**
+     * 这个应用「应该装成什么版本」：索引里有这个包的更新就用索引的，否则用 catalog 记录的
+     * **APK 实际 versionName**（`a.versionName`），不是 Release tag（`a.version`）。
+     *
+     * 两者不再同一套数字时，拿 tag 去比已装的 versionName 会永远判「目标更新」：
+     * caliph21/MeowTV 的 tag 是日期 `20240331-1227`，APK 自己写的是 `1.0.20240403_2354`，
+     * 数字段 [20240331,…] 比 [1,0,…] 大，装完同一版照样显示「更新」。
+     * 没有索引条目时，catalog 里的 versionName 就是目标包的 versionName，应该直接比它；
+     * versionName 为空才退回 tag。
+     */
+    fun target(a: App): String = pkgVersion(a) ?: a.versionName.takeUnless { it.isNullOrBlank() } ?: a.version
 
     /**
      * Whether the installed copy is behind the target version (i.e. should be installed/updated).

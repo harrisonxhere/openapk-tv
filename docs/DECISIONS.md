@@ -3605,3 +3605,21 @@ HEAD `https://github.com/<repo>`（32 并发，跟着重定向）：47 个 404�
   核对 apps 3,766，47 个 id 在 apps/apks/app_media/app_summary/releases/app_source_text 六表残留 0。
 - 未动：`updates.json`（无命中）、`art-cache.json`（同 §100 缓存不清理）、web `db/fastlane.json`
   与 `export/en-summaries.json`（历史快照/未跟踪生成物，同 §95）。`revision`/`generated` 保持原值留 CI 重算。
+
+## 103. 修「MeowTV 更新完还提示更新」：无索引条目时目标版本改比 APK versionName（2026-12-16）
+
+用户反馈 MeowTV（`caliph21/MeowTV`）装完仍提示更新。实测电视上已是最新包：
+`versionCode=1 / versionName=1.0.20240403_2354`，与 catalog 记录一致；但 catalog 的
+`version` 字段是 Release tag `20240331-1227`。`needsInstall()` 在无索引条目时拿
+`target(a) = a.version` 去和已装 `versionName` 比数字段：
+`[20240331, 1227] > [1, 0, 20240403, 2354]` 永远为真，装多少遍都会继续提示。
+
+- 改 `UpdateIndex.target()` 的兜底：`pkgVersion(a) ?: a.versionName（非空时） ?: a.version`。
+  有索引条目时逻辑不变（仍按索引 tag / APK 注解 ver 走）；没索引时 catalog 里的
+  `versionName` 才是目标包真正的 versionName，不该拿 tag 比已装的 versionName。
+- 扫描目录：`version` 数字段大于 `versionName` 的条目共 327 个（tag 是日期/构建号、
+  versionName 是 1.x 的尤其多；直查缓存也证实上游最新 tag 就是该日期 tag，不会自然修掉），
+  这次一并在这个入口修掉。`DirectCheck` 仍拿 `tag` 与 `a.version` 比，不受影响。
+- 保留 `targetCode()` 的 versionCode 兜底：同 versionName 下仍能识别只涨 versionCode 的应用。
+- 验证：`assembleDebug` 通过。catalog 数据不改——这次是客户端判断改口径，
+  老版本客户端（1.1.9）需要装新版本才生效。
