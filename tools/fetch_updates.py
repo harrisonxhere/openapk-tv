@@ -258,12 +258,17 @@ def compare(remote, local):
 
 
 def pick_apks(assets, tag):
-    """只留 .apk，按 ABI 优先级排序，最多 3 个（一个应用给电视装的包不会更多）。
+    """只留 .apk，按 ABI 优先级排序，最多 6 个。
 
     同一个 Release 里既有大屏包、也有手机包时，**先筛成大屏包再排 ABI** ——
     否则 arm64 电视一定会拿到手机包（ABI 优先级把手机包排在前面），
     客户端还会信它：`UpdateIndex.effective()` 直接用索引里的 apk 覆盖 catalog 的，
-    结果「更新」装出另一个包名的应用。"""
+    结果「更新」装出另一个包名的应用。
+
+    多 ABI 变体必须全部保留（SmartTube 同时发 arm64-v8a / armeabi-v7a / x86 /
+    universal 四档）：索引要是只剩 x86，arm64 电视和 x86_64 模拟器都会判成
+    「不支持」；先截断再去重会把 universal 兜底包挤掉，也一样。所以先去重再封顶，
+    上限放到 6 档给不同 ABI 留余量。"""
     apks = []
     for a in assets or []:
         name = a.get("name") or ""
@@ -281,11 +286,18 @@ def pick_apks(assets, tag):
     if tv:
         apks = tv
     apks.sort(key=lambda x: ABI_ORDER.index(x["abi"]) if x["abi"] in ABI_ORDER else 99)
-    return dedupe_same_pkg(annotate_apks(apks[:3]), tag)
+    # 先去重再截断：annotate -> dedupe 后才能按 (包名, ABI) 识别同包的多 ABI 变体
+    kept = dedupe_same_pkg(annotate_apks(apks), tag)
+    return kept[:6]
+
+
+def _ver_num(s):
+    """版本号里的数字段（32.97 / 32.97s / v2.24-guard 都拿到 (32, 97) / (2, 24)）。"""
+    return tuple(int(x) for x in re.findall(r"\d+", str(s or ""))[:4])
 
 
 def dedupe_same_pkg(apks, tag):
-    """同一个包名只留一个 APK。
+    """同一个「包名 + ABI」只留一个 APK。
 
     Aerial tv 一个 Release 挂三个包：standard / guard 都是 `app.orchard.tv`，
     versionCode 也相同（180），只有 versionName 差个 `-guard` 后缀、体积差 145 字节。
@@ -293,32 +305,39 @@ def dedupe_same_pkg(apks, tag):
 
     官方说明：standard 是「Android 5.0+ 先装这个」，guard 只在 standard 装不上时用，
     lite 是 Android 4.x 专用（包名不同，不受这里影响）。所以保留 versionName 与
-    tag 完全一致的那个，其余丢掉 —— 留着只会让客户端有概率装错。
+    tag 对得上的那个，其余丢掉 —— 留着只会让客户端有概率装错。
+
+    但同一个包名的**不同 ABI** 是正常的多架构发布（SmartTube 的 arm64 / arm32 /
+    x86 / universal 全是 `org.smarttube.stable`），必须分开保留，客户端按
+    `chooseApk` 的 ABI 优先级挑；按包名单键分组会把四档合成一档，选了
+    arm64 的电视拿到 x86 包就报「不支持」。
 
     包名缺失（注解失败）的条目不动，避免把不相干的 APK 合成一组。
     """
-    base = tag[1:] if tag[:1] in ("v", "V") else tag
     groups = {}
     for a in apks:
         pkg = a.get("pkg")
         if pkg:
-            groups.setdefault(pkg, []).append(a)
+            groups.setdefault((pkg, a.get("abi") or ""), []).append(a)
     drop = set()
-    for pkg, group in groups.items():
+    for (pkg, abi), group in groups.items():
         if len(group) < 2:
             continue
 
         def rank(x):
-            ver = (x.get("ver") or "").lstrip("vV")
-            # 0 = 与 tag 同名（standard）；1 = 带后缀（-guard / -lite）；再看体积兜底
-            return (0 if ver == base else 1, -(x.get("size") or 0))
+            n = (x.get("name") or "").lower()
+            # 0 = 主包；1 = guard / lite 这类备用变体
+            fallback = 1 if ("guard" in n or "lite" in n) else 0
+            # versionName 与 tag 数字段一致优先（`32.97` vs tag `32.97s` 算一致）
+            same = 0 if (_ver_num(x.get("ver")) and _ver_num(x.get("ver")) == _ver_num(tag)) else 1
+            return (fallback, same, -(x.get("size") or 0))
 
         best = sorted(group, key=rank)[0]
         for a in group:
             if a is not best:
                 drop.add(id(a))
-                print("  同包去重：丢弃 %s（%s），保留 %s"
-                      % (a["name"], a.get("ver") or "?", best["name"]))
+                print("  同包去重：丢弃 %s（%s, %s），保留 %s"
+                      % (a["name"], a.get("ver") or "?", abi, best["name"]))
     return [a for a in apks if id(a) not in drop]
 
 
@@ -336,16 +355,29 @@ def annotate_apks(apks, force=False):
     """
     if len(apks) < 2 and not force:
         return apks
+    # 缺缓存的先并发补（Range 只读 manifest），别在一个多包 Release 里串行等 4 档架构
+    missing = {}
+    for a in apks:
+        key = "%s@%s" % (a["name"], a.get("size") or 0)
+        if key not in META and key not in missing:
+            missing[key] = (a.get("url"), a.get("size") or 0)
+    if missing:
+        with ThreadPoolExecutor(max_workers=min(8, len(missing))) as ex:
+            futs = {ex.submit(_download_meta, u, s): k for k, (u, s) in missing.items()}
+            for f in as_completed(futs):
+                try:
+                    m = f.result()
+                except Exception:
+                    m = None
+                if m and m.get("pkg"):
+                    META[futs[f]] = m
     ok = fail = 0
     for a in apks:
         key = "%s@%s" % (a["name"], a.get("size") or 0)
         meta = META.get(key)
-        if meta is None:
-            meta = _download_meta(a.get("url"), a.get("size") or 0)
-            if not meta or not meta.get("pkg"):
-                fail += 1
-                continue
-            META[key] = meta
+        if not meta or not meta.get("pkg"):
+            fail += 1
+            continue
         a["pkg"] = meta["pkg"]
         a["ver"] = meta.get("ver") or ""
         a["code"] = meta.get("code") or 0
@@ -359,13 +391,24 @@ def annotate_apks(apks, force=False):
 
 
 def _download_meta(url, size):
-    """把 APK 落到临时文件再读 manifest —— 150MB 的包直接 read() 进内存不划算。
+    """读出 APK 的 manifest：先 Range 只读 AndroidManifest.xml，失败才整包下载。
 
+    多包 Release 常挂 4 档 ABI、每档 30–150MB，只为读 30KB manifest 就整包拉，
+    一轮全量能传几十 GB；Range 路径固定 4 次小请求、总流量 < 200KB。
+    整包下载作为兜底（经公共反代被剥掉 Range、或 ZIP64 时）。
     失败重试一次：GitHub 的资产地址会 302 到 objects.githubusercontent.com，
     偶发 502（代理 / CDN 抖动）不该让这个包整轮都缺包名。
     """
     if not url or size > META_MAX_BYTES:
         return None
+    try:
+        meta = apkmeta.read_apk_remote(url, size)
+        if meta.get("pkg"):
+            return meta
+        raise ValueError("manifest 里没有包名")
+    except Exception as e:
+        print("  ! 远程读 manifest 失败 %s: %s，回退整包下载"
+              % (url.rsplit("/", 1)[-1], e), file=sys.stderr)
     for attempt in (0, 1):
         tmp = None
         try:

@@ -12,7 +12,11 @@ guard/lite/standard 三个包），而 GitHub API 只给文件名和大小。客
 
 import io
 import struct
+import urllib.request
 import zipfile
+import zlib
+
+UA = "TVHub-Index/1.1 (+https://github.com)"
 
 RES_STRING_POOL = 0x0001
 RES_XML_TYPE = 0x0003
@@ -127,3 +131,62 @@ def read_apk(path_or_buf):
             return read_bytes(z.read("AndroidManifest.xml"))
     except Exception:
         return {}
+
+
+def _http_range(url, start, end, timeout=30):
+    """只取远程文件的 [start, end] 字节。GitHub Release 资产支持 Range（206）。
+
+    不下载整个 APK：多包 Release 里常有 4 档架构、每档 30–150MB，只为读
+    30KB 的 AndroidManifest.xml 就整包拉下来，一轮全量能传几十 GB。"""
+    req = urllib.request.Request(
+        url, headers={"User-Agent": UA, "Range": "bytes=%d-%d" % (start, end)}
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        if r.status != 206:
+            raise ValueError("资产不支持 Range（HTTP %s）" % r.status)
+        data = r.read()
+    want = end - start + 1
+    if len(data) > want:
+        data = data[:want]
+    return data
+
+
+def read_apk_remote(url, size, timeout=30):
+    """远程 APK → {pkg, ver, code, sdk}：Range 读 ZIP 目录 + manifest 条目。
+
+    请求量固定 4 次小包（EOCD / 中央目录 / 本地头 / manifest 数据），总流量
+    < 200KB，跟 APK 多大无关。读不出来抛异常，调用方决定是否回退整包下载。"""
+    if not url or not size or size < 22:
+        raise ValueError("缺少地址或大小")
+    tail_len = min(size, 65557)  # EOCD 固定 22 字节 + 最长 65535 注释
+    tail = _http_range(url, size - tail_len, size - 1, timeout)
+    pos = tail.rfind(b"PK\x05\x06")
+    if pos < 0 or len(tail) - pos < 22:
+        raise ValueError("找不到 ZIP 目录结尾")
+    (_sig, _disk, _cd_disk, _n_disk, _n_total, cd_size, cd_off, _clen) = struct.unpack_from(
+        "<IHHHHIIH", tail, pos
+    )
+    if cd_off == 0xFFFFFFFF or cd_size == 0xFFFFFFFF:
+        raise ValueError("ZIP64 暂不支持")
+    cd = _http_range(url, cd_off, cd_off + cd_size - 1, timeout)
+    target = b"AndroidManifest.xml"
+    p = 0
+    while p + 46 <= len(cd) and cd[p:p + 4] == b"PK\x01\x02":
+        comp = struct.unpack_from("<H", cd, p + 10)[0]
+        csize = struct.unpack_from("<I", cd, p + 20)[0]
+        nlen, elen, clen = struct.unpack_from("<HHH", cd, p + 28)
+        lho = struct.unpack_from("<I", cd, p + 42)[0]
+        if cd[p + 46:p + 46 + nlen] == target:
+            lh = _http_range(url, lho, lho + 29, timeout)
+            lnlen, lelen = struct.unpack_from("<HH", lh, 26)
+            data_off = lho + 30 + lnlen + lelen
+            data = _http_range(url, data_off, data_off + csize - 1, timeout)
+            if comp == 0:
+                raw = data
+            elif comp == 8:
+                raw = zlib.decompress(data, -15)
+            else:
+                raise ValueError("manifest 压缩方式 %d 不支持" % comp)
+            return read_bytes(raw)
+        p += 46 + nlen + elen + clen
+    raise ValueError("APK 里没有 AndroidManifest.xml")
