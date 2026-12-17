@@ -3735,3 +3735,17 @@ FongMi/TV 的适老化衍生版（长辈版），用户发来仓库地址后按�
   CI 已重签线上 catalog；web D1 跑 `sync-d1.mjs --src ../openapk-tv` 同步（changes 40393）。
 - 教训：catalog 里的纯色/极简渐变 banner 会被 `blankArt()` 判为占位，视觉上等于没图；
   icon 也要确认版本，别直接拿 fastlane 旧图标。
+
+## 110. 修复 MeeTube TV（yashoncode-meetube-tv）失效配图链接（2026-12-17）
+
+用户截图反馈目录里没有图标（系统显示红心+播放的 TV banner）。
+
+- 原因：上游仓库重构后目录里的 `art.icon`（`.../fastlane/.../icon.png`）与 `art.banner`
+  （`.../smarttubetv/.../app_banner.png`）双双 **404**；`art.shots` 三张 `.github/assets/meetube/tv_*.jpg` 仍 200。
+- 修法：改用仓库现存资源做 overlay `art/apps/yashoncode-meetube-tv/`：
+  banner 取 `android/app/src/main/res/drawable-xhdpi/banner.png`（320×180，即 TV 包实际横幅）
+  放大到 640×360 + 轻锐化；icon 取 `.github/assets/meetube/icon.png`（256² 白底红心）缩到 192²。
+  （`.github/assets/meetube/banner.webp` 是 2400×360 的 README 长条，220:33 不适合 16:9。）
+- `apply_overlay.py` 写入 `https://openapktv.com/art/apps/yashoncode-meetube-tv/{banner,icon}.png`、
+  `artSrc=overlay`；R2 同步 19 文件全成，线上 200。tv `8301cb9` 已推，D1 已重同步。
+- 教训：定期抽查 raw 链接是否 404（上游目录重构会静默打断 icon/banner）。
