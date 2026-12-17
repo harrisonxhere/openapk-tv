@@ -3718,3 +3718,20 @@ FongMi/TV 的适老化衍生版（长辈版），用户发来仓库地址后按�
   来自仓库 `ic_banner` / `ic_launcher`，R2 同步，`artSrc=overlay`，shots 留空（仓库无截图，
   模拟器里同包名装的是 WebHTV，未卸载所以没截）。
 - 13 语简介写入 web `db/summaries.json`（`editor-manual`，`src_hash=f3271de1c6b30b91`）；D1 先由 sync-d1 写入 project 原文，随后跑 `gen-summary.mjs --sql` 把 13 语简介写回 D1（ai 行覆盖 project），线上快照 3735 条、revision `d8c608ef2d1b`，内置中文 2995 条对齐。
+
+## 109. 修正 VeneraNext TV（cyrilpeng-venera-next）图标与横幅（2026-12-17）
+
+用户反馈该应用在目录里没有图标（安装后系统显示的是 `tv_banner.xml` 生成的深层渐变+W 标）。
+
+- 原因：catalog 里 `art.banner` 指向旧的 1363 B 纯色渐变占位（`openapktv.com/art/cyrilpeng-venera-next-banner.png`，
+  被 `blankArt()` 判为占位 → 详情/大卡退回 NameCard 无图）；`art.icon` 指向仓库 `fastlane/.../icon.png`
+  的旧版蓝色 V 标，不是 TV 版实际使用的 W 标。
+- 修法：取仓库 `assets/app_icon.png`（512×512 透明圆角 W 标）做 overlay
+  `art/apps/cyrilpeng-venera-next/{icon.png(192×192), banner.png(640×360)}`；
+  横幅配色按官方 `android/app/src/tv/res/drawable/tv_banner.xml`（#172B32 → #31565A），
+  居中图标 +「VeneraNext」+「跨平台漫画阅读器 · 本地 / WebDAV / 网络源」。
+- `apply_overlay.py` 写入新 R2 URL（`/art/apps/cyrilpeng-venera-next/...`）+ `artSrc=overlay`，
+  R2 同步成功、线上 200。tv `56d8024` 已推（rebase 了 CI chore(updates) 的星标刷新，只保留 venera 的 art diff），
+  CI 已重签线上 catalog；web D1 跑 `sync-d1.mjs --src ../openapk-tv` 同步（changes 40393）。
+- 教训：catalog 里的纯色/极简渐变 banner 会被 `blankArt()` 判为占位，视觉上等于没图；
+  icon 也要确认版本，别直接拿 fastlane 旧图标。
