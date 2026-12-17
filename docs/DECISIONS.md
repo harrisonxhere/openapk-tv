@@ -3679,3 +3679,10 @@ HEAD `https://github.com/<repo>`（32 并发，跟着重定向）：47 个 404�
 修法：把新横幅放进 overlay `art/apps/kifranei-halcyon/banner.png`，`apply_overlay.py` 写回
 `art.banner = https://openapktv.com/art/apps/kifranei-halcyon/banner.png`（新 URL 绕开旧缓存），
 R2 同步 7 个文件成功；线上新 URL 实测 200 / 29,274 B。以后**覆盖已上线配图一律换新 URL / 新 key**，不要原地覆盖。
+
+## 106. 修正 CuteLauncher 分类（2026-12-17）
+
+`kirillshchetinnikov-cutelauncher-releases`（CuteLauncher）是 Android TV 桌面，却被归到
+`room=Files & downloads`（`group=system`）。`taxonomy.py` 只重划 4 个模糊桶，
+非模糊 room 一律 `keep`，所以一直没被纠正。改为 `room=Launchers` / `group=desktop` /
+`sub=Launchers`；并全量校验 group 与 room 映射无其他不一致。
