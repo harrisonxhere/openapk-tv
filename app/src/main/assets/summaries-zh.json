@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": "f1304c4eb776",
-  "generated": "2026-12-17T07:56:54.123Z",
+  "revision": "ab4d04cb1487",
+  "generated": "2026-12-17T08:04:59.692Z",
   "apps": {
     "0991remanon-termos": "电视上的终端模拟器",
     "0mamiis-lanettirr": "自托管 48 语言点播聚合：Nuvio/CloudStream/Stremio，ffprobe 校验与快速搜索",
