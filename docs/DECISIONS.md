@@ -3790,3 +3790,25 @@ MoonTechLab 出品的 Android TV 客户端，后端兼容 MoonTV / Helios；用�
 - 13 语简介写入 web `db/summaries.json`（`editor-manual`，`src_hash=5415f97694ea84fc`）；
   `sync-d1.mjs --src ../openapk-tv` 写目录与原文，随后 `gen-summary.mjs --sql` + wrangler 把
   13 语写回 D1；线上快照 3,736 条、revision `c4727a18382e`，内置中文 2,996 条对齐。
+
+## 111. NepTune（原 OpenTune，justshivv/Opentune）升至 v1.2.0 并修配图（2026-12-17）
+
+用户问 `justshivv/Opentune` 能否收录；核查发现目录里已有 `justshivv-opentune`（旧名 OpenTune v1.1.0），
+上游已更名 **NepTune**，且更新索引已自动捕获 v1.2.0 的 `NepTune-TV-v1.2.0.apk`。
+
+- 实包核验：`NepTune-TV-v1.2.0.apk` 18,966,787 B；包名 `com.opentune.tv` 未变、versionCode **48** /
+  versionName **1.2.0** / minSdk 26 / target 36 / label **NepTune**；native-code arm64-v8a + armeabi-v7a
+  + x86_64（单包 `any`）；签名 SHA-256 `23e77142…` 与旧目录一致（可覆盖升级）；`leanback-launchable-activity`
+  `com.opentune.tv.MainActivity` + banner 声明；sha256 `db06c5a4…`，64KB 全零块 0。
+- catalog 更新：name OpenTune → **NepTune**、versionCode 47→48、versionName 1.1.0→1.2.0、version/date 对齐
+  v1.2.0 / 2026-12-09、stars 1422、topics 补 `android-tv,music,lyrics,open-source`；apks 换
+  `NepTune-TV-v1.2.0.apk`（abi any）；releases 头加 v1.2.0。note/desc 未动，13 语简介与 `src_hash` 保持。
+- 配图修复：旧 `art.banner` **404**（路径误写成 `app/src/main/res/drawable-xhdpi/tv_banner.png`，实际在
+  `tv/src/main/res/drawable-xhdpi/tv_banner.png`，640×360 黑底 NepTune 标）；旧 shots 只有 `docs/banner.jpg`
+  （1800×820 README 头图，非截图）。新建 overlay `art/apps/justshivv-opentune/`：banner.png 官方 TV 标、
+  icon.png 192²（源 fastlane 512²）、shot-1/2.jpg = `docs/screenshots/01-player.jpg`、`02-lyrics.jpg`
+  （竖图 2 张，符合竖版≤2 规则）；`apply_overlay.py` 写 R2 URL + `artSrc=overlay`（`art.feature` 保留 raw 200），
+  R2 同步 30 文件成功，4 个 URL 线上 200。
+- 旧名检索不受影响：TV `matches()` 搜索范围含 repo（`justshivv/Opentune`），搜「opentune」仍命中。
+- tv `eb0ed30` 已推（rebase 冲突取远端 chore 版后只 patch `justshivv-opentune`）；CI 已重签（线上核验
+  name NepTune / 1.2.0 / 48 / NepTune-TV-v1.2.0.apk / R2 配图）；web `sync-data` + `sync-d1 --src`（changes 40398）。
