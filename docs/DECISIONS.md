@@ -3686,3 +3686,17 @@ R2 同步 7 个文件成功；线上新 URL 实测 200 / 29,274 B。以后**覆�
 `room=Files & downloads`（`group=system`）。`taxonomy.py` 只重划 4 个模糊桶，
 非模糊 room 一律 `keep`，所以一直没被纠正。改为 `room=Launchers` / `group=desktop` /
 `sub=Launchers`；并全量校验 group 与 room 映射无其他不一致。
+
+## 107. 收录 Verge（fennyshi-creator/verge-tv）（2026-12-17）
+
+上游候选清单里有、前三批 52 条未入选；本轮用户确认后按既有流程收录。
+
+- Release `v1.0.53`（2026-12-17）：`verge-1.0.53.apk`，65,769,801 B；
+  `com.verge.tv` / code 53 / minSdk 23 / 四 ABI 通用包；签名 SHA-256 `e96ffacd…7bec1a7`
+  （仓库用 Android Debug 密钥签名，已如实记录）。下载经 `/gh` 中转校验：
+  sha256 `53b76bb5…1c6bea8e671152f9a6be14` 与本地包一致，64KB 全零块 0。
+- 分类 `Media servers / video`，tags `emby / jellyfin / self-hosted`，许可 CC BY-NC 4.0，79 星。
+- 配图走 overlay：`art/apps/fennyshi-creator-verge-tv/` 放仓库自带 640×360 banner、
+  192×192 图标与 4 张 1280×720 README 截图（无二维码），R2 同步成功，catalog `artSrc=overlay`。
+- 13 语简介写入 web `db/summaries.json`（`editor-manual`，`src_hash=458cf6a521871f33`）；
+  D1 同步后重拉 / 重签简介快照：3734 条，revision `f1304c4eb776`，内置中文 2994 条。
