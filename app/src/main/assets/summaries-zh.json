@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": "ab4d04cb1487",
-  "generated": "2026-12-17T08:04:59.692Z",
+  "revision": "d8c608ef2d1b",
+  "generated": "2026-12-17T08:32:49.192Z",
   "apps": {
     "0991remanon-termos": "电视上的终端模拟器",
     "0mamiis-lanettirr": "自托管 48 语言点播聚合：Nuvio/CloudStream/Stremio，ffprobe 校验与快速搜索",
@@ -844,7 +844,7 @@
     "fengxin02-anitv": "Android TV 播放器",
     "fengymi-jellyfin-androidtv": "连接自建 Jellyfin 服务器看影视",
     "fenixplus-fenixapp": "播放 Telegram 上的影视",
-    "fennyshi-creator-verge-tv": "开源 Emby TV 客户端（也兼容 Jellyfin），为遥控器和焦点交互设计：满屏剧照首页、继续观看、媒体库、收藏与搜索；FSPlayer 硬解 4K HDR，支持音频源码透传与二维码扫码登录。",
+    "fennyshi-creator-verge-tv": "开源 Emby TV 客户端（兼容 Jellyfin），遥控器友好的满屏剧照首页、媒体库与收藏；FSPlayer 硬解 4K HDR，支持音频透传与扫码登录",
     "ferelking242-watchtower": "免费开源的漫画 · 动漫 · 剧集 · 音乐 · 小说聚合中心——跨平台、可自托管、支持通过 JS 插件扩展",
     "ferrangelo-finguard-rs": "一款带交互式网页看板的个人财务记账工具。",
     "feskolech-libriatv": "AniLiberty（原 AniLibria）非官方 Android TV 客户端",
@@ -1533,6 +1533,7 @@
     "livingwithhippos-unchained-android": "配合 Real-Debrid 使用的影视客户端",
     "lixiaoleo123-malim": "基于 Tauri 的语言学习应用。",
     "lizhenghe-chen-bunnychen-dailycost": "记录日耗与消费的本地账本",
+    "lizi94-watch-tv": "基于 FongMi/TV 的适老化「看电视」：大字大按钮、遥控器少按键，需自备配置源；与 FongMi TV 同包名互斥",
     "lizongying-my-tv": "装好就能看直播的电视直播软件",
     "lizongying-my-tv-0": "我的電視·〇 電視視頻播放軟件，可以自定義視頻源",
     "lizongying-my-tv-1": "我的電視·一 電視視頻播放軟件，支持播放網頁視頻",

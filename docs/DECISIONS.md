@@ -3717,4 +3717,4 @@ FongMi/TV 的适老化衍生版（长辈版），用户发来仓库地址后按�
 - 配图走 overlay：`art/apps/lizi94-watch-tv/{banner.png(640×360), icon.png(192×192)}`
   来自仓库 `ic_banner` / `ic_launcher`，R2 同步，`artSrc=overlay`，shots 留空（仓库无截图，
   模拟器里同包名装的是 WebHTV，未卸载所以没截）。
-- 13 语简介写入 web `db/summaries.json`（`editor-manual`）。
+- 13 语简介写入 web `db/summaries.json`（`editor-manual`，`src_hash=f3271de1c6b30b91`）；D1 先由 sync-d1 写入 project 原文，随后跑 `gen-summary.mjs --sql` 把 13 语简介写回 D1（ai 行覆盖 project），线上快照 3735 条、revision `d8c608ef2d1b`，内置中文 2995 条对齐。
