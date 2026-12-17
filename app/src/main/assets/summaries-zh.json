@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": "d8c608ef2d1b",
-  "generated": "2026-12-17T08:32:49.192Z",
+  "revision": "c4727a18382e",
+  "generated": "2026-12-17T14:09:26.551Z",
   "apps": {
     "0991remanon-termos": "电视上的终端模拟器",
     "0mamiis-lanettirr": "自托管 48 语言点播聚合：Nuvio/CloudStream/Stremio，ffprobe 校验与快速搜索",
@@ -1753,6 +1753,7 @@
     "moneytoo-player": "轻巧的本地视频播放器，支持多种格式",
     "moonfin-client-moonfin-core": "Jellyfin 的精美客户端",
     "moonlight-stream-moonlight-android": "把电脑上的游戏串流到电视上玩",
+    "moontechlab-selene-tv": "以 MoonTV / Helios 为后端的 Android TV 客户端：多源聚合搜索、播放源测速优选、多平台弹幕与直播，ExoPlayer + mpv 双内核，支持手机扫码遥控；需自备后端",
     "morangse-swifttv": "SwiftTV — Android TV 原生直播播放器，支持 M3U、XMLTV、遥控换台和局域网管理。",
     "mord0rek-radyjko": "收听广播电台的应用。",
     "morerokk-mhgurecomp": "《怪物猎人 XX》的电脑移植版",

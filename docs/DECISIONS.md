@@ -3772,3 +3772,21 @@ FongMi/TV 的适老化衍生版（长辈版），用户发来仓库地址后按�
 `Other / other / Other`。改为 `room=Streaming` / `group=video` / `sub=Streaming`，
 补 `tags=["bilibili","youtube"]`；与其它 B 站第三方客户端（BiliSail、BV 等）一致。
 web 侧 `openapk-web/data/catalog.json` 已同步，D1 重同步后生效。
+
+## 113. 收录 Selene-TV（MoonTechLab/Selene-TV）（2026-12-17）
+
+MoonTechLab 出品的 Android TV 客户端，后端兼容 MoonTV / Helios；用户发来仓库地址后按既有流程收录。
+
+- Release `v1.4.6`（2026-06-22）：`SeleneTV-v1.4.6-arm64-v8a.apk` 31,084,038 B、
+  `SeleneTV-v1.4.6-armeabi-v7a.apk` 28,764,795 B；`org.moontechlab.selenetv` / code 19 /
+  versionName 1.4.6 / minSdk 23；签名 SHA-256 `ca3b3ea8…`（DN `CN=Selene TV, O=MoonTechLab, C=CN`）；
+  无 license 文件（`licence: null`），1,197 星，仓库 2026-05-25 创建。
+- 分类 `Streaming / video / Streaming`，tags `live / danmaku / self-hosted`，topics 取仓库/技术栈词。
+- 配图走 overlay：`art/apps/moontechlab-selene-tv/` 放 640×360 banner（仓库 `banner.png`
+  960×540 缩小）、192×192 图标（APK `mipmap-xxxhdpi` ic_launcher `res/sK.webp`）、5 张 1600×900
+  README 截图（01_home / 02_movies / 04_detail / 06_player / 05_live，原 1920×1080 PNG 转 JPEG q86）；
+  `apply_overlay.py` 写 `art` 与 `artSrc=overlay`，R2 同步成功，用 `OpenAPK/…` UA 实测 200
+  （/art 有防盗链，普通 curl 一律 403 属正常）。
+- 13 语简介写入 web `db/summaries.json`（`editor-manual`，`src_hash=5415f97694ea84fc`）；
+  `sync-d1.mjs --src ../openapk-tv` 写目录与原文，随后 `gen-summary.mjs --sql` + wrangler 把
+  13 语写回 D1；线上快照 3,736 条、revision `c4727a18382e`，内置中文 2,996 条对齐。
