@@ -3659,3 +3659,16 @@ HEAD `https://github.com/<repo>`（32 并发，跟着重定向）：47 个 404�
   0.9.1/0.9.2 为同日正式版；`data/updates/updates.json` 用 `--ids iwinties-herald --anon` 重算，
   catalog 已与 latest 持平 → herald 条目移出索引（1275→1274）；push 后 updates workflow 会重新发布。
 - 同轮把 TV 目录与新简介用 `sync-d1.mjs --src ../openapk-tv` 写入线上 D1（`changes 40,522`）。
+
+## 105. Halcyon 补一张首页截图（2026-12-17）
+
+用户发来 1920×1080 的「听音乐」界面截图说「没有配图用这个」。按界面文案核对源码：
+`home_title=听音乐`、`category_folder_tree=文件夹层次结构`、`folder_playlist_title=文件夹歌单`、
+`settings_library_tile_arranger=编曲家`、`poster_wall_summary=用封面浏览音乐，自由拖动与缩放`
+全部出现在 `Kifranei/Halcyon`（`app/src/main/res/values/strings.xml`、`strings_poster_wall.xml`），
+确认是 `kifranei-halcyon`（目录里原有 banner/icon、无 shots）。
+
+- 原图存 `art/apps/kifranei-halcyon/shot-1.png`（PNG 1920×1080，152 KB，未改分辨率）。
+- `python tools/apply_overlay.py` 写回 `art.shots = ["https://openapktv.com/art/apps/kifranei-halcyon/shot-1.png"]`
+  并标记 `artSrc: overlay`；R2 同步 `art/apps` 成功（含新图），线上带浏览器 UA+Referer 实测 200 / 152427 B。
+- 站点 `CATALOG_TTL` 15 分钟，push 后新目录要等下次边缘缓存过期才出现；推送触发 `update-index` 重签发布。
