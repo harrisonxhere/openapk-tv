@@ -80,6 +80,27 @@ class PickApksTest(unittest.TestCase):
         kept = fu.pick_apks(assets, "v2.24")
         self.assertEqual([a["name"] for a in kept], ["Aerial-TV-v2.24-standard.apk"])
 
+    def test_herald_remote_keys_dropped_and_standard_kept(self):
+        """Herald：herald-x.apk 主包优先于 remote-shortcut；remote-keys 是独立包名附加件，不进更新索引。"""
+        assets = [
+            _asset("herald-0.9.3-remote-keys.apk", 45844),
+            _asset("herald-0.9.3-remote-shortcut.apk", 4103933),
+            _asset("herald-0.9.3.apk", 4103933),
+        ]
+        fu.META["herald-0.9.3-remote-keys.apk@45844"] = {
+            "pkg": "co.tbrkr.herald.remote", "ver": "0.9.3", "code": 33, "sdk": 26
+        }
+        for name in ("herald-0.9.3-remote-shortcut.apk", "herald-0.9.3.apk"):
+            fu.META["%s@4103933" % name] = {
+                "pkg": "co.tbrkr.herald", "ver": "0.9.3", "code": 33, "sdk": 26
+            }
+        kept = fu.pick_apks(assets, "v0.9.3")
+        names = [a["name"] for a in kept]
+        self.assertIn("herald-0.9.3.apk", names)
+        self.assertNotIn("herald-0.9.3-remote-shortcut.apk", names)
+        kept = fu.drop_subpackage_apks(kept, "co.tbrkr.herald")
+        self.assertEqual([a["name"] for a in kept], ["herald-0.9.3.apk"])
+
     def test_dedupe_cap_is_after_dedupe_not_before(self):
         """截断必须在去重之后：超过上限也不能把 universal 兜底包挤掉。"""
         names = [

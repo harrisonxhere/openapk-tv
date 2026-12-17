@@ -3623,3 +3623,39 @@ HEAD `https://github.com/<repo>`（32 并发，跟着重定向）：47 个 404�
 - 保留 `targetCode()` 的 versionCode 兜底：同 versionName 下仍能识别只涨 versionCode 的应用。
 - 验证：`assembleDebug` 通过。catalog 数据不改——这次是客户端判断改口径，
   老版本客户端（1.1.9）需要装新版本才生效。
+
+## 104. 收录 BiliSail / i短剧；Herald 更新索引改为优先主包并剔除配套附加包（2026-12-17）
+
+用户指出 `CKopoer/BiliSail` 与 `my-name-is-alan/iDuanJu` 上游已收录、库里没有。两者都在
+`openshelf新增项目地址-2026-12-14.txt`（第 10、11 行），但 §94 第三批只从剩余候选里选了 19 条电视向条目，
+这两条不在入围清单里（并非下架或漏同步），本次补录。
+
+**收录**（上游快照的版本已落后，按 GitHub Releases 实测最新正式版）：
+- `ckopoer-bilisail`：BiliSail 1.3.3+3（`versionCode 13303` / `minSdk 24` / cert `be377007…`），
+  APK `arm64-v8a` 78,031,751 + `armeabi-v7a` 73,085,329；`v1.3.3+4` 是 prerelease 未收。
+  上游快照停 `v1.3.3+2`（code 13302）。apksigner / aapt2 / `apkmeta` 核对包名、证书、
+  leanback 入口、横幅与图标（320×180 / 192×192）。
+- `my-name-is-alan-iduanju`：i短剧 1.0.36-android（`versionCode 136` / `minSdk 21` / cert `a0750fb0…`），
+  APK 65,607,347；上游快照停 1.0.32（code 132）。同样核对 `app.iduanju.ui.tv.TvActivity` 与 TV 横幅。
+- 两条 13 语简介写入 `openapk-web/db/summaries.json`（model `editor-manual`，
+  src_hash = sha1(note)[:16]），重建 `data/updates/summaries.json(.gz)` 与
+  `app/src/main/assets/summaries-zh.json`（3731→3733，revision `a8d81e77604d`，内置中文 2993 条）。
+- 目录 3,766→3,768（新 2 条置顶，`added: 2026-12-17`）；`data/art-cache.json` 登记两条 repo 缓存。
+
+**Herald 配包错误**：线上 `/apps/iwinties-herald` 主下载按钮是 `herald-0.9.3-remote-keys.apk`
+（45,844 B，包名 `co.tbrkr.herald.remote`，是独立无障碍附加件），标准包 `herald-0.9.3.apk` 丢失。
+根因在 `tools/fetch_updates.py`：
+1. `pick_apks` 先按包名注解再 `dedupe_same_pkg(pkg, abi)`。标准包与 `remote-shortcut` 同为
+   `co.tbrkr.herald`、同为 `any`、同 version/code/体积，改名前 `fallback` 只认 guard/lite，排序打平
+   保留资产顺序靠前的 `remote-shortcut`；
+2. `remote-keys` 包名不同不参与同包去重，`any` 排序稳定保留在首位，于是成了索引第一条。
+- 修 `dedupe_same_pkg` 的变体降权词表：加入 `remote-shortcut` / `remote-keys` / `addon` / `add-on` /
+  `companion`，保证基础文件名（`herald-<ver>.apk`）排在配套变体前；
+- 新增 `drop_subpackage_apks`：同一 Release 里若存在与 catalog `package` 一致的 APK，则剔除包名为
+  `<package>.*` 的配套子包（`co.tbrkr.herald.remote`）；没有主包（F-Droid 构建差异，如 obtainium）
+  时不动，避免误伤。
+- 回归测试 `test_herald_remote_keys_dropped_and_standard_kept`（`unittest discover -s tools` 全过）。
+- catalog 同步升到 Herald 0.9.3（`versionCode 33`、cert 未变、apks 只留标准包与 remote-shortcut），
+  0.9.1/0.9.2 为同日正式版；`data/updates/updates.json` 用 `--ids iwinties-herald --anon` 重算，
+  catalog 已与 latest 持平 → herald 条目移出索引（1275→1274）；push 后 updates workflow 会重新发布。
+- 同轮把 TV 目录与新简介用 `sync-d1.mjs --src ../openapk-tv` 写入线上 D1（`changes 40,522`）。

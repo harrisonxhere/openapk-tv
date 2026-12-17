@@ -328,8 +328,12 @@ def dedupe_same_pkg(apks, tag):
 
         def rank(x):
             n = (x.get("name") or "").lower()
-            # 0 = 主包；1 = guard / lite 这类备用变体
-            fallback = 1 if ("guard" in n or "lite" in n) else 0
+            # 0 = 主包；1 = 配套 / 备用变体（guard / lite / remote-shortcut / remote-keys 等）
+            # 配套变体往往和主包同包名、同版本、同体积，仅靠 ABI 和体积分不出来，
+            # 顺序还会让 remote-shortcut 之类排到主包前面，所以显式降权。
+            fallback = 1 if any(t in n for t in (
+                "guard", "lite", "remote-shortcut", "remote-keys", "addon", "add-on", "companion"
+            )) else 0
             # versionName 与 tag 数字段一致优先（`32.97` vs tag `32.97s` 算一致）
             same = 0 if (_ver_num(x.get("ver")) and _ver_num(x.get("ver")) == _ver_num(tag)) else 1
             return (fallback, same, -(x.get("size") or 0))
@@ -989,6 +993,29 @@ def refresh_self(args, token):
     write_index(args.out, doc)
 
 
+def drop_subpackage_apks(apks, app_pkg, aliases=()):
+    """丢掉同包名下的配套附加包（herald 的 remote-keys 是 co.tbrkr.herald.remote）。
+
+    这类附加包包名以主包名为前缀，但功能是独立插件（远程按键 / 无障碍辅助）。
+    更新索引里它们不该当主包，否则客户端和网站下载按钮会把它排在最前面。
+    只在同一 Release 里确实有主包（包名与 catalog 一致）时才剔除，避免
+    F-Droid 构建包名差异（obtainium：catalog 是 .fdroid、APK 是主包名）被误删。
+    """
+    if not app_pkg:
+        return apks
+    main = {app_pkg, *(aliases or ())}
+    if not any(a.get("pkg") in main for a in apks):
+        return apks
+    kept = []
+    for a in apks:
+        pkg = a.get("pkg")
+        if pkg and pkg not in main and pkg.startswith(app_pkg + "."):
+            print("  配套附加包剔除：丢弃 %s（%s）" % (a["name"], pkg))
+            continue
+        kept.append(a)
+    return kept
+
+
 def push(app, rel, entries, stats):
     if not rel["apks"]:
         stats["no_apk"] += 1
@@ -1006,6 +1033,7 @@ def push(app, rel, entries, stats):
     # 带 pkg/ver/code 的条目会绕过 tag 比较直接拿 APK versionName 来比。
     if len(apks) == 1 and (rev_only(rel["tag"]) or rev_only(app.get("version"))):
         apks = annotate_apks(apks, force=True)
+    apks = drop_subpackage_apks(apks, app.get("package"), app.get("pkgAliases") or ())
     entries[app["id"]] = {
         "tag": rel["tag"],
         "date": rel["date"],
