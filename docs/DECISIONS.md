@@ -3749,3 +3749,26 @@ FongMi/TV 的适老化衍生版（长辈版），用户发来仓库地址后按�
 - `apply_overlay.py` 写入 `https://openapktv.com/art/apps/yashoncode-meetube-tv/{banner,icon}.png`、
   `artSrc=overlay`；R2 同步 19 文件全成，线上 200。tv `8301cb9` 已推，D1 已重同步。
 - 教训：定期抽查 raw 链接是否 404（上游目录重构会静默打断 icon/banner）。
+
+## 111. Debug 包与正式版同装一台设备（2026-12-17）
+
+用户要求 debug 构建不覆盖/影响正式版，可同时安装。改法：
+
+- `buildTypes.debug`：`applicationIdSuffix = ".debug"`、`versionNameSuffix = "-debug"`；
+  debug 源集 `res/values/strings.xml` 覆盖 `app_name = OpenAPK TV Debug` 便于桌面区分。
+  `FileProvider authorities` 用 `${applicationId}.apks` 自动跟随，无需改。
+- 目录里 OpenAPK TV 自己的条目仍按 release 包名 `app.openapk` 识别：
+  `defaultConfig` 新增 `buildConfigField SELF_CATALOG_PKG="app.openapk"`，`Data.isSelf` 改比它
+  （不能比 `BuildConfig.APPLICATION_ID`，debug 下带 `.debug` 会把自家条目当普通应用露出）。
+- 自更新在 debug 包禁用（`Screens.kt` 的 `selfHasNew` 与提示条件加 `!BuildConfig.DEBUG`）：
+  索引 `self` 给的是正式签名 APK（包名 app.openapk），debug 包试着装会因包名不一致失败。
+- 实测模拟器同时 `pm list packages` 可见 `app.openapk`（1.1.10）与 `app.openapk.debug`（1.1.10-debug），
+  两者都能独立启动。
+
+## 112. 修正 BiliMT 分类（2026-12-17）
+
+`urbanescavenger-bilimt`（BiliMT）是原生版 B 站 + YouTube 双平台 TV 客户端（基于 BiliTVNative
+重写，Kotlin/Compose/Media3），但目录里 `note/desc` 只有占位词 `BiliTVNative`，分类落到
+`Other / other / Other`。改为 `room=Streaming` / `group=video` / `sub=Streaming`，
+补 `tags=["bilibili","youtube"]`；与其它 B 站第三方客户端（BiliSail、BV 等）一致。
+web 侧 `openapk-web/data/catalog.json` 已同步，D1 重同步后生效。
