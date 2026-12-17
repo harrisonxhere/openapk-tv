@@ -3700,3 +3700,21 @@ R2 同步 7 个文件成功；线上新 URL 实测 200 / 29,274 B。以后**覆�
   192×192 图标与 4 张 1280×720 README 截图（无二维码），R2 同步成功，catalog `artSrc=overlay`。
 - 13 语简介写入 web `db/summaries.json`（`editor-manual`，`src_hash=458cf6a521871f33`）；
   D1 同步后重拉 / 重签简介快照：3734 条，revision `f1304c4eb776`，内置中文 2994 条。
+
+## 108. 收录「看电视」watch-tv（lizi94/watch-tv）（2026-12-17）
+
+FongMi/TV 的适老化衍生版（长辈版），用户发来仓库地址后按既有流程收录。
+
+- 四包同仓四 Release（手机 / 标准电视 / 桌面 / 守护），包名均为 `com.fongmi.android.tv`；
+  GitHub 默认 **Latest 标在 `v6.7.4-leanback`**（标准电视版），收录它，2 个 ABI：
+  `leanback-arm64_v8a.apk` 93,995,764 B、`leanback-armeabi_v7a.apk` 80,954,408 B；
+  arm64 经 `/gh` 中转下载 MD5 `cf402cf7…` 与 `MD5.txt` 一致，64KB 全零块 0；
+  `aapt2`/`apkmeta`：`com.fongmi.android.tv` / code 674 / versionName 6.7.4 / minSdk 24；
+  签名 SHA-256 `513285ed…`（DN `CN=FongMiTV, OU=Elder`，与 WebHTV、FongMi TV 均不同）。
+- 与 WebHTV、FongMi TV **三包同包名不同签名**，note/desc 明确提示只能装一个、装前先卸载。
+- 分类 `Live TV / video`，tags `tvbox / live / elderly / accessibility`，topics 取仓库 6 个，
+  16 星，GPL-3.0；releases 只列 leanback 线（v6.7.4 / v6.7.2 / v6.7.0 / v6.6.8）。
+- 配图走 overlay：`art/apps/lizi94-watch-tv/{banner.png(640×360), icon.png(192×192)}`
+  来自仓库 `ic_banner` / `ic_launcher`，R2 同步，`artSrc=overlay`，shots 留空（仓库无截图，
+  模拟器里同包名装的是 WebHTV，未卸载所以没截）。
+- 13 语简介写入 web `db/summaries.json`（`editor-manual`）。
