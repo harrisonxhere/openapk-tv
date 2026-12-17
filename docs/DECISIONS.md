@@ -3672,3 +3672,10 @@ HEAD `https://github.com/<repo>`（32 并发，跟着重定向）：47 个 404�
 - `python tools/apply_overlay.py` 写回 `art.shots = ["https://openapktv.com/art/apps/kifranei-halcyon/shot-1.png"]`
   并标记 `artSrc: overlay`；R2 同步 `art/apps` 成功（含新图），线上带浏览器 UA+Referer 实测 200 / 152427 B。
 - 站点 `CATALOG_TTL` 15 分钟，push 后新目录要等下次边缘缓存过期才出现；推送触发 `update-index` 重签发布。
+
+**补：横幅必须换 URL（2026-12-17）**——用户仍反馈「Halcyon 没有图标」。查模拟器缓存：
+`cache/img/fc359d…` 仍是旧版 1334 B 纯紫渐变横幅（没有图标），因为 11:27 重渲后**覆盖了同一个 R2 URL**
+`kifranei-halcyon-banner.png`，而电视端图片磁盘缓存按 URL 哈希、文件存在就不重下（坏/旧图会一直沿用）。
+修法：把新横幅放进 overlay `art/apps/kifranei-halcyon/banner.png`，`apply_overlay.py` 写回
+`art.banner = https://openapktv.com/art/apps/kifranei-halcyon/banner.png`（新 URL 绕开旧缓存），
+R2 同步 7 个文件成功；线上新 URL 实测 200 / 29,274 B。以后**覆盖已上线配图一律换新 URL / 新 key**，不要原地覆盖。
