@@ -108,6 +108,7 @@ MD_IMG = re.compile(r"!\[[^\]]*\]\(\s*<?([^)\s>]+)|<img[^>]+?src=[\"']([^\"']+)"
 README_SKIP = re.compile(
     r"shields\.io|badgen\.net|badge|star-history|contrib\.rocks|visitor-badge|socialify|"
     r"opencollective|patreon|ko-fi|buymeacoffee|liberapay|paypal|"
+    r"weixin|wechat|alipay|wxpay|"
     r"feature[_-]?graphic|"
     r"logo|icon|mascot|avatar|favicon|qrcode|qr-code|qr_code|sponsor|donat|appreciate|reward", re.I)
 MAX_PREVIEW_BYTES = 2500 * 1024   # README 图常是 4K 原图，超过这个电视上加载会明显卡
