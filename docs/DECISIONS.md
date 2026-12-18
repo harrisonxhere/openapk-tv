@@ -3856,3 +3856,16 @@ MoonTechLab 出品的 Android TV 客户端，后端兼容 MoonTV / Helios；用�
   web `4a96f1b` 已推部署；D1 `sync-d1 --src`（changes 40497）+ `gen-summary --sql` 写回；
   tv `4043b2d` 已推，CI 已重签，线上核验 3772 条含果多TV / 0.9.2 / 145 / R2 配图。
   简介快照 revision `ad0bc88f10e2`（新增 1 条）已刷新。
+
+## 116. 修复 LinkLoomTv（yazan98-linkloomtv）图标错误（2026-12-18）
+
+用户反馈目录里 LinkLoomTv 图标错误。
+
+- 原因：catalog `art.banner` 指向 `tv/src/main/res/drawable/banner_wp.jpg` —— 那是仓库里打包在
+  `drawable/` 下的 **WhatsApp 平台宣传图**（1200×675 青绿底 WhatsApp 标），不是应用横幅；
+  清单里真正声明的是 `android:banner="@drawable/banner_icon"`（432×243 红底白电视 +「Link Loom / Web Browser」）。
+- 修法：overlay `art/apps/yazan98-linkloomtv/{banner.png,icon.png}`：
+  banner 取 `banner_icon.png` LANCZOS 放大到 640×360 + 轻锐化；icon 用 TV 的
+  `mipmap-xxxhdpi/ic_launcher.webp`（192²红底白电视，原图标本身正确）。
+- `apply_overlay.py` 写 R2 URL（`/art/apps/yazan98-linkloomtv/...`）+ `artSrc=overlay`，线上 200。
+  tv `5bb4751` 已推，CI 已重签线上 catalog 核验；web `sync-data` + `sync-d1`（40367 changes）已同步。
