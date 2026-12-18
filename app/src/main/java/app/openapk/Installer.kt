@@ -387,7 +387,20 @@ object Installer {
     private suspend fun download(
         ctx: Context, apk: Apk, file: File, token: CancelToken, progress: (Long, Long) -> Unit,
     ) {
-        if (file.exists() && file.length() == apk.size) return
+        /* 直查解析出来的体积是网页展示值（`3.12 MB`，四舍五入），先 HEAD 取一次精确 Content-Length：
+           近似值既切不准 Range 分片（差几百字节就会截掉包尾），也无法判断缓存是否完整。
+           取不到就只走单流，不拿近似值去算分片。 */
+        var size = apk.size
+        var exact = apk.sizeExact
+        if (!exact) {
+            withContext(Dispatchers.IO) { resolveExactSize(apk.url) }.takeIf { it > 0 }?.let {
+                size = it
+                exact = true
+            }
+        }
+        /* 完整缓存（.part 已改名过来）直接复用：精确体积必须等长；
+           体积未知 / 近似时只要非空就信它（正式文件只在下载完成后改名生成） */
+        if (file.exists() && file.length() > 0 && (!exact || file.length() == size)) return
         withContext(Dispatchers.IO) {
             file.parentFile?.mkdirs()
             val part = File(file.path + ".part")
@@ -425,7 +438,7 @@ object Installer {
                 }
                 while (true) {
                     try {
-                        fetchApk(ctx, candidate, part, apk.size, token) { d, t ->
+                        fetchApk(ctx, candidate, part, size, exact, token) { d, t ->
                             got.set(d)
                             progress(d, t)
                         }
@@ -464,7 +477,7 @@ object Installer {
                         /* 快下完时别急着换源：公共镜像经常在最后几片断流，而 .part/.meta
                            都还在，重试同一个源是从断点接着下；换源则要从头再来一遍
                            （不同镜像的 Range 可能不认，还得清空重下）。 */
-                        val ratio = if (apk.size > 0) got.get().toDouble() / apk.size else 0.0
+                        val ratio = if (size > 0) got.get().toDouble() / size else 0.0
                         if (ratio >= RESUME_RETRY_RATIO && attempt < RESUME_RETRIES) {
                             attempt++
                             Log.i(TAG, "retry same mirror at ${(ratio * 100).toInt()}% (try $attempt): " +
@@ -483,7 +496,7 @@ object Installer {
             if (sawRangeUnsupported && candidates.isNotEmpty()) {
                 token.check()
                 try {
-                    fetchSingle(candidates.first(), part, apk.size, token, progress)
+                    fetchSingle(candidates.first(), part, size, token, progress)
                     token.check()
                     if (part.renameTo(file)) {
                         /* 单流兜底成功：速度记 0（单流本就慢，不该靠它把 score 顶高），
@@ -650,13 +663,17 @@ object Installer {
         }
 
     /** Downloads one candidate into [part]; throws on any failure so the loop can fall back. */
+    /**
+     * @param exactSize [expectedSize] 是否精确到字节；false 时只走单流（分片边界必须精确，
+     *   拿近似值算会少下包尾一截）
+     */
     private suspend fun fetchApk(
-        ctx: Context, url: String, part: File, expectedSize: Long,
+        ctx: Context, url: String, part: File, expectedSize: Long, exactSize: Boolean,
         token: CancelToken, progress: (Long, Long) -> Unit,
     ) {
         val meta = File(part.path + ".meta")
         var plan = Plan.read(meta, expectedSize)
-        if (plan == null && expectedSize >= PARALLEL_MIN) plan = Plan.fresh(expectedSize)
+        if (plan == null && exactSize && expectedSize >= PARALLEL_MIN) plan = Plan.fresh(expectedSize)
 
         if (plan != null) {
             try {
@@ -683,6 +700,28 @@ object Installer {
         }
 
         fetchSingle(url, part, expectedSize, token, progress)
+    }
+
+    /**
+     * HEAD 取一个 APK 的真实字节数（直查网页只给四舍五入的 `3.12 MB`）。
+     * 走镜像候选，哪个源返回 200 + Content-Length 就用它；全失败返回 0（调用方按单流下）。
+     */
+    private fun resolveExactSize(url: String): Long {
+        for (candidate in Mirror.candidates(url)) {
+            val conn = open(candidate, null)
+            try {
+                conn.requestMethod = "HEAD"
+                if (conn.responseCode in 200..299) {
+                    val len = conn.contentLengthLong
+                    if (len > 0) return len
+                }
+            } catch (_: Exception) {
+                // 换下一个候选
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return 0L
     }
 
     /** 下到多少比例以后，失败先重试同一个源，而不是换源。
@@ -1185,7 +1224,7 @@ object Installer {
         if (busy(app.id)) return
         put(app.id, Job.Checking)
         scope.launch {
-            val apks = apkCandidates(DirectCheck.apksOf(app.repo, tag), app)
+            val apks = apkCandidates(DirectCheck.apksOf(app.repo, tag, app), app)
             if (apks.isEmpty()) {
                 put(app.id, Job.Failed(str(R.string.err_no_apk)))
                 return@launch

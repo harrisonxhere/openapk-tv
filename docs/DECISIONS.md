@@ -3869,3 +3869,25 @@ MoonTechLab 出品的 Android TV 客户端，后端兼容 MoonTV / Helios；用�
   `mipmap-xxxhdpi/ic_launcher.webp`（192²红底白电视，原图标本身正确）。
 - `apply_overlay.py` 写 R2 URL（`/art/apps/yazan98-linkloomtv/...`）+ `artSrc=overlay`，线上 200。
   tv `5bb4751` 已推，CI 已重签线上 catalog 核验；web `sync-data` + `sync-d1`（40367 changes）已同步。
+
+## 117. 修复直查发现的新版显示体积 0.0 MB、进度卡 0%、更新日期不准（2026-12-18）
+
+用户反馈线上 1.1.11：同步后检测到更新（Aerial tv 2.32 → v2.33），详情页体积 `0.0 MB`，点更新没反应/更新不了。
+
+- 原因全在 `DirectCheck.releaseApks`：解析 GitHub `expanded_assets` HTML 时只取了链接，
+  `Apk(size = 0L)` 且不继承 `pkg/abi/sdk`。`mergeDirect` 把这个条目叠到 `UpdateIndex.effective` 后：
+  1. 详情页「体积」/「我的应用」合计都取 `pickApk(live).size` → 0.0 MB；
+  2. 下载 `total=0` → `Job.Downloading.fraction` 恒为 0 → 按钮一直「0%」，像卡死；
+  3. 缓存命中判据 `file.length() == apk.size` 永远不成立 → 每次重下；
+  4. `date` 传空串 → 退回目录旧日期（12 月 4 日）。
+- 修法：
+  - `DirectCheck.releaseAssets` 按 `<li>` 块解析每个资产：`href` + 展示体积（`3.12 MB`/`996 KB`，按 1024 进位）
+    + `relative-time datetime` 发布日期；`pkg/abi/sdk` 从同名 APK 的旧记录（目录 + 索引上一版）继承，
+    `ver/code` 不继承（留 tag 比较）。`mergeDirect` 传入解析出的日期。
+  - 网页体积是四舍五入值（3.12 MB vs 实际 3,273,085 B）：`Apk` 新增 `sizeExact: Boolean = true`，
+    直查解析的置 false。`Installer.download` 遇 `!sizeExact` 先 `resolveExactSize`（HEAD 走镜像候选）拿精确
+    `Content-Length`，取不到则只走单流（不拿近似值切 Range，避免截掉包尾）；`fetchApk` 增 `exactSize` 门控分片。
+    缓存命中在未知/近似体积时按「非空即可复用」。
+  - `installLabel` 在 `total == 0` 时不再写「0%」，复用 `set_check_dl_unknown`（「正在下载…」）。
+- 模拟器复现与验证（emulator-5556，Aerial 2.32）：直查发现 v2.33 后详情页 3.3 MB / 2026-12-18 / 脉络 v2.33 12月18日；
+  点更新 60% 进度正常、4 路 7.7s 下完（size=3196KB exact）、确认框点更新后装成 2.33（193）；「我的应用」合计 16.0 MB。

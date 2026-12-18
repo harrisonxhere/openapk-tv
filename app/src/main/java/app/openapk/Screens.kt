@@ -156,14 +156,14 @@ class FocusHandoff {
 }
 
 /**
- * 房间页的浏览状态：网格滚动位置 + 当前货架 + 当前标签。
+ * 分类页的浏览状态：网格滚动位置 + 当前货架 + 当前标签。
  *
- * 进详情页时这一整枝（`when` 里的房间分支）会从组合里移除，房间内的 `remember`
+ * 进详情页时这一整枝（`when` 里的分类分支）会从组合里移除，分类内的 `remember`
  * 全部作废 —— 返回后网格回到第一行、货架和标签也回到「全部」，用户点开第 5 行
- * 的第 3 张，回来却落回顶部。状态因此按房间各存一份放在 [MainScreen]（它始终
- * 在组合里），用房间名（group key）取，返回时原地不动。
+ * 的第 3 张，回来却落回顶部。状态因此按分类各存一份放在 [MainScreen]（它始终
+ * 在组合里），用分类名（group key）取，返回时原地不动。
  *
- * 房间是固定 13 个，每条只有一两个 LazyGridState 的引用，不做淘汰。
+ * 分类是固定 13 个，每条只有一两个 LazyGridState 的引用，不做淘汰。
  */
 class RoomMemo {
     val grid = LazyGridState()
@@ -225,7 +225,7 @@ private fun appsOfGroup(k: String): List<App> {
 
 private fun groupTotal(k: String): Int = Catalog.groupAll[k] ?: 0
 
-/** 上游原始标签维度的取数：详情页「同房间」用它，粒度比一级分类细 */
+/** 上游原始标签维度的取数：详情页「同分类」用它，粒度比一级分类细 */
 private fun appsOfRoom(k: String): List<App> {
     Catalog.indexVisible()
     return Catalog.byRoom[k].orEmpty()
@@ -275,8 +275,8 @@ fun OpenApkApp() {
     val homeList = rememberLazyListState()
     /* 「我的应用」的列表同理 */
     val mineList = rememberLazyListState()
-    /* 房间页的滚动位置与筛选状态，按房间名各存一份。房间页在进详情时会被整枝移除
-       （见上面的 `when`），返回要能落回原处，状态就不能放在房间页自己身上。
+    /* 分类页的滚动位置与筛选状态，按分类名各存一份。分类页在进详情时会被整枝移除
+       （见上面的 `when`），返回要能落回原处，状态就不能放在分类页自己身上。
        数量固定（13 个一级分类），跨会话不做持久化。 */
     val roomMemo = remember { HashMap<String, RoomMemo>() }
     fun memoOf(k: String) = roomMemo.getOrPut(k) { RoomMemo() }
@@ -462,7 +462,7 @@ fun OpenApkApp() {
                     },
                 ) {
                     /* 一级页（发现 / 分类 / 我的应用）都有顶部导航；
-                       二级页（房间 / 详情 / 搜索 / 设置 / 关于）无导航、左上返回 */
+                       二级页（分类 / 详情 / 搜索 / 设置 / 关于）无导航、左上返回 */
                     val subPage = detail != null || room != null || topic != null || about ||
                         tab == Tab.Search || tab == Tab.Settings
                     if (!subPage) TopBar(
@@ -471,7 +471,10 @@ fun OpenApkApp() {
                         onTab = { t ->
                             if (t == Tab.Search) { typing = false }
                             tab = t
-                            handoff.pending = true
+                            /* 2026-12-18 用户要求：按 OK 切换导航项后焦点留在导航栏，
+                               不要像进详情页/分类页那样自动把焦点交接去内容区第一项。
+                               不再设 handoff.pending，改成直接把焦点请求回这一项自己 */
+                            runCatching { navReq[t]?.requestFocus() }
                             if (t != Tab.Mine) lastInstalled = lastInstalled
                         },
                         requesters = navReq,
@@ -670,7 +673,7 @@ private fun BoxScope.TopBar(
             }
         }
 
-        /* 右：工具（搜索 + 设置）。搜索页里搜索钮是选中态；进了分类房间（deep）设置钮不显示 */
+        /* 右：工具（搜索 + 设置）。搜索页里搜索钮是选中态；进了分类（deep）设置钮不显示 */
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
             val onSearchTab = tab == Tab.Search && !deep
             TopIconBtn(
@@ -1185,7 +1188,7 @@ private fun IconCard(
     }
 }
 
-/** 分栏首位的「全部」卡：小字标签 + 大号总数，点进去就是这一分类的房间页。
+/** 分栏首位的「全部」卡：小字标签 + 大号总数，点进去就是这一分类的分类页。
  *  比应用卡窄一截（128 vs 236）是刻意的：它在节奏上属于「入口」而不是「内容」，
  *  宽度差一眼就能把两者分开，又仍然站在同一行里、跟着本栏主色走。
  *  不铺图，只用本栏主色的低饱和渐变打底；焦点态整张反色，与 WideCard 一致。 */
@@ -2129,7 +2132,7 @@ private fun HeroDotsInline(count: Int, active: Int) {
 
 /** 主推卡卖点：先取人工写的短句（只覆盖少数几款，见 values/hero_note_*）；
  *  没有人工稿的，用简介快照里当前语言的那一句（网站 D1 导出的，中文 ≤ 30 字，正好放进这两行）；
- *  连简介也没有才退回「房间名 · 开源免费应用」—— 整个商店都是开源免费应用，这句其实没有信息量，
+ *  连简介也没有才退回「分类名 · 开源免费应用」—— 整个商店都是开源免费应用，这句其实没有信息量，
  *  以前却是 3,500 多款应用的唯一卖点。 */
 private fun heroNote(a: App): String = when (a.id) {
     "localsend-localsend" -> str(R.string.hero_note_localsend)
@@ -2152,7 +2155,7 @@ private fun RowScope.FootDot() {
     Spacer(Modifier.width(8.dp))
 }
 
-/* ---------------- 房间页/搜索结果用的横排卡（带安装态） ---------------- */
+/* ---------------- 分类页/搜索结果用的横排卡（带安装态） ---------------- */
 @Composable
 private fun PosterCard(
     a: App,
@@ -2201,7 +2204,7 @@ private fun PosterCard(
                 StarChip(a.stars, Modifier.align(Alignment.TopEnd).padding(6.dp))
             }
             /* 名称常显（同首页 WideCard：12.5sp / SemiBold，未聚焦 C.Fg2，聚焦 C.Fg）；
-               「· 房间 · 体积」只在聚焦时补出来，静息态保持和首页一样的简洁 */
+               「· 分类 · 体积」只在聚焦时补出来，静息态保持和首页一样的简洁 */
             /* 卡宽 218，名称 + 聚焦时的「· 分类 · 体积」放一行会被截断：名称一行，
                聚焦时附加信息另起一行淡入，静息态卡片仍只有名字 */
             T(
@@ -2255,8 +2258,12 @@ private fun JobBar(job: Job?) {
 /* ---------------- 分类 ---------------- */
 @Composable
 private fun BoxScope.CatsScreen(openRoom: (String) -> Unit, handoff: FocusHandoff) {
-    val firstTile = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(140); runCatching { firstTile.requestFocus() } }
+    /* 2026-12-18 修复：这里以前自己拿 firstTile 单独起一个 LaunchedEffect(Unit) 抢焦点，
+       完全绕开了 handoff 机制——handoff 参数传进来却没用上。后果是不管 handoff.pending
+       是不是 true，只要 CatsScreen 被组合出来就无条件聚焦第一格，导致「导航栏切到分类
+       后焦点应该留在导航栏」这条需求在这个页面上完全失效（其它页面都遵守 handoff 统一调度，
+       只有这里自成一套）。改成跟其它页面一样，把第一格的 requester 换成 handoff.target，
+       交给外层那个唯一的 LaunchedEffect(handoff.pending, ...) 统一决定要不要聚焦过来。 */
 
     /* 顺序写死在 GROUP_KEYS 里（+「其它」压最后）：不按应用数排序，
        否则数据一变磁贴位置就跳，用户刚记住的位置全废。
@@ -2281,7 +2288,7 @@ private fun BoxScope.CatsScreen(openRoom: (String) -> Unit, handoff: FocusHandof
                         openRoom = openRoom,
                         weekNew = week[key] ?: 0,
                         modifier = Modifier.weight(1f).height(148.dp),
-                        requester = if (key == keys.first()) firstTile else null,
+                        requester = if (key == keys.first()) handoff.target else null,
                     )
                 }
                 repeat(5 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -2502,7 +2509,7 @@ private fun GroupTitle(key: String, count: Int) {
     }
 }
 
-/* ---------------- 房间（一级分类的详情页） ---------------- */
+/* ---------------- 分类（一级分类的详情页） ---------------- */
 @Composable
 private fun BoxScope.RoomScreen(
     room: String,
@@ -2526,7 +2533,7 @@ private fun BoxScope.RoomScreen(
             .map { (sub, list) -> sub to list.size }
             .sortedWith(compareBy({ it.first == "Unclassified" }, { -it.second }))
     }
-    /* 选中项跟着房间走：换一个分类进来回到「全部」，不要延续上一个分类的子分类 key。
+    /* 选中项跟着分类走：换一个分类进来回到「全部」，不要延续上一个分类的子分类 key。
        状态存在 [RoomMemo] 里（不是 remember），这样点进详情再返回，货架还停在原处 —— 
        否则货架一回到「全部」，列表内容变了，滚动位置也对不上。 */
     var pick by memo.pick
@@ -2537,8 +2544,8 @@ private fun BoxScope.RoomScreen(
     /* 标签（catalog.json 的 `tags`）回答「它里面有什么」，与 sub（应用类型）正交 ——
        Streaming 的 410 条里同时住着 YouTube 前端、B 站客户端和短剧聚合，光凭货架分不出来。
        清单按当前货架算：切到「直播」时，只在点播里出现的 youtube 不该继续留在面板里。
-       小房间（可见数 < 100）里筛出 3 款已是不小的子集，阈值统一放宽到 2；
-       大房间维持 3，免得长尾标签把弹层撑满。与网站 room.tsx 同一套口径。 */
+       小分类（可见数 < 100）里筛出 3 款已是不小的子集，阈值统一放宽到 2；
+       大分类维持 3，免得长尾标签把弹层撑满。与网站 room.tsx 同一套口径。 */
     val tagMin = if (scope.size >= 100) 3 else 2
     val tagCounts = remember(scope, tagMin) {
         val m = HashMap<String, Int>()
@@ -2839,7 +2846,7 @@ private fun sortLabel(sort: Int): Int = when (sort) {
 }
 
 
-/** 标签筛选弹层（房间页页头「标签」入口）。
+/** 标签筛选弹层（分类页页头「标签」入口）。
  *
  *  为什么是弹层而不是页面上的一行：网格高 592，页头 44，中间只剩 12 —— 再插一行 chips
  *  必须从网格里让出 ~44dp，正好挤掉一整排卡片（4 张）。弹层对网格零占位，遥控器上也只剩
@@ -2961,7 +2968,7 @@ private fun TagPill(
     }
 }
 
-/** 二级分类胶囊（房间页页头右端）：30 高、全圆角，文字 + 数量。
+/** 二级分类胶囊（分类页页头右端）：30 高、全圆角，文字 + 数量。
  *  三态：静息 `C.RowBg` + `C.Line` 描边；选中（当前筛选）`C.Fg` 半透明实心、不描边；
  *  聚焦整颗反色 `C.HiBg` / `C.HiFg`。和顶部导航的「选中 / 聚焦」是同一套语言。 */
 @Composable
@@ -3894,7 +3901,7 @@ private fun BlinkCaret() {
    ============================================================ */
 /**
  * 详情页两栏的共用基线：header 区（左：图标/名字/标签/简介/时间线；右：安装/事实/签名）
- * 都锁在这个高度里，后面的「横幅预览」和「同房间」就从同一条 y 起，视觉上顶部齐平。
+ * 都锁在这个高度里，后面的「横幅预览」和「同分类」就从同一条 y 起，视觉上顶部齐平。
  * 取 384 是给简介两行 + 四条时间线留足余量；两栏自然高度都小于它，多出来的是底部留白。
  */
 private val DETAIL_HEAD = 384.dp
@@ -3962,7 +3969,7 @@ private fun BoxScope.DetailScreen(
     Row(Modifier.at(0, 70).width(1152.dp).height(584.dp)) {
         /* ===== 左栏：身份 → 标签 → 简介 → 更新脉络 → 横幅预览 ===== */
         Column(Modifier.width(712.dp).fillMaxHeight()) {
-            /* 前段固定高度：右栏「同房间」要从同一条 y 开始，才能和下面横幅预览的顶部齐平 */
+            /* 前段固定高度：右栏「同分类」要从同一条 y 开始，才能和下面横幅预览的顶部齐平 */
             /* 左栏头部按内容高度排，最多 DETAIL_HEAD：只有一个版本的应用（大多数）版本脉络只有一行，
                固定 384 高会在脉络和截图之间空出约 100dp，截图条反而被压矮。现在截图条吃掉剩余高度 */
             Column(Modifier.heightIn(max = DETAIL_HEAD).padding(bottom = 18.dp)) {
@@ -4004,7 +4011,7 @@ private fun BoxScope.DetailScreen(
                 }
             }
 
-            /* 标签：房间 / 许可证 / 架构，星标与签名不再重复出现 */
+            /* 标签：分类 / 许可证 / 架构，星标与签名不再重复出现 */
             Row(
                 Modifier.padding(top = 17.dp).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -4189,7 +4196,7 @@ private fun BoxScope.DetailScreen(
             }
 
             /* 事实：去掉卡片壳，只留分隔线 + 标签/值。
-               水平内边距 10dp 与下方「同房间」标题、推荐行的内容区对齐（卡片类容器仍满宽） */
+               水平内边距 10dp 与下方「同分类」标题、推荐行的内容区对齐（卡片类容器仍满宽） */
             Column(Modifier.padding(top = 18.dp).fillMaxWidth()) {
                 Box(
                     Modifier.fillMaxWidth().padding(horizontal = 10.dp)
@@ -4264,7 +4271,7 @@ private fun BoxScope.DetailScreen(
                区块撑满基线以下的高度（与左栏横幅等长）：标题贴顶、列表贴底，
                多出来的空间自动落在标题与第一行之间，上下两端都跟横幅对齐 */
             /* 与 [moreOf] 同一口径（visible）：隐藏网络工具后，从这里点进来的 VPN 应用
-               不该显示「同房间 232 款」而下面一条都没有 */
+               不该显示「同分类 232 款」而下面一条都没有 */
             val sameCnt = remember(app.id, Prefs.filterKey) { (appsOfRoom(app.room).size - 1).coerceAtLeast(0) }
             val more = remember(app.id, Prefs.filterKey) { moreOf(app, 8) }
             /* 推荐行进页面就预取：右下角 8 张小横幅，等用户按到那里时已经解码好 */
@@ -4399,7 +4406,7 @@ private fun BoxScope.SubHead(
             T(sub, 13.sp, Modifier.padding(bottom = 3.dp), color = C.Fg3, maxLines = 1)
         }
         Spacer(Modifier.width(16.dp))
-        /* 右端插槽：房间页把货架胶囊和标签入口放这里，与标题同一行，不额外占纵向空间。
+        /* 右端插槽：分类页把货架胶囊和标签入口放这里，与标题同一行，不额外占纵向空间。
            **必须用 weight 给出「剩余宽度」的约束** —— 直接丢进 Row 的子项拿到的是整行
            1152，内容一超宽就会把左边标题挤掉、自己在右边缘被裁掉（上一版就是这样把
            「标签 28」裁成「标签 2」）。这里按剩余空间测量，内部再决定谁滚动。 */
@@ -4821,9 +4828,9 @@ private fun shortVer(v: String): String {
     return m ?: v.trim().take(14)
 }
 
-/** 同房间优先，凑满 3 个推荐 */
+/** 同分类优先，凑满 3 个推荐 */
 private fun moreOf(a: App, n: Int = 3): List<App> {
-    /* 用预先分好的房间列表：同房间直接取，不够再从全目录（按星标）补，补到 n 就停 */
+    /* 用预先分好的分类列表：同分类直接取，不够再从全目录（按星标）补，补到 n 就停 */
     val same = appsOfRoom(a.room).filter { it.id != a.id }
     if (same.size >= n) return same.take(n)
     val out = ArrayList<App>(n).apply { addAll(same) }
@@ -6735,7 +6742,9 @@ private fun vivid(base: Color, fallbackHue: Float): Color {
 @Composable
 private fun installLabel(app: App, installed: Installed?, job: Job?, compat: ApkCompat): String = when {
     job is Job.Held -> str(R.string.action_held)
-    job is Job.Downloading -> "${(job.fraction * 100).toInt()}%"
+    /* 索引 / 直查缺 size 时 total=0，fraction 恒为 0：别显示「0%」（读起来像卡死），
+       和设置页下载行同一口径，只报「正在下载…」 */
+    job is Job.Downloading -> if (job.total > 0) "${(job.fraction * 100).toInt()}%" else str(R.string.set_check_dl_unknown)
     job == Job.Checking -> str(R.string.job_checking)
     job == Job.Installing -> str(R.string.job_installing)
     /* 已经装着且不需要更新：先给「打开」，即使索引里的新版装不上也不影响用旧版 */

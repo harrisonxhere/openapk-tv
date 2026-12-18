@@ -76,6 +76,13 @@ data class Apk(
      * 例：BT 的 `BT-v0.9.44-universal-api19-22.apk`（API 19–22 专用）。
      */
     val maxSdk: Int = 0,
+    /**
+     * [size] 是否精确到字节。目录 / 服务端索引里的体积来自 APK 实物（精确）；
+     * 直查解析 GitHub 网页只能拿到两位小数的展示值（`3.12 MB`），置 false。
+     * 近似值不能拿来切 Range 分片（差几百字节就会截掉包尾）或判缓存完整，
+     * 下载前由 Installer 用 HEAD 取真实 Content-Length。
+     */
+    val sizeExact: Boolean = true,
 )
 data class Release(val tag: String, val date: String)
 

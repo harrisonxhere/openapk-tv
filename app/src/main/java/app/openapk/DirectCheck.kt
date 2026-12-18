@@ -125,7 +125,7 @@ object DirectCheck {
                     if (p.tag == null) { failed++; continue }
                     cache[p.repo.lowercase()] = p.tag.let { Entry(now, it) }
                     val a = byRepo[p.repo] ?: continue
-                    if (p.newApks != null && UpdateIndex.mergeDirect(a.id, p.tag.orEmpty(), "", p.newApks)) found++
+                    if (p.newApks != null && UpdateIndex.mergeDirect(a.id, p.tag.orEmpty(), p.date, p.newApks)) found++
                 }
                 saveCache()
                 Result(probes.size, found, failed)
@@ -136,8 +136,11 @@ object DirectCheck {
         return r
     }
 
-    /** 一个仓库的探测结果。[tag]==null 表示网络失败；[newApks]!=null 表示发现新版本待合并 */
-    private class Probe(val repo: String, val tag: String?, val newApks: List<Apk>?)
+    /**
+     * 一个仓库的探测结果。[tag]==null 表示网络失败；[newApks]!=null 表示发现新版本待合并。
+     * [date] 是 Release 发布日期（`yyyy-MM-dd`），取不到为空串
+     */
+    private class Probe(val repo: String, val tag: String?, val newApks: List<Apk>?, val date: String = "")
 
     /**
      * 纯网络探测：拿 tag → 比当前版本 → 只有真的更新才去拉 APK 链接。
@@ -148,14 +151,22 @@ object DirectCheck {
            libretro's buildbot): the GitHub release only carries source, so both the tag
            and the APK list come from the buildbot directory instead. */
         val feed = a.apkFeed?.takeIf { it.isNotBlank() }
-        val (tag, apks) = if (feed != null) {
+        val tag: String
+        val apks: List<Apk>
+        val date: String
+        if (feed != null) {
             val t = feedTag(feed)
             if (t.isNullOrBlank()) return Probe(repo, null, null)
-            t to feedApks(feed, t, a.apks)
+            tag = t
+            apks = feedApks(feed, t, a.apks)
+            date = ""
         } else {
             val t = latestTag(repo)
             if (t.isNullOrBlank()) return Probe(repo, null, null)
-            t to releaseApks(repo, t)
+            val rel = releaseAssets(repo, t, a, UpdateIndex.latest[a.id]?.apks.orEmpty())
+            tag = t
+            apks = rel.apks
+            date = rel.date
         }
         /* Never overwrite an index entry that is already at or beyond this version:
            the index carries pkg/ver/code metadata, so its package selection is more
@@ -164,7 +175,7 @@ object DirectCheck {
         val stale = (inIndex == null || UpdateIndex.isNewer(tag, inIndex)) &&
             UpdateIndex.isNewer(tag, a.version)
         if (!stale) Probe(repo, tag, null)
-        else Probe(repo, tag, apks.takeIf { it.isNotEmpty() })
+        else Probe(repo, tag, apks.takeIf { it.isNotEmpty() }, date)
     } catch (_: Exception) {
         Probe(repo, null, null)
     }
@@ -318,27 +329,94 @@ object DirectCheck {
             .replace(Regex("\n{3,}"), "\n\n").trim()
     }
 
-    /** 详情页「安装历史版本」用：取任意一个 tag 的 APK 列表（走镜像候选，IO 线程） */
-    suspend fun apksOf(repo: String, tag: String): List<Apk> =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { releaseApks(repo, tag) }.getOrDefault(emptyList()) }
+    /** 一个 Release 的资产信息：发布日期（`yyyy-MM-dd`，取不到为空串）+ APK 列表。 */
+    private class ReleaseAssets(val date: String, val apks: List<Apk>)
 
-    /** 这个 Release 的 APK 资源。expanded_assets 是 GitHub 网页异步加载的几 KB 片段。 */
-    private fun releaseApks(repo: String, tag: String): List<Apk> {
+    /** 详情页「安装历史版本」用：取任意一个 tag 的 APK 列表（走镜像候选，IO 线程） */
+    suspend fun apksOf(repo: String, tag: String, app: App? = null): List<Apk> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { releaseAssets(repo, tag, app, emptyList()).apks }.getOrDefault(emptyList())
+        }
+
+    /**
+     * 这个 Release 的 APK 资源与日期。expanded_assets 是 GitHub 网页异步加载的几 KB 片段。
+     *
+     * 体积必须从片段里解析（`3.12 MB` / `996 KB`，按 1024 进位）：
+     *   以前写死 `size = 0L`，只靠直查发现的新版在详情页显示「0.0 MB」、「我的应用」合计 0.0 MB，
+     *   下载进度按 0/0 永远停在 0%，连缓存命中判断（文件长度 == size）都失效、每次都重下。
+     * 包名 / ABI / minSdk 从同名 APK 的旧记录（目录 + 索引里上一版）继承 —— 文件名跨版本稳定；
+     * ver/code 不继承（那是上一版的数字），留给 UpdateIndex 退回 tag / 目录 versionCode 比较。
+     */
+    private fun releaseAssets(repo: String, tag: String, app: App?, prev: List<Apk>): ReleaseAssets {
         val target = "$GITHUB/$repo/releases/expanded_assets/$tag"
-        val html = fetchHtml(target) ?: return emptyList()
+        val html = fetchHtml(target) ?: return ReleaseAssets("", emptyList())
+        val refs = HashMap<String, Apk>()
+        app?.apks?.forEach { refs[it.name] = it }
+        /* 索引里上一版的记录比目录新（多包 Release 的 pkg 标注常在这里），后写覆盖 */
+        prev.forEach { refs[it.name] = it }
 
         val out = LinkedHashMap<String, Apk>()
-        val href = Regex("href=\"/[^\"]+/releases/download/[^\"]+?\\.apk\"")
-        for (m in href.findAll(html)) {
-            var path = m.value.substringAfter('"').substringBefore('"')
-            /* 中转返回的是 /gh/https://github.com/... 形式时，去掉 /gh/ 前缀 */
-            if (path.startsWith("/gh/")) path = path.substring(4)
+        var date = ""
+        val linkRe = Regex("href=\"/[^\"]+/releases/download/[^\"]+?\\.apk\"")
+        val blocks = Regex("<li\\b[^>]*>(.*?)</li>", RegexOption.DOT_MATCHES_ALL).findAll(html)
+        for (b in blocks) {
+            val chunk = b.groupValues[1]
+            val m = linkRe.find(chunk) ?: continue
+            val path = m.value.substringAfter('"').substringBefore('"')
             val name = path.substringAfterLast('/')
-            if (name.isBlank()) continue
-            val url = if (path.startsWith("http")) path else GITHUB + path
-            out.putIfAbsent(name, Apk(name = name, abi = abiOf(name), url = url, size = 0L))
+            if (!name.endsWith(".apk", ignoreCase = true)) continue
+            val url = resolveDownloadUrl(path)
+            if (date.isEmpty()) {
+                date = Regex("datetime=\"(\\d{4}-\\d{2}-\\d{2})").find(chunk)?.groupValues?.get(1).orEmpty()
+            }
+            val ref = refs[name]
+            out.putIfAbsent(
+                name,
+                Apk(
+                    name = name,
+                    abi = ref?.abi ?: abiOf(name),
+                    url = url,
+                    size = parseAssetSize(chunk),
+                    pkg = ref?.pkg,
+                    ver = null,
+                    code = 0L,
+                    sdk = ref?.sdk ?: 0,
+                    /* 网页上的 `3.12 MB` 是四舍五入的展示值，不是精确字节数 */
+                    sizeExact = false,
+                ),
+            )
         }
-        return out.values.toList()
+        /* 页面结构变了（找不到 <li> 块）时退回整页抓链接：体积留 0，UI 显示「正在下载…」
+           而不是「0%」，链接和安装不受影响 */
+        if (out.isEmpty()) {
+            for (m in linkRe.findAll(html)) {
+                val path = m.value.substringAfter('"').substringBefore('"')
+                val name = path.substringAfterLast('/')
+                if (name.isBlank()) continue
+                out.putIfAbsent(name, Apk(name = name, abi = abiOf(name), url = resolveDownloadUrl(path), size = 0L))
+            }
+        }
+        return ReleaseAssets(date, out.values.toList())
+    }
+
+    /** 中转返回的是 /gh/https://github.com/... 形式时，去掉 /gh/ 前缀；相对路径补回 github.com */
+    private fun resolveDownloadUrl(path: String): String {
+        var p = path
+        if (p.startsWith("/gh/")) p = p.substring(4)
+        return if (p.startsWith("http")) p else GITHUB + p
+    }
+
+    /** GitHub expanded_assets 里的体积（`3.12 MB` / `996 KB` / `512 B`），按 1024 进位换算成字节 */
+    private fun parseAssetSize(chunk: String): Long {
+        val raw = Regex(">\\s*([\\d.,]+)\\s*(GB|MB|KB|B)\\s*<").find(chunk) ?: return 0L
+        val v = raw.groupValues[1].replace(",", "").toDoubleOrNull() ?: return 0L
+        val mul = when (raw.groupValues[2]) {
+            "GB" -> 1024.0 * 1024 * 1024
+            "MB" -> 1024.0 * 1024
+            "KB" -> 1024.0
+            else -> 1.0
+        }
+        return (v * mul).toLong()
     }
 
     /** 走镜像候选取一段 HTML；全部失败返回 null */
