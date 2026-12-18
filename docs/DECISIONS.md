@@ -3911,3 +3911,23 @@ MoonTechLab 出品的 Android TV 客户端，后端兼容 MoonTV / Helios；用�
 
 仍偏紧（预计 ~90k/天）：`/gh` raw 图 ~35k 需要 TV 发版调整镜像顺序或改 catalog 图源才能降；
 若仍贴上限，下一步把 `/img` 改成 jsDelivr 优先或做 TV 端削减。
+
+## 119. 自托管配图改走 R2 自定义域 art.openapktv.com（不经 Worker）（2026-12-19）
+
+用户选方案 A（配图直出）并「改完直接发新版 App」。
+
+- R2 bucket `openapk-art` 绑定自定义域 `art.openapktv.com`（zone 059694c679223101d9939d0acf0d1e75）：
+  `wrangler r2 bucket domain add openapk-art --domain art.openapktv.com --zone-id ... -y`。
+  ownership/ssl 先 pending，几分钟后 active。实测 `GET https://art.openapktv.com/apps/81199000-guoduo-tv/banner.png`
+  → 200 `image/png`，CF 给 `Cache-Control: max-age=14400`（4h；比旧 Worker `/art` 的 30 天短，修图时效更好）。
+  直出不经 Worker，不占每日请求额度（12-18 `/art` 约 28.1k/天，占当日 ~18%）。
+- 常量：tv tools `r2_art.py BASE`、`apply_overlay.py BASE`、`fetch_art.py SELF_ART` 改
+  `https://art.openapktv.com/...`（保留 `LEGACY_SELF_ART` 识别历史条目），`probe_icon_dims.py ART_RE`
+  兼容新旧域；web `Img.tsx` 的 `ownArt` 加新域（在干净 worktree 基于 origin/main 提交，避开本地 WIP）。
+- 数据：`assets/catalog.json` 1008 处、`data/art-cache.json` 960 处、web `data/catalog.json` 1008 处
+  纯字节替换（保持紧凑单行 JSON）；本地 `openapk-tv/data/catalog.json` 副本同样替换。
+- D1：`sync-d1.mjs --src ../openapk-tv` 写入 1007 条新域 media（首次 import API 超时，重试成功）。
+  `source=human` 的 overlay 旧行残留 40 条，与 `source=catalog` 新行撞 `UNIQUE(app_id,url)`；
+  删已有新域对应行的旧行 39 条 + 旧 `kifranei-halcyon-banner.png` 1 条，终态旧域 0 / 新域 1007。
+- Worker `/art/*` 路由保留兼容旧客户端。线上 signed catalog 核验 `new_domain 1008 / old_domain 0`；
+  web 已部署（worker `modified_on` 17:02Z）。
