@@ -3812,3 +3812,25 @@ MoonTechLab 出品的 Android TV 客户端，后端兼容 MoonTV / Helios；用�
 - 旧名检索不受影响：TV `matches()` 搜索范围含 repo（`justshivv/Opentune`），搜「opentune」仍命中。
 - tv `eb0ed30` 已推（rebase 冲突取远端 chore 版后只 patch `justshivv-opentune`）；CI 已重签（线上核验
   name NepTune / 1.2.0 / 48 / NepTune-TV-v1.2.0.apk / R2 配图）；web `sync-data` + `sync-d1 --src`（changes 40398）。
+
+## 114. 看电视（lizi94/watch-tv）v6.7.8 改独立包名 com.watchtv.tv（2026-12-18）
+
+用户告知上游已改包名，现在可以收录（此前因 `com.fongmi.android.tv` 与 FongMi TV / WebHTV 同包名冲突，
+目录里带了「同包名只能装一个」的警告）。
+
+- 上游 6.7.6 起 `applicationId` 由 `com.fongmi.android.tv` 改为 **`com.watchtv.tv`**（四个变体统一），
+  namespace 仍保留 `com.fongmi.android.tv`；从旧版不能覆盖安装，需先备份/卸载。
+- 最新**标准电视版**为 `v6.7.8-leanback`（2026-12-17，6.7.9 只有 home/guard 两个自启变体）。
+  实包核验：`leanback-arm64_v8a.apk` 94,196,524 B / `leanback-armeabi_v7a.apk` 81,138,784 B；
+  包名 `com.watchtv.tv`、versionCode **678** / versionName **6.7.8**、minSdk 24 / target 37；
+  签名 SHA-256 `513285ed…` 未变；arm64 sha256 `e991a9d8…`、v7a `08d66fa6…`，64KB 全零块 0；
+  leanback-launchable-activity 仍在（`com.fongmi.android.tv.ui.activity.HomeActivity`，类名随 namespace）。
+- catalog：`package` 改 `com.watchtv.tv`；versionCode 674→678、versionName 6.7.4→6.7.8、
+  version `v6.7.8-leanback`、date 2026-12-17、stars 29→55；apks 换两包新地址；releases 头加
+  `v6.7.8-leanback`、`v6.7.6-leanback`。note/desc 重写：删掉与 FongMi TV / WebHTV 同包名互斥，
+  改为「6.7.6 起独立包名可与原版共存」，并写明旧版不能覆盖、需备份导出/恢复；同仓库四变体仍同包名互斥。
+- 13 语简介同步去掉「same package / 同包名互斥」，改为独立包名可与原版共存（web `db/summaries.json`）；
+  `src_hash` 更新为新 note 的 `cdb0d0fbfc9228df`。
+- 发布：tv `004c42e` 已推（rebase 冲突取远端 chore 版后只 patch 本条目），CI 已重签，线上核验
+  `com.watchtv.tv` / 6.7.8 / 678 / 新两包；web `319c279` 已推并部署，D1 `sync-d1 --src` + `gen-summary --sql`
+  写回（app package/version 已更新，zh/en ai 行已更新）；简介快照 `280f0546fee3`（修改 1 条）与内置中文已刷新。

@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": "c4727a18382e",
-  "generated": "2026-12-17T14:09:26.551Z",
+  "revision": "280f0546fee3",
+  "generated": "2026-12-18T07:06:27.236Z",
   "apps": {
     "0991remanon-termos": "电视上的终端模拟器",
     "0mamiis-lanettirr": "自托管 48 语言点播聚合：Nuvio/CloudStream/Stremio，ffprobe 校验与快速搜索",
@@ -1533,7 +1533,7 @@
     "livingwithhippos-unchained-android": "配合 Real-Debrid 使用的影视客户端",
     "lixiaoleo123-malim": "基于 Tauri 的语言学习应用。",
     "lizhenghe-chen-bunnychen-dailycost": "记录日耗与消费的本地账本",
-    "lizi94-watch-tv": "基于 FongMi/TV 的适老化「看电视」：大字大按钮、遥控器少按键，需自备配置源；与 FongMi TV 同包名互斥",
+    "lizi94-watch-tv": "基于 FongMi/TV 的适老化「看电视」：大字大按钮、遥控器少按键，需自备配置源；独立包名，可与原版共存",
     "lizongying-my-tv": "装好就能看直播的电视直播软件",
     "lizongying-my-tv-0": "我的電視·〇 電視視頻播放軟件，可以自定義視頻源",
     "lizongying-my-tv-1": "我的電視·一 電視視頻播放軟件，支持播放網頁視頻",
