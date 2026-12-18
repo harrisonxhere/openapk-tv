@@ -12,10 +12,10 @@ Google Play 上的电视应用，只有愿意上架的那些。很多好用的�
 
 ## 下载
 
-最新版本：[**v1.1.11**](https://github.com/harrisonxhere/openapk-tv/releases/latest) — 4.0 MB，最低 Android 9（API 28），支持 armeabi-v7a / arm64-v8a / x86。
+最新版本：[**v1.1.12**](https://github.com/harrisonxhere/openapk-tv/releases/latest) — 4.0 MB，最低 Android 9（API 28），支持 armeabi-v7a / arm64-v8a / x86。
 
 ```bash
-adb install -r openapk-tv-1.1.11.apk
+adb install -r openapk-tv-1.1.12.apk
 ```
 
 包里不带 `testOnly`，电视上用 U 盘或文件管理器直接装即可。每个 Release 页都附 SHA256 供校验。
@@ -25,7 +25,7 @@ adb install -r openapk-tv-1.1.11.apk
 
 ```bash
 adb uninstall app.tvhub
-adb install openapk-tv-1.1.11.apk
+adb install openapk-tv-1.1.12.apk
 ```
 
 如果你装的是 1.0.8 / 1.0.9，也可以直接在设置里点「检查更新」：它会下载完并自动拉起系统安装器，
