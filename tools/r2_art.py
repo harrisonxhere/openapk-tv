@@ -1,15 +1,16 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""自托管配图同步到 Cloudflare R2（bucket: openapk-art），公开地址 https://openapktv.com/art/<key>。
+"""自托管配图同步到 Cloudflare R2（bucket: openapk-art），公开地址 https://art.openapktv.com/<key>（R2 自定义域直出，不经 Worker）。
 
 背景：
     目录里 art 指向我们自己找/渲染的图，以前放在 openapk-tv 仓库里走 raw.githubusercontent.com。
     国内访问 raw 经常超时/被墙，仓库也被 16MB 配图拖大。现在统一放 R2：
-        data/art/<file>              -> <file>                    -> /art/<file>
-        art/apps/<id>/<file>         -> apps/<id>/<file>          -> /art/apps/<id>/<file>
-        art/source/<file>            -> source/<file>             -> /art/source/<file>
-        docs/screenshots/<path>      -> screenshots/<path>        -> /art/screenshots/<path>
-    Worker 的 /art/* 路由直接读 R2（见 openapk-web/workers/app.ts）。
+        data/art/<file>              -> <file>                    -> art.openapktv.com/<file>
+        art/apps/<id>/<file>         -> apps/<id>/<file>          -> art.openapktv.com/apps/<id>/<file>
+        art/source/<file>            -> source/<file>             -> art.openapktv.com/source/<file>
+        docs/screenshots/<path>      -> screenshots/<path>        -> art.openapktv.com/screenshots/<path>
+    2026-12-19 起走 R2 自定义域 art.openapktv.com 直出（不经 Worker，不占请求额度）；
+    旧 Worker 路由 /art/* 仍保留兼容旧客户端。
 
 用法：
     python tools/r2_art.py --all                 # 把上面目录里的本地文件全部上传
@@ -31,7 +32,7 @@ import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUCKET = "openapk-art"
-BASE = "https://openapktv.com/art/"
+BASE = "https://art.openapktv.com/"
 WRANGLER = os.path.join(os.path.dirname(ROOT), "openapk-web", "node_modules", "wrangler", "bin", "wrangler.js")
 
 PREFIX_MAP = (

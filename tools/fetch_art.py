@@ -814,7 +814,8 @@ def load_cache():
         return {}
 
 
-SELF_ART = "https://openapktv.com/art/%s"   # R2 bucket openapk-art，见 tools/r2_art.py
+SELF_ART = "https://art.openapktv.com/%s"   # R2 bucket openapk-art 自定义域，见 tools/r2_art.py
+LEGACY_SELF_ART = "https://openapktv.com/art/"   # 旧 Worker /art/* 地址，仅用于识别历史条目
 
 
 def upload_self_hosted(path, name):
@@ -888,7 +889,7 @@ def detect_banner_mode(ids=None, write=False, token="", limit=0, top=0, dry_run=
         raster = pick_banner(entries, allow_feature=True)
         cur = (a.get("art") or {}).get("banner") or ""
         name = a["id"] + "-banner.png"
-        self_hosted = cur.startswith(SELF_ART % "") or "/data/art/" in cur
+        self_hosted = cur.startswith(SELF_ART % "") or cur.startswith(LEGACY_SELF_ART) or "/data/art/" in cur
         info = {"vec": len(vec), "raster": raster, "cur": cur, "name": name,
                 "self_hosted": self_hosted}
         if not (write and vec and (force or not self_hosted)):

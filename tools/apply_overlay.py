@@ -40,8 +40,8 @@ ART_DIR = os.path.join(ROOT, "art", "apps")
 
 REPO = "harrisonxhere/openapk-tv"
 BRANCH = "main"
-# 人工补图存 R2 bucket openapk-art，公开地址 /art/apps/<id>/<file>（见 tools/r2_art.py）
-BASE = "https://openapktv.com/art/apps"
+# 人工补图存 R2 bucket openapk-art，公开地址 https://art.openapktv.com/apps/<id>/<file>（见 tools/r2_art.py）
+BASE = "https://art.openapktv.com/apps"
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
 

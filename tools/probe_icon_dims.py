@@ -3,7 +3,7 @@
 """探测 catalog 里 art.icon 的真实宽高，找出矩形（非 1:1）图标。
 
 只读图片头 2KB（Range: 0-2047），不下载整图；raw.githubusercontent 走本地代理
-（OPENAPK_RAW_PROXY，默认 http://127.0.0.1:10808），自托管 openapktv.com/art 走直连。
+（OPENAPK_RAW_PROXY，默认 http://127.0.0.1:10808），自托管 art.openapktv.com 走直连。
 
 结果写 .tmp/icon-dims/results.jsonl（每行一条），断点续跑（按 id 去重，保留最后一次）。
 
@@ -33,7 +33,7 @@ PROXY = os.environ.get("OPENAPK_RAW_PROXY", "http://127.0.0.1:10808")
 UA = "OpenAPK-Index/1.1 (dims probe; +https://openapktv.com)"
 
 RAW_RE = re.compile(r"raw\.githubusercontent\.com/[^/]+/[^/]+/[^/]+/(.+)$")
-ART_RE = re.compile(r"openapktv\.com/art/(.+)$")
+ART_RE = re.compile(r"(?:https://art\.openapktv\.com/|openapktv\.com/art/)(.+)$")
 
 
 def dims_from_head(b):
