@@ -3891,3 +3891,23 @@ MoonTechLab 出品的 Android TV 客户端，后端兼容 MoonTV / Helios；用�
   - `installLabel` 在 `total == 0` 时不再写「0%」，复用 `set_check_dl_unknown`（「正在下载…」）。
 - 模拟器复现与验证（emulator-5556，Aerial 2.32）：直查发现 v2.33 后详情页 3.3 MB / 2026-12-18 / 脉络 v2.33 12月18日；
   点更新 60% 进度正常、4 路 7.7s 下完（size=3196KB exact）、确认框点更新后装成 2.33（193）；「我的应用」合计 16.0 MB。
+
+## 118. 请求削减应对 Workers Free 10 万/天限额（2026-12-19）
+
+线上 openapktv.com 全站 429 Error 1027：免费版每日 10 万请求用尽（UTC 00:00 / 北京 08:00 重置）。
+12-18 UTC 用量约 12.4 万（`workersInvocationsAdaptive`，16h），按路径 `httpRequestsAdaptiveGroups`
+对账：`/gh` 约 64%（TV 端经自建 relay 拉 raw 图 35k/16h、APK 下载 github 302 10.9k + release-assets 10k）、
+`/art` 约 18%、`/img` 约 15%、`/__manifest` 约 2.4%。注意 `/assets` 走 Static Assets 不占额度；
+统计里 `GET 504`（Cache API miss）与 `PUT 204`（cache.put）是伪请求，不能当真实 504 计数。
+
+用户选择「只做请求削减，等自动恢复」，web 仓库提交 `7b964f1`（在干净 worktree 做，避开本地
+19 个未提交的界面细化 WIP）：
+- `workers/relay.ts`：GitHub releases/download 的 302 改为 Worker 内部跟掉（最多 2 跳，同 host 白名单），
+  TV 端每个 Range 分片少一跳请求（约省 1.1 万/天）；Node 直调实测 gz/APK Range 直接 206。
+- `AppCard.tsx`：横幅/图标模糊衬底的 `w` 改成与主图相同 → `/img` URL 一致，浏览器只发一次请求。
+- `react-router.config.ts`：`routeDiscovery: { mode: "initial" }`，不再请求 `/__manifest`（约 4.5k/天）。
+- `workers/app.ts`：`ART_CACHE` 改 `private, max-age=2592000, immutable`（减少回访重复拉图；
+  代价是原地替换的修图回访用户要等缓存过期）。
+
+仍偏紧（预计 ~90k/天）：`/gh` raw 图 ~35k 需要 TV 发版调整镜像顺序或改 catalog 图源才能降；
+若仍贴上限，下一步把 `/img` 改成 jsDelivr 优先或做 TV 端削减。
