@@ -3834,3 +3834,25 @@ MoonTechLab 出品的 Android TV 客户端，后端兼容 MoonTV / Helios；用�
 - 发布：tv `004c42e` 已推（rebase 冲突取远端 chore 版后只 patch 本条目），CI 已重签，线上核验
   `com.watchtv.tv` / 6.7.8 / 678 / 新两包；web `319c279` 已推并部署，D1 `sync-d1 --src` + `gen-summary --sql`
   写回（app package/version 已更新，zh/en ai 行已更新）；简介快照 `280f0546fee3`（修改 1 条）与内置中文已刷新。
+
+## 115. 收录果多TV（81199000/GuoDuo-TV）（2026-12-18）
+
+用户发来 `https://github.com/81199000/GuoDuo-TV`，按新增应用流程收录。此前目录无该应用。
+
+- 实包 `guoduo-tv-0.9.2.apk`（v0.9.2，2026-12-18）9,471,204 B；包名 `me.rrmm.guoduo.tv`、
+  versionCode **145** / versionName **0.9.2**、label **果多TV**、minSdk 23 / target 28 / compile 35；
+  native-code arm64-v8a + armeabi-v7a（单包 `any`）；`leanback-launchable-activity`
+  `ink.pengfei.lvguo.ui.StartupActivity` + banner；签名 SHA-256 `a2db49ac…`（CN=GuoDuo TV）；
+  APK sha256 `0de2ff96…`，64KB 全零块 0。GPL-3.0，35 星。
+- 定位：红果短剧第三方电视 / 投影仪客户端（基于 Amor5207/lvguo-tv、lvguo-core），Java + Media3，
+  遥控器刷剧、扫码手机遥控、与手机版同步进度；片源红果为主 + 西饭 / 河马免费剧集；
+  需用红果 App 扫码或手机号验证码登录。分类 Streaming / video；tags `short-drama, hongguo, remote`。
+- 配图 overlay `art/apps/81199000-guoduo-tv/`：`banner.png` 640×360（官方 `tv_banner.png` 320×180
+  2× LANCZOS + 轻锐化）、`icon.png` 192²（官方 512² 渐变 Uo 标）、`shot-1..4.jpg` =
+  `docs/screenshots/guoduo/` 的 tv-home / tv-xifan-row / tv-player-menu / tv-ambient（1280×720）。
+  **跳过 tv-phone-remote 与 tv-search**（两张都含二维码，按 2026-12-17 配图禁二维码规则）；
+  tv-update 是 0.6.3 旧版弹窗也跳过。R2 同步成功，6 个 URL 线上 200。
+- 13 语简介按「遥控刷剧、扫码遥控、手机版同步」写，`model=editor-manual`、`src_hash=d71a19b6add0afc5`；
+  web `4a96f1b` 已推部署；D1 `sync-d1 --src`（changes 40497）+ `gen-summary --sql` 写回；
+  tv `4043b2d` 已推，CI 已重签，线上核验 3772 条含果多TV / 0.9.2 / 145 / R2 配图。
+  简介快照 revision `ad0bc88f10e2`（新增 1 条）已刷新。

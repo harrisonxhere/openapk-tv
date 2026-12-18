@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": "280f0546fee3",
-  "generated": "2026-12-18T07:06:27.236Z",
+  "revision": "ad0bc88f10e2",
+  "generated": "2026-12-18T07:39:20.859Z",
   "apps": {
     "0991remanon-termos": "电视上的终端模拟器",
     "0mamiis-lanettirr": "自托管 48 语言点播聚合：Nuvio/CloudStream/Stremio，ffprobe 校验与快速搜索",
@@ -36,6 +36,7 @@
     "736368217-tvboxos-car-2880": "TVBoxOS 车载版，适配 17.3 英寸 2880x1620 车机：内置返回键、音效和视频增强（上游项目：q215613905/TVBoxOS）",
     "7788dev-pandatv": "免费开源影视客户端，支持全端实时弹幕与电视自定义 TVBox 路线，覆盖手机、平板与电视。",
     "80avin-pulse-rs": "本地优先、隐私优先的订阅阅读器。",
+    "81199000-guoduo-tv": "红果短剧第三方电视客户端：遥控器刷剧、手机扫码当遥控器，可与手机版同步进度",
     "93pd9s8jt-atba": "播放 TorBox 里的影视资源",
     "a-chacon-chaski-app": "更安静的网页阅读器",
     "a1b2d56-plonker": "现代 YouTube Music 客户端，Material You 主题与液态玻璃质感",
