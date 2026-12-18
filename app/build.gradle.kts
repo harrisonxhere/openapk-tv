@@ -50,6 +50,9 @@ android {
         buildConfigField("String", "CATALOG_INDEX_URL", "\"$catalogIndexUrl\"")
         buildConfigField("String", "CATALOG_PUBKEY", "\"$catalogPubKey\"")
         buildConfigField("int", "LANE_OVERRIDE", "$laneOverride")
+        /* 目录里 OpenAPK TV 自己的包名（release 包名）。debug 构建加了 `.debug` 后缀，
+           占位不改，客户端仍按它识别「目录末条是自己」并隐藏，见 Data.kt isSelf。 */
+        buildConfigField("String", "SELF_CATALOG_PKG", "\"app.openapk\"")
     }
 
     signingConfigs {
@@ -64,6 +67,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            /* 包名带 .debug，可与正式版同装一台设备、互不覆盖；数据/缓存本来就是分包的。
+               版本名带 -debug 方便关于页区分，比较版本时只取数字前缀，不影响自更新判断。 */
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -88,4 +97,8 @@ dependencies {
     implementation("androidx.tv:tv-material:1.1.0")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    /* Baseline Profile 安装器：把 src/main/baseline-prof.txt 里列出的热点方法在安装时 / 首次启动后预编译（AOT），
+       电视盒子 CPU 弱，Compose 首次启动和第一次滚动的 JIT 卡顿能明显减少。
+       没有它，baseline-prof.txt 只在 Play 商店安装时生效；侧载 APK（本项目的主要分发方式）必须靠它 */
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 }

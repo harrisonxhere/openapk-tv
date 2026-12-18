@@ -35,6 +35,8 @@ import java.util.Locale
 object Mirror {
     private const val GITHUB = "https://github.com/"
     private const val RAW = "https://raw.githubusercontent.com/"
+    /** Git LFS 文件的真实地址（raw 那边只给一段指针文本，见 Images.download 的 LFS 兜底） */
+    private const val MEDIA = "https://media.githubusercontent.com/"
     /** 自建 GitHub 中转，挂在本项目网站域名下（web 项目 workers/relay.ts 的 /gh/ 前缀）。
      *  走 Cloudflare 自有域名，不依赖公共代理的运营状态；转发 Range / gzip 原样字节，
      *  已实测 APK 206 分片与 catalog.json.gz 验签均正常。放在首位优先用。 */
@@ -74,7 +76,7 @@ object Mirror {
         "https://gh-proxy.com/",
     )
 
-    private fun githubHosted(url: String) = url.startsWith(GITHUB) || url.startsWith(RAW)
+    private fun githubHosted(url: String) = url.startsWith(GITHUB) || url.startsWith(RAW) || url.startsWith(MEDIA)
 
     /**
      * 系统语言。**不能用 `Locale.getDefault()`**：`L.apply()` 会把进程默认 Locale 改成 App 选择的

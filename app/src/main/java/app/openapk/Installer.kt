@@ -211,6 +211,18 @@ object Installer {
         private set
 
     /** 所有对 [jobs] 的写入都走这里，顺带同步 [active]。 */
+    /* 下载进度限频：每收到一块数据就 put 一次，所有读进度的界面都跟着重组（一秒几十次）。
+       现在同一任务最多每 250 ms 推一次，下载完（done == total）那一下总是推出去 */
+    private val lastProgressAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun progress(id: String, done: Long, total: Long) {
+        val now = android.os.SystemClock.uptimeMillis()
+        val last = lastProgressAt[id] ?: 0L
+        if (done < total && now - last < 250) return
+        lastProgressAt[id] = now
+        put(id, Job.Downloading(done, total))
+    }
+
     private fun put(id: String, job: Job?) {
         if (job == null) jobs.remove(id) else jobs[id] = job
         /* 离开安装态就别再等包安装广播了，否则旧任务会一直占着 busy() */
@@ -230,10 +242,11 @@ object Installer {
     /**
      * @param force 用户看过「签名不同」的说明、选了「仍然尝试」：跳过签名预检，交给系统拒绝并回显原文
      */
-    fun start(ctx: Context, requested: App, force: Boolean = false) {
+    fun start(ctx: Context, requested: App, force: Boolean = false, pinned: Boolean = false) {
         /* 装哪个包以更新索引为准：catalog 里的 apks 是打包那天的，
-           索引里才有最新 Release 的下载地址。没配置索引 / 没更新时原样返回。 */
-        val app = UpdateIndex.effective(requested)
+           索引里才有最新 Release 的下载地址。没配置索引 / 没更新时原样返回。
+           pinned = 用户指定了版本（安装历史版本）：原样装，别被索引换回最新版 */
+        val app = if (pinned) requested else UpdateIndex.effective(requested)
         val appCtx = ctx.applicationContext
         if (busy(app.id)) return
         /* 安装前预检：架构 / 最低系统装不上的，连安装权限都不要问，更不要下几十 MB。
@@ -288,7 +301,7 @@ object Installer {
         put(app.id, Job.Downloading(0, apk.size))
         val task = scope.launch {
             try {
-                download(appCtx, apk, file, token) { done, total -> put(app.id, Job.Downloading(done, total)) }
+                download(appCtx, apk, file, token) { done, total -> progress(app.id, done, total) }
                 put(app.id, Job.Checking)
                 /* force 只在用户看过「签名不同」的说明、主动选「仍然尝试」时传 true：
                    预检已经给过结论，再挡一次就变成死循环，交给系统去拒绝并回显原文。 */
@@ -337,7 +350,7 @@ object Installer {
         put(SELF_ID, Job.Downloading(0, apk.size))
         val task = scope.launch {
             try {
-                download(appCtx, apk, file, token) { d, t -> put(SELF_ID, Job.Downloading(d, t)) }
+                download(appCtx, apk, file, token) { d, t -> progress(SELF_ID, d, t) }
                 /* 换过包名的新版本装不进来：安装会话是按**当前**包名开的，而 APK 里写的是
                    新包名，系统会在 commit 之后异步回 INSTALL_FAILED_INVALID_APK
                    「specified package app.xxx does not match…」，用户只看到一串原文。
@@ -1045,6 +1058,13 @@ object Installer {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(pkg)
             setSize(file.length())
+            /* 静默更新（Android 12+，设置里的开关）：告诉系统「这次不需要用户确认」。
+               只有满足系统条件时才真的免确认：本应用是这个包的安装来源、是更新而不是首次安装、
+               目标 API 够新。不满足时系统照旧回 STATUS_PENDING_USER_ACTION，
+               InstallResultReceiver 会把确认框弹出来，所以这个标记只会「少弹」，不会让安装卡住。 */
+            if (Build.VERSION.SDK_INT >= 31 && Prefs.silentUpdate) {
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
         }
         val sessionId = pi.createSession(params)
         pi.openSession(sessionId).use { session ->
@@ -1121,7 +1141,11 @@ object Installer {
      *
      * @param pkg 要卸的包名。默认是目录里的包名（签名不同的旧安装）；换过包名时传**旧包名**。
      */
-    fun uninstallThenInstall(ctx: Context, app: App, pkg: String = app.pkg) {
+    fun uninstallThenInstall(
+        ctx: Context, app: App, pkg: String = app.pkg,
+        /** 卸完之后做什么；默认装最新版。安装历史版本时传「装指定版本」 */
+        after: ((Context) -> Unit)? = null,
+    ) {
         val appCtx = ctx.applicationContext
         pendingRemoval?.let { runCatching { appCtx.unregisterReceiver(it) } }
         val watcher = object : BroadcastReceiver() {
@@ -1133,7 +1157,7 @@ object Installer {
                 /* 快照按 tick 缓存：不先打失效，[Device.staleAs] 还会看到刚卸掉的旧包，
                    于是又弹一次「先卸载旧版」——死循环。 */
                 Device.tick++
-                start(appCtx, app)
+                if (after != null) after(appCtx) else start(appCtx, app)
             }
         }
         pendingRemoval = watcher
@@ -1148,6 +1172,28 @@ object Installer {
             failed(app.id, it.message ?: str(R.string.err_generic))
         }
         clear(app.id)
+    }
+
+    /**
+     * 安装指定的历史版本 [tag]：先按 tag 现取这个 Release 的 APK（目录只记了版本号和日期），
+     * 再以 pinned 方式走正常的下载 → 校验签名 → 安装链路。
+     * 取包期间显示 Checking（按钮转圈、不可重复点）。降级覆盖会被系统拒绝，
+     * 已装更新版本时由调用方先走 [uninstallThenInstall]，在 after 里调这里。
+     */
+    fun startVersion(ctx: Context, app: App, tag: String, date: String) {
+        val appCtx = ctx.applicationContext
+        if (busy(app.id)) return
+        put(app.id, Job.Checking)
+        scope.launch {
+            val apks = apkCandidates(DirectCheck.apksOf(app.repo, tag), app)
+            if (apks.isEmpty()) {
+                put(app.id, Job.Failed(str(R.string.err_no_apk)))
+                return@launch
+            }
+            val pinnedApp = app.copy(version = tag, versionName = tag, date = date, apks = apks)
+            put(app.id, null)
+            start(appCtx, pinnedApp, pinned = true)
+        }
     }
 
     /** 等卸载结果的那只一次性接收器，避免重复注册泄漏 */

@@ -1,0 +1,39 @@
+# OpenAPK TV — 手写 Baseline Profile（2026-12-18）
+# 覆盖：冷启动 → 读目录 → 首页渲染 → 网格 / 横排滚动 → 图片加载 / 解码 → 详情页。
+# 规则格式见 https://developer.android.com/topic/performance/baselineprofiles/manually-create-measure
+# HSPL = Hot（热）/ Startup（启动时）/ Post-startup（启动后）/ 并且整个类 L 都预编译。
+# 以后可以用 :baselineprofile 模块在真机上自动生成一份更精确的覆盖它。
+
+# ---- 本应用 ----
+HSPLapp/openapk/MainActivity;->**(**)**
+HSPLapp/openapk/ScreensKt;->**(**)**
+HSPLapp/openapk/UiKt;->**(**)**
+HSPLapp/openapk/C;->**(**)**
+HSPLapp/openapk/Catalog;->**(**)**
+HSPLapp/openapk/Images;->**(**)**
+HSPLapp/openapk/Warm;->**(**)**
+HSPLapp/openapk/Device;->**(**)**
+HSPLapp/openapk/Prefs;->**(**)**
+HSPLapp/openapk/Mirror;->**(**)**
+HSPLapp/openapk/UpdateIndex;->**(**)**
+HSPLapp/openapk/Installer;->**(**)**
+HSPLapp/openapk/DataKt;->**(**)**
+Lapp/openapk/App;
+Lapp/openapk/AppArt;
+Lapp/openapk/Apk;
+Lapp/openapk/Release;
+Lapp/openapk/Installed;
+Lapp/openapk/Job;
+
+# ---- Compose 运行时 / 布局 / 列表（滚动热路径） ----
+HSPLandroidx/compose/runtime/**->**(**)**
+HSPLandroidx/compose/ui/**->**(**)**
+HSPLandroidx/compose/foundation/lazy/**->**(**)**
+HSPLandroidx/compose/foundation/layout/**->**(**)**
+HSPLandroidx/compose/foundation/gestures/**->**(**)**
+HSPLandroidx/compose/foundation/**->**(**)**
+HSPLandroidx/compose/animation/**->**(**)**
+HSPLandroidx/activity/compose/**->**(**)**
+
+# ---- 协程（目录读取、图片下载都在协程里） ----
+HSPLkotlinx/coroutines/**->**(**)**

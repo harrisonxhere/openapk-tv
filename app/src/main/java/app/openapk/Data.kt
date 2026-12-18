@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -369,14 +370,36 @@ object Catalog {
         return "v${BinCache.FORMAT}|$source|${pi?.lastUpdateTime}|${pi?.longVersionCode}|$size"
     }
 
+    /** 全目录（含不可见）每个一级分类 / 上游房间的款数 */
+    var groupAll: Map<String, Int> = emptyMap(); private set
+    var roomAll: Map<String, Int> = emptyMap(); private set
+    /** 可见目录按一级分类 / 房间分好、按星标排好的列表；visible 一变（epoch）就重建 */
+    var byGroup: Map<String, List<App>> = emptyMap(); private set
+    var byRoom: Map<String, List<App>> = emptyMap(); private set
+    private var indexedEpoch = -1
+
+    /** 按 [visible] 重建分组索引。visible 是派生 getter，这里按 epoch 懒重建，调用方无感 */
+    fun indexVisible() {
+        if (indexedEpoch == epoch) return
+        val v = visible
+        byGroup = v.groupBy { it.group }.mapValues { (_, l) -> l.sortedByDescending { it.stars } }
+        byRoom = v.groupBy { it.room }.mapValues { (_, l) -> l.sortedByDescending { it.stars } }
+        indexedEpoch = epoch
+    }
+
     private fun publish(parsed: List<App>) {
         /* 与原 firstOrNull 语义一致：重复键保留第一条 */
         idIndex = HashMap<String, App>(parsed.size * 2).also { m -> parsed.forEach { m.putIfAbsent(it.id, it) } }
         repoIndex = HashMap<String, App>(parsed.size * 2).also { m -> parsed.forEach { m.putIfAbsent(it.repo, it) } }
         forkIndex = parsed.filter { it.forkOf != null }.groupBy { it.forkOf!! }
+        /* 分类 / 房间的计数和列表：目录读完一次算好。以前分类卡、详情页「同房间 N 款」每次重组都
+           把 3600 款过一遍；下载中进度每秒刷新几十次，详情页就跟着遍历几十遍 */
+        groupAll = parsed.groupingBy { it.group }.eachCount()
+        roomAll = parsed.groupingBy { it.room }.eachCount()
         progress = 1f
         apps = parsed
         epoch++
+        indexVisible()
     }
 
     private class CountingStream(inner: InputStream) : FilterInputStream(inner) {
@@ -574,7 +597,7 @@ object Catalog {
     /* 目录末条是本应用自己（跑分只有几颗星），星标门槛对它不成立：
        卡在 MIN_STARS 下面会让「全站 N 款」与实际能翻到的条目差一条，
        分类里也永远数不出它。其余判定与别的应用完全一样。 */
-    private val isSelf = { a: App -> a.pkg == BuildConfig.APPLICATION_ID }
+    private val isSelf = { a: App -> a.pkg == BuildConfig.SELF_CATALOG_PKG }
 
     val visible: List<App>
         get() = apps.filter {
@@ -594,6 +617,20 @@ object Catalog {
      * 索引每天刷新，这一行才会真的「最近」。索引还没到 / 不足 [n] 条时，用目录日期补齐，
      * 首装离线时这一行也不会空。
      */
+    /**
+     * 分类货架每天轮换：从星标前 [poolSize] 款里按「日期 + id」稳定哈希取 [n] 款，
+     * 同一天顺序固定，跨天换一批；结果再按星标排，栏首仍是这批里最热门的那款。
+     * 以前固定取星标前 4，常来的用户每次看到的都是同一批。
+     */
+    fun shelfPicks(all: List<App>, n: Int = 4, poolSize: Int = 20,
+                   day: String = LocalDate.now().toString()): List<App> {
+        val top = all.sortedByDescending { it.stars }.take(poolSize)
+        if (top.size <= n) return top
+        val seed = day.hashCode()
+        return top.sortedBy { a -> ((a.id.hashCode() * 0x9E3779B1.toInt()) xor (seed * 0x85EBCA6B.toInt())) ushr 1 }
+            .take(n).sortedByDescending { it.stars }
+    }
+
     fun recentUpdates(n: Int = 5): List<App> {
         val pool = homeFeed
         val fresh = pool.mapNotNull { a -> UpdateIndex.effective(a).takeIf { it !== a } }
@@ -1104,16 +1141,18 @@ object Langs {
         Lang("zh-CN", Locale.SIMPLIFIED_CHINESE, "简体中文"),
         Lang("en", Locale.ENGLISH, "English"),
         Lang("zh-TW", Locale.TRADITIONAL_CHINESE, "繁體中文"),
-        Lang("es", Locale("es", "ES"), "Español"),
-        Lang("pt-BR", Locale("pt", "BR"), "Português (Brasil)"),
-        Lang("ru", Locale("ru", "RU"), "Русский"),
-        Lang("id", Locale("in", "ID"), "Bahasa Indonesia"),
-        Lang("hi", Locale("hi", "IN"), "हिन्दी"),
-        Lang("de", Locale("de", "DE"), "Deutsch"),
-        Lang("fr", Locale("fr", "FR"), "Français"),
-        Lang("ja", Locale("ja", "JP"), "日本語"),
-        Lang("ko", Locale("ko", "KR"), "한국어"),
-        Lang("it", Locale("it", "IT"), "Italiano"),
+        Lang("es", Locale.forLanguageTag("es-ES"), "Español"),
+        Lang("pt-BR", Locale.forLanguageTag("pt-BR"), "Português (Brasil)"),
+        Lang("ru", Locale.forLanguageTag("ru-RU"), "Русский"),
+        // Android 资源限定符是旧码 `values-in`，但 Locale 用标准 BCP-47 码 `id`；
+        // `Locale("in","ID")` 已弃用，系统会把它解析回 values-in
+        Lang("id", Locale.forLanguageTag("id-ID"), "Bahasa Indonesia"),
+        Lang("hi", Locale.forLanguageTag("hi-IN"), "हिन्दी"),
+        Lang("de", Locale.forLanguageTag("de-DE"), "Deutsch"),
+        Lang("fr", Locale.forLanguageTag("fr-FR"), "Français"),
+        Lang("ja", Locale.forLanguageTag("ja-JP"), "日本語"),
+        Lang("ko", Locale.forLanguageTag("ko-KR"), "한국어"),
+        Lang("it", Locale.forLanguageTag("it-IT"), "Italiano"),
     )
 
     /** 弹层实际显示顺序，元素是 [all] 里的**真实下标**，不是位置。
@@ -1241,12 +1280,27 @@ object Fmt {
     fun gb(bytes: Long): String = String.format(Locale.getDefault(), "%.1f GB", bytes / 1_000_000_000.0)
     fun gbNum(bytes: Long): String = String.format(Locale.getDefault(), "%.1f", bytes / 1_000_000_000.0)
     fun count(n: Int): String = NumberFormat.getIntegerInstance(Locale.getDefault()).format(n)
+    /** 相对时间：今天 / 昨天 / N 天前；超过 30 天退回短日期 */
+    fun ago(d: String): String = runCatching {
+        val days = ChronoUnit.DAYS.between(LocalDate.parse(d.take(10)), LocalDate.now())
+        when {
+            days <= 0L -> str(R.string.ago_today)
+            days == 1L -> str(R.string.ago_yesterday)
+            days < 30L -> str(R.string.ago_days, days.toInt())
+            else -> shortDate(d)
+        }
+    }.getOrDefault("")
     fun stars(n: Int): String = if (n >= 1000) String.format(Locale.getDefault(), "%.1fk", n / 1000.0).replace(Regex("[.,]0k$"), "k") else "$n"
 }
 
 object Images {
-    private val memory = object : LruCache<String, ImageBitmap>(32 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+    /* 内存缓存：进程可用堆的 1/8，夹在 32–96 MB（以前固定 32 MB，一屏 16 张 480 宽的横幅
+       就占掉一半，翻回上一屏经常要重新解码）。按真实字节数计：RGB_565 每像素 2 字节 */
+    private val memory = object : LruCache<String, ImageBitmap>(
+        (Runtime.getRuntime().maxMemory() / 8).coerceIn(32L * 1024 * 1024, 96L * 1024 * 1024).toInt(),
+    ) {
+        override fun sizeOf(key: String, value: ImageBitmap) =
+            value.asAndroidBitmap().allocationByteCount
     }
     private val locks = HashMap<String, Mutex>()
     private lateinit var dir: File
@@ -1272,7 +1326,7 @@ object Images {
         }
     }
 
-    fun init(ctx: Context) { dir = File(ctx.cacheDir, "img").apply { mkdirs() } }
+    fun init(ctx: Context) { dir = File(ctx.cacheDir, "img").apply { mkdirs() }; trimDisk() }
 
     fun cached(url: String, maxWidth: Int): ImageBitmap? = memory.get("$maxWidth|$url")
 
@@ -1288,7 +1342,8 @@ object Images {
                         val file = File(dir, hash(url))
                         // A cached file is keyed by the ORIGINAL url, so switching
                         // download sources never invalidates the image cache.
-                        val bitmap = if (file.exists()) decode(file, maxWidth) else download(url, file, maxWidth)
+                        val bitmap = if (file.exists()) { file.setLastModified(System.currentTimeMillis()); decode(file, maxWidth) }
+                        else download(url, file, maxWidth)
                         bitmap?.also { memory.put(key, it) }
                     }.getOrNull()
                 } finally {
@@ -1298,6 +1353,60 @@ object Images {
         }
         mark(url, failed = bmp == null)
         return bmp
+    }
+
+    /**
+     * 列表提前加载：把「马上要滚到」的几张图先下载并解码进内存，用户滑到时直接命中 [memory]。
+     * 和 UI 自己的 [load] 共用同一把 url 锁，不会重复下载；但**不计入 [busy]**——
+     * 预取不该让后台预热让路，也不该在 UI 上表现成「正在等」。
+     * 每个列表一次最多同时 4 张（见 [prefetchLanes]），多的排队；已在内存的直接跳过。
+     */
+    private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val prefetchLanes = kotlinx.coroutines.sync.Semaphore(4)
+    private val prefetching = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    fun prefetch(urls: List<Pair<String, Int>>) {
+        for ((url, w) in urls) {
+            val key = "$w|$url"
+            if (memory.get(key) != null || knownBad(url) || !prefetching.add(key)) continue
+            prefetchScope.launch {
+                try {
+                    prefetchLanes.acquire()
+                    try {
+                        val lock = synchronized(locks) { locks.getOrPut(url) { Mutex() } }
+                        lock.withLock {
+                            if (memory.get(key) == null) runCatching {
+                                val file = File(dir, hash(url))
+                                val bmp = if (file.exists()) decode(file, w) else download(url, file, w)
+                                bmp?.let { memory.put(key, it) }
+                            }
+                        }
+                    } finally { prefetchLanes.release() }
+                } finally { prefetching.remove(key) }
+            }
+        }
+    }
+
+    /**
+     * 磁盘缓存上限：超过 [DISK_MAX] 就按最久没用（mtime）删到 [DISK_KEEP]。启动时跑一次。
+     * 以前从不清理，用久了 cache/img 会一直长；系统空间紧张时整个 cacheDir 被清掉反而更糟。
+     */
+    private const val DISK_MAX = 200L * 1024 * 1024
+    private const val DISK_KEEP = 160L * 1024 * 1024
+
+    fun trimDisk() {
+        prefetchScope.launch {
+            runCatching {
+                val files = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") } ?: return@runCatching
+                var total = files.sumOf { it.length() }
+                if (total <= DISK_MAX) return@runCatching
+                for (f in files.sortedBy { it.lastModified() }) {
+                    if (total <= DISK_KEEP) break
+                    total -= f.length()
+                    f.delete()
+                }
+            }
+        }
     }
 
     /** 图已经在磁盘上（预热过 / 之前打开过），UI 只需要本地解码 */
@@ -1337,11 +1446,35 @@ object Images {
         for (candidate in Mirror.candidates(url)) {
             if (!fetch(candidate, file)) continue
             decode(file, maxWidth)?.let { return it }
+            /* 用 Git LFS 存图的仓库（如 zhashut/goread）：raw.githubusercontent.com 返回的是
+               一段 130 字节的指针文本，不是图片。认出来后改到 media.githubusercontent.com 取真图 */
+            if (isLfsPointer(file)) {
+                file.delete()
+                lfsUrl(url)?.let { media ->
+                    for (c in Mirror.candidates(media)) {
+                        if (!fetch(c, file)) continue
+                        decode(file, maxWidth)?.let { return it }
+                        file.delete()
+                    }
+                }
+                break
+            }
             // 200 OK but not an image (proxy error page): discard and try the next source.
             file.delete()
         }
         File(file.path + ".part").delete()
         return null
+    }
+
+    private fun isLfsPointer(file: File): Boolean = runCatching {
+        file.length() in 1..1024 && file.readText().startsWith("version https://git-lfs.github.com/spec/")
+    }.getOrDefault(false)
+
+    /** raw.githubusercontent.com/{owner}/{repo}/{ref}/{path} → media.githubusercontent.com/media/{owner}/{repo}/{ref}/{path} */
+    private fun lfsUrl(url: String): String? {
+        val prefix = "https://raw.githubusercontent.com/"
+        if (!url.startsWith(prefix)) return null
+        return "https://media.githubusercontent.com/media/" + url.removePrefix(prefix)
     }
 
     /** Returns false on any failure so the next candidate can take over. */
@@ -1383,7 +1516,12 @@ object Images {
         if (bounds.outWidth <= 0) return null
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= maxWidth) sample *= 2
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        /* JPEG 没有透明通道，按 RGB_565 解码省一半内存；PNG / WebP 可能有透明，保持 ARGB */
+        val opaque = bounds.outMimeType == "image/jpeg"
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            if (opaque) inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+        }
         return BitmapFactory.decodeFile(file.path, opts)?.asImageBitmap()
     }
 
@@ -1398,11 +1536,36 @@ object Device {
     private var snapshotTick = -1
     private var snapshot: Map<String, Installed> = emptyMap()
 
+    /* 已装应用快照（2026-12-18 改为后台刷新）：getInstalledPackages(GET_SIGNING_CERTIFICATES) 在电视盒子上
+       要 100–300 ms，以前在主线程、每次 tick++ 后第一次读时同步做，「更新全部」装完一个卡一下。
+       现在：tick 变了先照旧返回上一份快照，后台线程重查，查完 [ready]++ 触发重组；
+       只有第一次（还没有任何快照）才在调用线程同步查一次，保证不会拿到空表 */
+    @Volatile private var refreshing = false
+    /** 后台快照刷新完成时 +1。读 [all] 的 Composable 用它做 remember key，就能在刷新后重算 */
+    var ready by mutableIntStateOf(0)
+        private set
+
+    private fun query(ctx: Context): Map<String, Installed> =
+        ctx.packageManager.getInstalledPackages(PackageManager.GET_SIGNING_CERTIFICATES)
+            .associate { it.packageName to Installed(it.longVersionCode, it.versionName, certs(it)) }
+
     fun all(ctx: Context): Map<String, Installed> {
-        if (snapshotTick != tick) {
-            snapshot = ctx.packageManager.getInstalledPackages(PackageManager.GET_SIGNING_CERTIFICATES)
-                .associate { it.packageName to Installed(it.longVersionCode, it.versionName, certs(it)) }
+        if (snapshotTick == -1) {
+            snapshot = query(ctx)
             snapshotTick = tick
+            return snapshot
+        }
+        if (snapshotTick != tick && !refreshing) {
+            refreshing = true
+            val want = tick
+            val app = ctx.applicationContext
+            CoroutineScope(Dispatchers.IO).launch {
+                val fresh = runCatching { query(app) }.getOrNull()
+                withContext(Dispatchers.Main) {
+                    if (fresh != null) { snapshot = fresh; snapshotTick = want; ready++ }
+                    refreshing = false
+                }
+            }
         }
         return snapshot
     }
@@ -1457,15 +1620,26 @@ object Device {
 }
 
 object Prefs {
-    val accents = listOf(
-        Triple(R.string.accent_sage, 0xFF3F6F55, 0xFF7DB592),
-        Triple(R.string.accent_red, 0xFFC23B2E, 0xFFE8735F),
-        Triple(R.string.accent_ochre, 0xFF9A6412, 0xFFE0A84A),
-        Triple(R.string.accent_plum, 0xFF5B4B8A, 0xFFA597E0),
-        Triple(R.string.accent_none, 0xFF8E8E93, 0xFFAEAEB2),
-    )
-    var accent by mutableIntStateOf(0)
+    /* 强调色（accent）已于 2026-12-17 删除：存了 5 种但界面上没有任何地方读它，选哪个都一样。
+       旧的 SharedPreferences 键 "accent" 留着不读，无影响。 */
+
+    /* ---------- 静默更新（Android 12+）：更新已装应用时不弹系统确认框，默认开 ---------- */
+    var silentUpdate by mutableStateOf(true)
         private set
+
+    /* 低于 Android 12 的系统没有这个能力：开关恒为关，也不接受打开（设置页那一行显示为禁用态） */
+    fun useSilentUpdate(on: Boolean) {
+        val v = on && silentSupported
+        if (v == silentUpdate) return
+        silentUpdate = v
+        file.edit().putBoolean("silentUpdate", v).apply()
+    }
+
+    /** 这台电视的系统支持「免确认更新」吗（Android 12 / API 31 起）。不支持时设置页那一行关闭并禁用 */
+    val silentSupported: Boolean get() = Build.VERSION.SDK_INT >= 31
+
+    /* 背景固定为「动态」（封面色雾）。2026-12-17 去掉了「动态 / 简洁」两档选项，
+       旧的 SharedPreferences 键 "wallStyle" 留着不读，无影响。 */
 
     /* ---------- 搜索历史：最近在前，最多 5 条。只在「选了某个词」或「从结果点进详情」时记，
        逐字母输入的中间态不进历史 ---------- */
@@ -1502,6 +1676,28 @@ object Prefs {
      * 这些派生 getter 的返回值也变了，各处 key 变化重算，搜索结果、分类列表、首页都跟上。
      */
     val filterKey: Int get() = Catalog.epoch
+
+    /* ---------- 分类列表页：排序方式 + 是否隐藏已安装（所有分类共用一份，记住上次的选择） ---------- */
+    const val SORT_POPULAR = 0
+    const val SORT_RECENT = 1
+    const val SORT_NAME = 2
+    var roomSort by mutableIntStateOf(SORT_POPULAR)
+        private set
+    var hideInstalled by mutableStateOf(false)
+        private set
+
+    fun useRoomSort(i: Int) {
+        val next = i.coerceIn(SORT_POPULAR, SORT_NAME)
+        if (next == roomSort) return
+        roomSort = next
+        file.edit().putInt("roomSort", next).apply()
+    }
+
+    fun useHideInstalled(on: Boolean) {
+        if (on == hideInstalled) return
+        hideInstalled = on
+        file.edit().putBoolean("hideInstalled", on).apply()
+    }
 
     /* ---------- 下载源：0 自动 / 1 直连 GitHub / 2 国内镜像（见 Mirror） ---------- */
     const val SOURCE_AUTO = 0
@@ -1540,7 +1736,10 @@ object Prefs {
     }
 
     /** 0 跟随电视 / 1 浅色 / 2 深色 / 3 暖夜。新配色追加在末尾，别插在中间 —— 老用户存的是下标 */
-    val themes = listOf(R.string.theme_match, R.string.theme_light, R.string.theme_dark, R.string.theme_warm)
+    val themes = listOf(
+        R.string.theme_match, R.string.theme_light, R.string.theme_dark, R.string.theme_warm,
+        R.string.theme_midnight, R.string.theme_forest, R.string.theme_graphite, R.string.theme_paper,
+    )
     var theme by mutableIntStateOf(0)
         private set
 
@@ -1559,12 +1758,14 @@ object Prefs {
     var systemDark by mutableStateOf(false)
 
     /** 深色系：深色和暖夜共用同一套「深色分支」逻辑（图片遮罩、反色聚焦、投影），只有色值不同 */
-    val dark: Boolean get() = theme == 2 || theme == 3 || (theme == 0 && systemDark)
+    val dark: Boolean get() = C.dark
     private lateinit var file: android.content.SharedPreferences
 
     fun init(ctx: Context) {
         file = ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE)
-        accent = file.getInt("accent", 0).coerceIn(accents.indices)
+        roomSort = file.getInt("roomSort", SORT_POPULAR).coerceIn(SORT_POPULAR, SORT_NAME)
+        hideInstalled = file.getBoolean("hideInstalled", false)
+        silentUpdate = silentSupported && file.getBoolean("silentUpdate", true)
         theme = file.getInt("theme", 0).coerceIn(themes.indices)
         lang = file.getInt("lang", 0).coerceIn(Langs.all.indices)
         recents = file.getString("recents", "").orEmpty().split(RECENT_SEP).filter { it.isNotBlank() }.take(RECENT_MAX)
@@ -1587,11 +1788,6 @@ object Prefs {
     fun useTheme(i: Int) {
         theme = i.coerceIn(themes.indices)
         file.edit().putInt("theme", theme).apply()
-    }
-
-    fun nextAccent() {
-        accent = (accent + 1) % accents.size
-        file.edit().putInt("accent", accent).apply()
     }
 
     /* ---------- 首页主推位的游标：电视盒子一天开关机好几次，每次都从第 1 张开始的话
@@ -1623,19 +1819,30 @@ object Prefs {
  * 只写磁盘不解码（见 [Images.warm]），所以不会把内存缓存里用户正在看的图挤掉。
  */
 object Warm {
-    private const val BUDGET = 48L * 1024 * 1024
+    private const val BUDGET = 96L * 1024 * 1024
 
     /** 5 条通道：代理单张就要 1–3 秒，3 条太慢；再多会挤到 UI 的请求（靠 [Images.busy] 让路兜底） */
     private const val LANES = 5
 
-    /** 分类页一屏 6×3；首页每个分类栏只露 4 张，但用户会往下滚，按一屏备着 */
-    private const val SCREEN = 18
+    /** 每个分类预热前 40 款（约两屏多）：分类列表一屏 12–15 张，以前只备 18 张，往下滑一屏就要现场下 */
+    private const val SCREEN = 40
 
     private var job: Job? = null
+
+    /** 已装应用的包名（由 UI 在拿到 Context 后传进来）：「我的应用」的图标排在预热队列最前 */
+    @Volatile var installedPkgs: Set<String> = emptySet()
 
     fun start() {
         if (job?.isActive == true) return
         job = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { drain(queue()) }
+    }
+
+    /** 打开某个页面时插队预热一批图（详情页推荐、专题页……），不受启动预算限制，只下磁盘 */
+    fun soon(urls: List<String>) {
+        if (urls.isEmpty()) return
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            urls.distinct().forEach { u -> if (!Images.onDisk(u)) Images.warm(u) }
+        }
     }
 
     /** 预热队列：按「先看到的先下」排，同一张图只排一次（磁盘缓存只按 url 存，与宽度无关） */
@@ -1654,6 +1861,10 @@ object Warm {
             a.art.banner?.let { out += it }
             a.art.icon?.let { out += it }
         }
+
+        /* 「我的应用」：已装的那几款最先 —— 这一页每次打开都是同一批，没理由每次现下 */
+        val mine = installedPkgs
+        if (mine.isNotEmpty()) pool.filter { it.pkg in mine || it.pkgAliases.any { p -> p in mine } }.forEach { card(it) }
 
         val hero = Hero.playlist()
         hero.forEach { tile(it) }

@@ -52,8 +52,8 @@ If you are on 1.0.8 or 1.0.9, you can also just tap "Check for updates" — it d
 |---|---|
 | ![Discover, dark](docs/screenshots/current/home-dark.png) | ![Discover, light](docs/screenshots/current/home-light.png) |
 | Discover (dark) | Discover (light) |
-
-![Settings](docs/screenshots/current/settings-dark.png)
+| ![Categories, dark](docs/screenshots/current/categories-dark.png) | ![Settings, dark](docs/screenshots/current/settings-dark.png) |
+| Categories (dark) | Settings (dark) |
 
 ## Install
 
@@ -83,7 +83,7 @@ Code, artwork and decision records all live in this repository; a clone is the w
 |---|---|
 | `app/src/main/java/app/openapk/` | All Kotlin source (7 files, ~5,700 lines): `Screens.kt` for the views, `Ui.kt` for the design system, `Data.kt` for data and preferences, `Installer.kt` for download and install, `Mirror.kt` for download sources, `UpdateIndex.kt` for version checking |
 | `app/src/main/res/values{,-zh-rCN}/` | English base strings plus Simplified Chinese (300+ keys each) |
-| `docs/screenshots/current/` | Screenshots of the current build, both themes and Settings |
+| `docs/screenshots/current/` | Screenshots of the current build, both themes, Categories and Settings |
 | `art/` | Brand sources: `logo.svg` (cat-eared TV with a robot face on screen) and the icon/banner generator |
 
 ## Documentation

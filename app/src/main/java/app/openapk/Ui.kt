@@ -118,73 +118,155 @@ fun DesignCanvas(tints: List<Color>? = null, content: @Composable BoxScope.() ->
    ============================================================ */
 object C {
     /**
-     * 三套配色。深色是原来的冷调近黑（蓝分量高），暖夜是同一套明度关系的暖调黑 ——
-     * 暗房间里白字带一点黄，看久了比纯冷白舒服，这是电视上最常见的光照条件。
+     * 七套配色（2026-12-17 由 3 套扩到 7 套）。下标即 [Prefs.theme] 的取值，新配色只能追加在末尾：
+     *   0 跟随电视 / 1 浅色 / 2 深色 / 3 暖夜 / 4 午夜蓝 / 5 森林 / 6 石墨 / 7 纸张
      *
-     * 判定顺序：显式挑过就用挑的那套；没挑（theme = 0）跟系统的日夜走。
-     * 没有单独再做「跟随电视」的界面档位，是因为电视的设置里几乎没有日夜切换，露出来等于常驻深色。
+     * 每套都是一份 [Pal]：只管「色值」。深浅（图片遮罩、反色聚焦、投影）统一看 [Pal.dark]，
+     * 所以加新主题只需要在 [PALS] 里补一行，不用改任何界面代码。
+     * 没挑（theme = 0）跟系统的日夜走：深色 / 浅色。
      */
-    enum class Mode { Light, Dark, Warm }
+    class Pal(
+        val dark: Boolean,
+        val fg: Long, val fg2: Long, val fg3: Long,
+        val line: Long, val line2: Long, val rowBg: Long,
+        val hiBg: Long, val hiFg: Long, val ring: Long,
+        val wall: Long, val card: Long, val tileBase: Long, val blurBase: Long,
+        val navBg: Long, val navPill: Long, val glass: Long,
+        val btnBg: Long, val btnFg: Long,
+        val meterApp: Long, val meterCache: Long, val meterFree: Long, val switchOn: Long,
+        /** 背景色雾最后一层压暗 / 提亮（顶 → 底） */
+        val veilTop: Long, val veilBottom: Long,
+        /** 色雾整体强度倍率（1 = 深色基准）。石墨 / 纸张这类要克制的主题调低 */
+        val haze: Float = 1f,
+        /** 设置页预览卡的强调色（预览缩略图里主推位的主色） */
+        val preview: Long,
+    )
 
-    val mode: Mode
+    private val PALS: Map<Int, Pal> = mapOf(
+        // 深色：冷调近黑（蓝分量高）
+        2 to Pal(true,
+            0xFFF4F7FB, 0xBFF4F7FB, 0x85F4F7FB, 0x1BFFFFFF, 0x2EFFFFFF, 0x0EFFFFFF,
+            0xE0FFFFFF, 0xFF0C0F15, 0xFFFFFFFF,
+            0xFF06080B, 0xFF0B0E14, 0xFF1A1F28, 0xFF12151C,
+            0xE60C0F15, 0x75090C12, 0x85090C12, 0xF2F7FAFF, 0xFF0C0F15,
+            0xFF5B8FC9, 0xFF8A7BD8, 0xFF35C07A, 0xFF35C07A,
+            0x1F090B10, 0xA606080B, 1f, 0xFF5468D9),
+        // 暖夜：暗酒红底、白字带一点玫瑰暖粉（2026-12-17 由咖啡褐改成酒红：褐黄在大屏上发闷发脏）
+        3 to Pal(true,
+            0xFFFBEFEF, 0xBFFBEFEF, 0x85FBEFEF, 0x1FF6D3D6, 0x2EF6D3D6, 0x0EF6D3D6,
+            0xE0FBEFEF, 0xFF1A0C10, 0xFFF6D3D6,
+            0xFF12080B, 0xFF1C0F13, 0xFF2B1A20, 0xFF21131A,
+            0xE61A0C10, 0x75160A0E, 0x85160A0E, 0xF2FBEFEF, 0xFF1A0C10,
+            0xFF9C7BB8, 0xFFC27B9A, 0xFF58C99A, 0xFF58C99A,
+            0x1F2A0B15, 0xA612080B, 1f, 0xFFC4566E),
+        // 浅色：压过一档的冷灰（纯白大屏等于背光板）
+        1 to Pal(false,
+            0xFF101620, 0xB3101620, 0x80101620, 0x1A101620, 0x2E101620, 0xB8FFFFFF,
+            0xE0101620, 0xFFFFFFFF, 0xFF101620,
+            0xFFDCE2EC, 0xFFF9FAFD, 0xFFF5F7FB, 0xFFF1F3F8,
+            0xF2101620, 0x0E101620, 0xE6FFFFFF, 0xFF101620, 0xFFFFFFFF,
+            0xFF5B8FC9, 0xFF8A7BD8, 0xFF35C07A, 0xFF35C07A,
+            0x2EFFFFFF, 0x1AE6ECF5, 1f, 0xFF7FA8F5),
+        // 极光（原午夜蓝）：深紫罗兰底，光偏紫红 —— 和「深色」的冷蓝彻底分开，一眼看得出是两套
+        4 to Pal(true,
+            0xFFF1ECFC, 0xBFF1ECFC, 0x85F1ECFC, 0x1FD2C0FF, 0x33D2C0FF, 0x12D2C0FF,
+            0xE0F1ECFC, 0xFF0F0A1C, 0xFFD6C9FF,
+            0xFF0D0818, 0xFF150F26, 0xFF241A42, 0xFF1A1230,
+            0xE60F0A1E, 0x750C0716, 0x850C0716, 0xF2F1ECFC, 0xFF0F0A1C,
+            0xFFA48BFF, 0xFFE08BD2, 0xFF4FCFA6, 0xFF4FCFA6,
+            0x1F1A0A38, 0xA60D0818, 1.15f, 0xFF9B5CF6),
+        // 森林：深墨绿、低饱和 —— 久看不累，绿色是人眼最不敏感的疲劳色
+        5 to Pal(true,
+            0xFFE8F3EC, 0xBFE8F3EC, 0x85E8F3EC, 0x1FB6E0C4, 0x2EB6E0C4, 0x0EB6E0C4,
+            0xE0E8F3EC, 0xFF07100D, 0xFFB5E3C6,
+            0xFF07100D, 0xFF0D1814, 0xFF18281F, 0xFF101C16,
+            0xE60A140F, 0x75081009, 0x85081009, 0xF2E8F3EC, 0xFF07100D,
+            0xFF6FB3A0, 0xFF9AB6E6, 0xFF58D08C, 0xFF58D08C,
+            0x1F07140E, 0xA607100D, 0.9f, 0xFF3F8F6A),
+        // 石墨：纯中性灰黑、没有色偏 —— 色彩最准，不抢封面的戏
+        6 to Pal(true,
+            0xFFF2F2F3, 0xBFF2F2F3, 0x85F2F2F3, 0x1AFFFFFF, 0x2AFFFFFF, 0x0DFFFFFF,
+            0xE0F2F2F3, 0xFF0D0D0F, 0xFFFFFFFF,
+            0xFF0D0D0F, 0xFF151517, 0xFF222226, 0xFF1A1A1D,
+            0xE6101012, 0x750B0B0D, 0x850B0B0D, 0xF2F2F2F3, 0xFF0D0D0F,
+            0xFF7C93B8, 0xFF9C8CC8, 0xFF4CB886, 0xFF4CB886,
+            0x1F0A0A0C, 0xA60D0D0F, 0.45f, 0xFF8C8C96),
+        // 纸张：暖米白的浅色 —— 不爱冷白的人白天用，对比度比浅色柔
+        7 to Pal(false,
+            0xFF2A2218, 0xB32A2218, 0x802A2218, 0x1A2A2218, 0x2E2A2218, 0xB8FFFBF2,
+            0xE02A2218, 0xFFFFFBF2, 0xFF2A2218,
+            0xFFEDE6D8, 0xFFFBF7EE, 0xFFF6F0E2, 0xFFF1EADB,
+            0xF22A2218, 0x0E2A2218, 0xE6FFFBF2, 0xFF2A2218, 0xFFFFFBF2,
+            0xFF6F9AB8, 0xFF9C86C0, 0xFF4FAE7D, 0xFF4FAE7D,
+            0x2EFFFBF2, 0x1AEADFC8, 0.8f, 0xFFD9A867),
+    )
+
+    /** 当前生效的是哪一套。0（跟随电视）按系统日夜落到深色 / 浅色 */
+    private val key: Int
         get() = when (Prefs.theme) {
-            1 -> Mode.Light
-            3 -> Mode.Warm
-            2 -> Mode.Dark
-            else -> if (Prefs.systemDark) Mode.Dark else Mode.Light
+            in PALS.keys -> Prefs.theme
+            else -> if (Prefs.systemDark) 2 else 1
         }
 
-    /** 深色系（深色 + 暖夜）。图片遮罩、反色聚焦、投影这些按「是不是深色」分支，两套共用 */
-    val dark: Boolean get() = mode != Mode.Light
+    /** 按下标取某套配色（设置页预览用，不依赖当前主题） */
+    fun pal(theme: Int): Pal = PALS[theme] ?: PALS.getValue(2)
 
-    private fun c(d: Long, l: Long, w: Long) = when (mode) {
-        Mode.Light -> Color(l)
-        Mode.Warm -> Color(w)
-        Mode.Dark -> Color(d)
-    }
+    private val p: Pal get() = PALS.getValue(key)
 
-    val Fg get() = c(0xFFF4F7FB, 0xFF101620, 0xFFF7F1E6)
-    val Fg2 get() = c(0xBFF4F7FB, 0xB3101620, 0xBFF7F1E6)
-    val Fg3 get() = c(0x85F4F7FB, 0x80101620, 0x85F7F1E6)
+    /** 深色系：图片遮罩、反色聚焦、投影这些按「是不是深色」分支，所有深色主题共用 */
+    val dark: Boolean get() = p.dark
+    val haze: Float get() = p.haze
+    val veilTop: Color get() = Color(p.veilTop)
+    val veilBottom: Color get() = Color(p.veilBottom)
 
-    val Line get() = c(0x1BFFFFFF, 0x1A101620, 0x1FF7F1E6)
-    val Line2 get() = c(0x2EFFFFFF, 0x2E101620, 0x2EF7F1E6)
-    val RowBg get() = c(0x0EFFFFFF, 0xB8FFFFFF, 0x0EF7F1E6)
+    val Fg get() = Color(p.fg)
+    val Fg2 get() = Color(p.fg2)
+    val Fg3 get() = Color(p.fg3)
+
+    val Line get() = Color(p.line)
+    val Line2 get() = Color(p.line2)
+    val RowBg get() = Color(p.rowBg)
 
     /* 聚焦/选中的反色底：留 12% 透明度 —— 深色主题里不是一块死白补光灯，
-       浅色主题里也不是一块死黑。文字/图标仍用实心 HiFg，对比度不受影响。
-       压在背景色雾上会有极轻的偏色，这正是「融进画面」要的效果。 */
-    val HiBg get() = c(0xE0FFFFFF, 0xE0101620, 0xE0F7F1E6)
-    val HiFg get() = c(0xFF0C0F15, 0xFFFFFFFF, 0xFF17110A)
+       浅色主题里也不是一块死黑。文字/图标仍用实心 HiFg，对比度不受影响。 */
+    val HiBg get() = Color(p.hiBg)
+    val HiFg get() = Color(p.hiFg)
 
-    val Ring get() = c(0xFFFFFFFF, 0xFF101620, 0xFFF7F1E6)
+    val Ring get() = Color(p.ring)
 
-    /** 背景墙：深色是近黑，浅色是**压过一档**的冷灰（原 #E9EDF4 在暗房间整屏发白、刺眼）。
-        详情页的底部渐隐也用它，别再硬编码。 */
-    val Wall get() = c(0xFF06080B, 0xFFDCE2EC, 0xFF100C08)
+    /** 背景墙。详情页的底部渐隐也用它，别再硬编码 */
+    val Wall get() = Color(p.wall)
 
-    /** 卡片面：浅色不用纯白 —— 纯白 + 大屏就是一块背光板，留 2% 灰反而让卡沿更稳。 */
-    val Card get() = c(0xFF0B0E14, 0xFFF9FAFD, 0xFF17120C)
+    /** 卡片面：浅色不用纯白 —— 纯白 + 大屏就是一块背光板，留 2% 灰反而让卡沿更稳 */
+    val Card get() = Color(p.card)
 
     /** 分类磁贴的底：比 Card 亮一档，给「本栏主色渐变」留出过渡空间 */
-    val TileBase get() = c(0xFF1A1F28, 0xFFF5F7FB, 0xFF231A11)
+    val TileBase get() = Color(p.tileBase)
 
     /** 图片还没解码完时的兜底色 / 由它派生边缘渐变。必须跟墙同色系，否则会先闪一块冷灰 */
-    val BlurBase get() = c(0xFF12151C, 0xFFF1F3F8, 0xFF1A140D)
+    val BlurBase get() = Color(p.blurBase)
 
     /** 顶栏整条底（毛玻璃）、导航胶囊底（更淡一层）、顶栏玻璃胶囊 */
-    val NavBg get() = c(0xE60C0F15, 0xF2101620, 0xE617110A)
-    val NavPill get() = c(0x75090C12, 0x0E101620, 0x75140E07)
-    val Glass get() = c(0x85090C12, 0xE6FFFFFF, 0x85140E07)
+    val NavBg get() = Color(p.navBg)
+    val NavPill get() = Color(p.navPill)
+    val Glass get() = Color(p.glass)
 
-    val BtnBg get() = c(0xF2F7FAFF, 0xFF101620, 0xF2F7F1E6)
-    val BtnFg get() = c(0xFF0C0F15, 0xFFFFFFFF, 0xFF17110A)
+    val BtnBg get() = Color(p.btnBg)
+    val BtnFg get() = Color(p.btnFg)
 
-    /** 存储卡片分段颜色。暖夜版本压掉一点蓝，免得在暖底上单独亮成一块冷色 */
-    val MeterApp get() = c(0xFF5B8FC9, 0xFF5B8FC9, 0xFF6E8CBE)
-    val MeterCache get() = c(0xFF8A7BD8, 0xFF8A7BD8, 0xFFA084CE)
-    val MeterFree get() = c(0xFF35C07A, 0xFF35C07A, 0xFF46BD86)
-    val SwitchOn get() = c(0xFF35C07A, 0xFF35C07A, 0xFF46BD86)
+    /** 安卓绿：全局「提示 / 强调」色（可更新、角标、本周更新、新版本小点）。
+     *  替换掉原来的琥珀黄（2026-12-17）。深色主题用官方 Android 绿 #3DDC84；
+     *  浅色主题压深一档，白底上才有足够对比。星标（⭐）的金色不在此列，仍是金色 */
+    val Green get() = if (dark) Color(0xFF3DDC84) else Color(0xFF1E9E5A)
+    /** 压在 [Green] 实心底上的文字 / 图标：深绿近黑 */
+    val OnGreen get() = Color(0xFF04130C)
+    /** 绿色小标里的字（浅底 + 绿字那种）：深色主题用亮绿，浅色主题用深绿 */
+    val GreenText get() = if (dark) Color(0xFF7DF0AE) else Color(0xFF0F6B3A)
+
+    val MeterApp get() = Color(p.meterApp)
+    val MeterCache get() = Color(p.meterCache)
+    val MeterFree get() = Color(p.meterFree)
+    val SwitchOn get() = Color(p.switchOn)
 }
 
 /**
@@ -215,22 +297,12 @@ fun Wall(tints: List<Color>) {
                     ),
                 )
             }
-            blob(-0.11f * w, -0.42f * h, 0.66f * w, a0, if (d) 0.62f else 0.26f)
-            blob(1.17f * w, -0.34f * h, 0.62f * w, a1, if (d) 0.50f else 0.22f)
-            blob(0.46f * w, 1.50f * h, 0.72f * w, a2, if (d) 0.34f else 0.13f)
-            drawRect(
-                Brush.verticalGradient(
-                    /* 这层是墙面最后的压暗/提亮，必须跟墙同色温：原来只分深浅两支，
-                       暖夜接进来后如果还走深色那支冷黑，整屏会蒙上一层偏蓝的灰。 */
-                    when (C.mode) {
-                        C.Mode.Dark -> listOf(Color(0x1F090B10), Color(0xA606080B))
-                        C.Mode.Warm -> listOf(Color(0x1F110B06), Color(0xA6100C08))
-                        /* 浅色这层是「顶部提亮」的白雾：原来 35% 白会把压暗过的墙面又提回去，
-                           减到 18% 才守得住整体明度，也只留一点柔光的方向感。 */
-                        C.Mode.Light -> listOf(Color(0x2EFFFFFF), Color(0x1AE6ECF5))
-                    },
-                ),
-            )
+            val hz = C.haze
+            blob(-0.11f * w, -0.42f * h, 0.66f * w, a0, (if (d) 0.62f else 0.26f) * hz)
+            blob(1.17f * w, -0.34f * h, 0.62f * w, a1, (if (d) 0.50f else 0.22f) * hz)
+            blob(0.46f * w, 1.50f * h, 0.72f * w, a2, (if (d) 0.34f else 0.13f) * hz)
+            /* 最后一层压暗 / 提亮：按主题取（暖夜偏暖、午夜蓝偏蓝、浅色是顶部的白雾） */
+            drawRect(Brush.verticalGradient(listOf(C.veilTop, C.veilBottom)))
         }
     }
 }
@@ -541,6 +613,17 @@ fun Modifier.ring(
             }
         }
 }
+
+/**
+ * 列表卡片的投影（2026-12-18 精简）：亮色主题下网格里一屏 12–20 张卡都画 20dp 投影，
+ * 电视 GPU 每帧要做十几次阴影模糊，滚动时掉帧。改成：平时只画 1dp 细描边（[C.Line]）定边，
+ * **只有聚焦的那张**才画投影。深色主题本来就不画。
+ */
+@Composable
+fun Modifier.listShadow(focused: Boolean, shape: androidx.compose.ui.graphics.Shape, radius: Dp = 16.dp): Modifier =
+    if (C.dark) this
+    else if (focused) this.cardShadow(shape, radius)
+    else this.border(1.dp, C.Line, shape)
 
 /** 卡片投影：亮色主题必须有，否则白卡贴白底；深色主题只留极淡的一层 */
 @Composable

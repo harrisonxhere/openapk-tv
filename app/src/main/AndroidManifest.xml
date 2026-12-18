@@ -3,6 +3,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 静默更新：Android 12+ 系统只有在安装方声明并拿到这条普通权限、且是本应用自己装过的包
+         （或自更新）时，才认 USER_ACTION_NOT_REQUIRED；缺这条一律弹确认框 -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- 「先卸载再装」要用 PackageInstaller.uninstall 卸载别人签名的同名包，缺这条会被系统拒绝 -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 

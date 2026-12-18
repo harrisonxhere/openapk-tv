@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- debug 包与正式版同装时靠图标文字区分（包名为 app.openapk.debug） -->
+    <string name="app_name">OpenAPK TV Debug</string>
+</resources>

@@ -27,8 +27,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +41,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -49,6 +54,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,8 +66,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -74,6 +82,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -97,6 +106,11 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
@@ -119,6 +133,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -151,6 +167,8 @@ class FocusHandoff {
  */
 class RoomMemo {
     val grid = LazyGridState()
+    /** 上一次的筛选组合；变了才把网格滚回顶部（从详情返回时组合不变，位置保留） */
+    var filterKey: String? = null
     val pick = mutableStateOf<String?>(null)
     val pickTag = mutableStateOf<String?>(null)
 }
@@ -163,6 +181,7 @@ class RoomMemo {
  */
 class TopicMemo {
     val list = LazyListState()
+    val grid = LazyGridState()
     val last = mutableStateOf<String?>(null)
 }
 
@@ -199,16 +218,20 @@ private fun groupIcon(k: String) = when (k) {
     else -> Icons.Grid
 }
 
-private fun appsOfGroup(k: String): List<App> =
-    Catalog.visible.filter { it.group == k }.sortedByDescending { it.stars }
+private fun appsOfGroup(k: String): List<App> {
+    Catalog.indexVisible()
+    return Catalog.byGroup[k].orEmpty()
+}
 
-private fun groupTotal(k: String): Int = Catalog.apps.count { it.group == k }
+private fun groupTotal(k: String): Int = Catalog.groupAll[k] ?: 0
 
 /** 上游原始标签维度的取数：详情页「同房间」用它，粒度比一级分类细 */
-private fun appsOfRoom(k: String): List<App> =
-    Catalog.visible.filter { it.room == k }.sortedByDescending { it.stars }
+private fun appsOfRoom(k: String): List<App> {
+    Catalog.indexVisible()
+    return Catalog.byRoom[k].orEmpty()
+}
 
-private fun roomTotal(k: String): Int = Catalog.apps.count { it.room == k }
+private fun roomTotal(k: String): Int = Catalog.roomAll[k] ?: 0
 
 /* ============================================================
    根
@@ -219,7 +242,8 @@ fun OpenApkApp() {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) {
         Catalog.load(ctx)
-        /* 目录一读完就开始在后台把首屏的图拉到磁盘上 */
+        /* 目录一读完就开始在后台把首屏的图拉到磁盘上；已装应用的图标排最前（「我的应用」每次都是这一批） */
+        Warm.installedPkgs = withContext(Dispatchers.IO) { runCatching { Device.all(ctx).keys }.getOrDefault(emptySet()) }
         Warm.start()
     }
 
@@ -325,7 +349,7 @@ fun OpenApkApp() {
        「设置 › 检查更新」那一行里，不专门走过去就不知道有更新。
        包列表的读取放 Default 线程：getInstalledPackages 是一次 binder 调用，别占首帧。 */
     var updateCount by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Device.tick, UpdateIndex.epoch, Catalog.apps.size) {
+    LaunchedEffect(Device.tick, Device.ready, UpdateIndex.epoch, Catalog.apps.size) {
         updateCount = withContext(Dispatchers.Default) {
             installedApps(ctx).count { (a, i) -> UpdateIndex.needsInstall(a, i) }
         }
@@ -598,60 +622,56 @@ private fun BoxScope.TopBar(
     selfNew: Boolean = false,
     handoff: FocusHandoff,
 ) {
+    /* 2026-12-17 改版：三段式 —— 左品牌、中导航、右工具。
+       以前是「品牌 + 分隔线 + 一整条带描边的胶囊」全挤在左边，右边只剩两个图标，重心偏左；
+       胶囊里选中 / 未选中只差一层灰，选中和聚焦又都用整块底色，容易混。
+       现在导航去掉外框，三个选项只是文字，选中 = 字加粗 + 下面一条短横线，聚焦 = 反色胶囊 ——
+       「我在哪」和「焦点在哪」是两种不同的视觉语言。 */
     Box(Modifier.at(0, 4).width(1152.dp).height(64.dp)) {
+        /* 左：品牌 */
         Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-            /* 品牌：线条描边电视图标 + 名称 */
-            Brand(42.dp)
-            Spacer(Modifier.width(12.dp))
-            T(str(R.string.app_name), 20.sp, weight = FontWeight.Bold, tight = true)
+            Brand(40.dp)
+            Spacer(Modifier.width(11.dp))
+            T(str(R.string.app_name), 19.sp, weight = FontWeight.Bold, tight = true, maxLines = 1)
+        }
 
-            Spacer(Modifier.width(16.dp))
-            Box(Modifier.width(1.dp).height(28.dp).background(C.Line))
-            Spacer(Modifier.width(28.dp))
-
-            /* 导航胶囊：发现 / 分类 / 我的应用 —— 三项等分。
-               等分宽度不能靠 weight：胶囊本身是 wrap-content，weight 会把剩下的大半条顶栏分给它。
-               所以先量出三个标签里最宽的一个（按最粗的 Bold 量：聚焦/选中就是这一档，
-               量细了字会被裁），再给三项同一个 width，胶囊才会在胶囊里居中、左右对称。
-               量出来的宽度跟着语言走，换到长标签的语言（My Apps / Meine Apps）也不会被裁。 */
-            val entries = listOf(Tab.Discover, Tab.Categories, Tab.Mine)
-            val labels = entries.map { t -> if (t == Tab.Mine) str(R.string.mine_title) else str(t.label) }
-            val measurer = rememberTextMeasurer()
-            val density = LocalDensity.current
-            val itemW = remember(labels.joinToString("\u0001"), density) {
-                val widest = labels.maxOf { s ->
-                    measurer.measure(
-                        AnnotatedString(s),
-                        TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
-                    ).size.width
-                }
-                with(density) { widest.toDp() } + 56.dp   // 左右各 28dp：给「我的应用」右上角的更新角标留位，不压到字上
+        /* 中：导航。三项等宽（先量出最宽的标签，再各加左右 22dp），整组在整条顶栏上居中。
+           等宽不靠 weight：Row 是 wrap-content，weight 会把剩余宽度全分给它，导致没法居中 */
+        val entries = listOf(Tab.Discover, Tab.Categories, Tab.Mine)
+        val labels = entries.map { t -> if (t == Tab.Mine) str(R.string.mine_title) else str(t.label) }
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val itemW = remember(labels.joinToString("\u0001"), density) {
+            val widest = labels.maxOf { l ->
+                measurer.measure(
+                    AnnotatedString(l),
+                    TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
+                ).size.width
             }
-            Row(
-                Modifier.height(56.dp).clip(CircleShape)
-                    .background(C.NavPill)
-                    .border(1.dp, C.Line, CircleShape)
-                    .padding(5.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                entries.forEachIndexed { i, t ->
-                    NavItem(
-                        text = labels[i],
-                        width = itemW,
-                        selected = tab == t && !deep,
-                        enabled = !deep,
-                        onClick = { onTab(t) },
-                        requester = requesters[t],
-                        /* 正停在「我的应用」上时不标：页头副标已经写了「M 项可更新」 */
-                        badge = if (t == Tab.Mine && tab != Tab.Mine) updates else 0,
-                    )
-                }
+            /* 左右各 22dp；「我的应用」右上角的更新角标压在这块余量里，不顶到字 */
+            with(density) { widest.toDp() } + 44.dp
+        }
+        Row(
+            Modifier.align(Alignment.Center),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            entries.forEachIndexed { i, t ->
+                NavItem(
+                    text = labels[i],
+                    width = itemW,
+                    selected = tab == t && !deep,
+                    enabled = !deep,
+                    onClick = { onTab(t) },
+                    requester = requesters[t],
+                    /* 正停在「我的应用」上时不标：页头副标已经写了「M 项可更新」 */
+                    badge = if (t == Tab.Mine && tab != Tab.Mine) updates else 0,
+                )
             }
+        }
 
-            Spacer(Modifier.width(16.dp))
-
-            /* 搜索：胶囊外的独立方形按钮 */
+        /* 右：工具（搜索 + 设置）。搜索页里搜索钮是选中态；进了分类房间（deep）设置钮不显示 */
+        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
             val onSearchTab = tab == Tab.Search && !deep
             TopIconBtn(
                 icon = Icons.Search,
@@ -659,13 +679,7 @@ private fun BoxScope.TopBar(
                 enabled = !deep,
                 selected = onSearchTab,
             )
-
-            Spacer(Modifier.weight(1f))
-
-            Box(Modifier.width(1.dp).height(28.dp).background(C.Line))
-            Spacer(Modifier.width(20.dp))
-
-            /* 设置：最右。有新版本时右上角带一个点 */
+            Spacer(Modifier.width(8.dp))
             if (!deep) TopIconBtn(Icons.Gear, onGear, enabled = true, dot = selfNew)
         }
     }
@@ -699,7 +713,7 @@ private fun TopIconBtn(
             if (dot) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp)
-                        .size(8.dp).background(Color(0xFFE9A03C), CircleShape),
+                        .size(8.dp).background(C.Green, CircleShape),
                 )
             }
         }
@@ -718,47 +732,42 @@ private fun NavItem(
     badge: Int = 0,
 ) {
     Focusable(onClick, Modifier.focusProperties { canFocus = enabled }, requester) { f ->
-        /* 分段控件的外框只有 44dp 高、内边距 4dp：ring() 会向外扩 2(gap)+2(线)+7(光晕)dp，
-           加上 1.06 放大，必然被父级 clip(CircleShape) 削平，还会盖到相邻胶囊上——
-           截图里那道被切掉的白弧和「分类」左缘的月牙就是这么来的。
-           所以导航项不走外扩焦点环：聚焦 = 反色实心白胶囊 + 深色字，边缘完整留在 gutter 内。 */
-        val bg by animateColorAsState(
-            when {
-                f -> C.HiBg
-                /* 选中态：Fg 半透明实心，不带描边。
-                   对比度按「比静息高一个台阶、又明显低于聚焦反色」来定，
-                   原来 18% 在深色主题里几乎看不出来，抬到 30%。 */
-                selected -> C.Fg.copy(alpha = if (C.dark) 0.30f else 0.22f)
-                else -> Color.Transparent
-            },
-            tween(140),
-            label = "nav-item-bg",
-        )
+        /* 不走外扩焦点环：ring() 会向外画 2+2+7dp 的环，导航项又紧挨着，环会盖到邻项上。
+           聚焦 = 整个胶囊反色（C.HiBg + 深色字），边缘完整留在自己 46dp 的高度内。
+           选中 = 字加粗 + 底部一条短横线（不加底色），所以「选中」和「聚焦」一眼分得开：
+           焦点停在别的选项上时，选中那项仍然留着横线，用户知道自己还在哪个页。 */
+        val bg by animateColorAsState(if (f) C.HiBg else Color.Transparent, tween(140), label = "nav-item-bg")
+        val bar by animateFloatAsState(if (selected && !f) 1f else 0f, tween(160), label = "nav-bar")
         Box(
-            Modifier.width(width).height(46.dp)
-                .background(bg, CircleShape),
+            Modifier.width(width).height(46.dp).background(bg, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             T(
-                text, 15.sp,
+                text, 17.sp,
                 color = if (f) C.HiFg else if (selected) C.Fg else C.Fg3,
-                /* 比正文重一档：顶栏是 3 米外最先要找的「方向标」，
-                   Medium 在胶囊里发虚，静息态也压到 SemiBold，选中/聚焦再上一档 Bold。 */
+                /* 顶栏是 3 米外最先要找的「方向标」：静息 SemiBold，选中 / 聚焦 Bold */
                 weight = if (f || selected) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            /* 选中横线：22×3，圆头，落在胶囊下沿内 5dp */
+            Box(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
+                    .width(22.dp).height(3.dp).graphicsLayer { alpha = bar }
+                    .background(C.Fg, CircleShape),
             )
             /* 更新角标：和「我的应用」行里的「更新」胶囊同一个琥珀色。聚焦时整颗反色，
                琥珀压在反色底上仍然看得见，所以不用跟着换色 */
             if (badge > 0) {
                 Box(
-                    Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 8.dp)
+                    Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 4.dp)
                         .height(17.dp).clip(CircleShape)
-                        .background(Color(0xFFE9A03C))
+                        .background(C.Green)
                         .padding(horizontal = 5.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     T(
                         if (badge > 99) "99+" else badge.toString(), 11.sp,
-                        color = Color(0xFF1C1200), weight = FontWeight.Bold, tight = true, maxLines = 1,
+                        color = C.OnGreen, weight = FontWeight.Bold, tight = true, maxLines = 1,
                     )
                 }
             }
@@ -778,6 +787,7 @@ private fun NavItem(
    后面 4 个应用等宽，横向间距 20 —— 应用卡宽 = (1152-128-80)/4 = 236。
    分栏集合与顺序 = 分类页的一级分类（GROUP_KEYS，后接 OTHER），
    名字走 groupName()、数量走 tile_count，和磁贴是同一套口径。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BoxScope.HomeScreen(
     hero: List<App>,
@@ -797,7 +807,7 @@ private fun BoxScope.HomeScreen(
     val pool = remember(Prefs.filterKey) { Catalog.homeFeed }
     val recent = remember(Prefs.filterKey, UpdateIndex.epoch) {
         /* 索引到了（epoch 变）要重算：这一行读的是「比内置目录新的 Release」，见 Catalog.recentUpdates */
-        Catalog.recentUpdates(4)
+        Catalog.recentUpdates(12)
     }
     /* 分类分栏：和「分类」页同一套一级分类 —— 分组键是 group 而不是上游 room，
        顺序也照抄 GROUP_KEYS（「其它」压最后），不按数量重排。
@@ -807,7 +817,8 @@ private fun BoxScope.HomeScreen(
         val byGroup = pool.groupBy { it.group }
         (GROUP_KEYS + GROUP_OTHER).mapNotNull { g ->
             val all = byGroup[g] ?: return@mapNotNull null
-            Triple(g, all.sortedByDescending { it.stars }.take(4), all.size)
+            /* 每天从星标前 20 里轮换 4 款（见 Catalog.shelfPicks），常来的人每天看到不同的一批 */
+            Triple(g, Catalog.shelfPicks(all), all.size)
         }
     }
     /* 右栏「每日发现」：每天换一批 4 款，各来自不同分类。
@@ -842,6 +853,8 @@ private fun BoxScope.HomeScreen(
        行序号见 [recentRow] / [shelfBase]。 */
     val scope = rememberCoroutineScope()
     fun alignRow(index: Int) {
+        /* 已经对齐时不再发滚动：同一行内左右移动，每一格都会调到这里 */
+        if (listState.firstVisibleItemIndex == index && listState.firstVisibleItemScrollOffset == 0) return
         scope.launch { runCatching { listState.animateScrollToItem(index) } }
     }
 
@@ -856,32 +869,48 @@ private fun BoxScope.HomeScreen(
         Modifier.at(0, 72).width(1152.dp).height(588.dp),
         contentAlignment = Alignment.Center,
     ) {
+      /* 纵向滚动只认 alignRow 一种：LazyColumn 自带的 bringIntoView 会先把聚焦卡「最少挪动」地
+         拉进视口（常常往下推一截），alignRow 紧接着又把整行对齐到顶部 —— 两次方向相反的滚动
+         叠在一起，就是用户看到的「一下上一下下」。这里把纵向的默认挪动关掉；
+         行内的 LazyRow 重新拿回默认规则（rowSpec），左右滚动照常 */
+      val rowSpec = LocalBringIntoViewSpec.current
+      CompositionLocalProvider(LocalBringIntoViewSpec provides NoVerticalNudge) {
       LazyColumn(
         state = listState,
         modifier = Modifier.requiredWidth(maxWidth + 32.dp).height(588.dp),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 40.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        /* 第一屏要露出「最近更新」的标题，提示下面还有内容：
+           主推 344→304、行距 24→20、专题行 180→172，合计省出约 56dp */
+        verticalArrangement = Arrangement.spacedBy(20.dp),
       ) {
-        /* 主推卡 648 + 右侧本周热门 484，顶部对齐。
-           热门标题 24 高、内容 38 起（比左侧少 2 是因为热门行之间有 6dp 行距，
-           末行 272..344 才能与主推卡底边齐平）。 */
+        /* 主推卡 648×304 + 右侧每日发现 484，顶部对齐。
+           每日发现内容 38 起，4 行 × 62 高、步长 68，末行 242..304 与主推卡底边齐平。 */
         item(key = "hero") {
-            Box(Modifier.fillMaxWidth().height(344.dp)) {
+            Box(Modifier.fillMaxWidth().height(304.dp)) {
                 HeroCarousel(
                     hero = hero,
                     idx = heroIdx,
-                    modifier = Modifier.width(648.dp).height(344.dp),
+                    modifier = Modifier.width(648.dp).height(304.dp),
                     requester = heroRequester,
-                    onFocusChange = onHeroFocus,
+                    /* 纵向默认挪动已关，回到最上面要自己滚 */
+                    onFocusChange = { f -> onHeroFocus(f); if (f) alignRow(0) },
                 ) { openDetail(it) }
-                Box(Modifier.offset(x = 668.dp).width(484.dp).height(344.dp)) {
-                    /* 与专题/分类行共用 SectionHead，标题口径全首页一致（高 28，内容仍从 38 起） */
-                    SectionHead(str(R.string.sec_daily), str(R.string.sec_daily_sub))
+                Box(Modifier.offset(x = 668.dp).width(484.dp).height(304.dp)) {
+                    /* 右栏标题单独排：22sp 的 SectionHead 是给整行用的，放在 484 宽的窄栏里、
+                       紧贴主推卡顶边，比左边主推卡的名字还显眼，喧宾夺主。
+                       这里降到 15sp、和副标同一条基线，高 26，列表从 34 起 */
+                    Row(Modifier.fillMaxWidth().height(26.dp), verticalAlignment = Alignment.CenterVertically) {
+                        T(str(R.string.sec_daily), 15.sp, weight = FontWeight.Bold, maxLines = 1)
+                        Spacer(Modifier.width(8.dp))
+                        T(str(R.string.sec_daily_sub), 11.5.sp, color = C.Fg3, maxLines = 1)
+                    }
                     picks.forEachIndexed { i, p ->
                         HotRow(
                             a = p.app,
-                            modifier = Modifier.offset(x = 0.dp, y = (38 + i * 78).dp)
-                                .fillMaxWidth().height(72.dp),
+                            onFocus = { alignRow(0) },
+                            /* 4 行 × 61、步长 69：末行 241..302，与主推卡底边 304 基本齐平 */
+                            modifier = Modifier.offset(x = 0.dp, y = (34 + i * 69).dp)
+                                .fillMaxWidth().height(61.dp),
                         ) { openDetail(p.app.id) }
                     }
                 }
@@ -896,12 +925,13 @@ private fun BoxScope.HomeScreen(
            566×2+20 = 1152 正好铺满整行，右沿与最近更新/分类行同一条线。 */
         if (topics.isNotEmpty()) {
             item(key = "topics") {
+            CompositionLocalProvider(LocalBringIntoViewSpec provides rowSpec) {
                 Column {
                     /* 副标只留「精选合集」（2026-12-14 用户最终定的口径）：
                        先删过一版「编辑挑的，每款一句理由」，理由是跟卡面导语重复；
                        改回短语是给这一行一个「这是什么」的定位，不再复述理由。 */
                     SectionHead(str(R.string.row_topics), str(R.string.row_topics_sub))
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     /* 聚焦环画在卡片 bounds 之外（gap 2 + 环 2 + halo 7），LazyRow 会在自己的
                        bounds 处裁掉越界内容：首张卡贴在行首时左半边环整段被切掉，只剩上下
                        两个角（用户截图现场）。左右各放出 room 再用 contentPadding 收回来，
@@ -919,8 +949,9 @@ private fun BoxScope.HomeScreen(
                             /* 亮色主题卡片有投影，LazyRow 在自己 bounds 处会把投影切成一条硬边灰带
                                （用户截图：卡片下方一道灰条）。纵向多留 6dp，配合 TopicCard 投影减半，
                                投影在行内完整淡出 */
-                            Modifier.requiredWidth(maxWidth + room * 2).height(180.dp),
-                            contentPadding = PaddingValues(horizontal = room, vertical = 16.dp),
+                            /* 12dp 是下限：投影 10dp + 聚焦环外沿约 10dp，再小灰带会回来 */
+                            Modifier.requiredWidth(maxWidth + room * 2).height(172.dp),
+                            contentPadding = PaddingValues(horizontal = room, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -943,6 +974,7 @@ private fun BoxScope.HomeScreen(
                 }
             }
         }
+        }
 
         /* 最近更新：紧跟专题之后 —— 专题是「编辑替你挑的」，更新是「有什么新的」，
            先给推荐再给新版本；再往下才是按分类摊开的全量。
@@ -951,23 +983,39 @@ private fun BoxScope.HomeScreen(
            148 行只给图 123.75，卡面比专题卡矮 24.25dp —— 这是用户要的那口气，
            别再单方面改回去；要齐平是改专题卡，不是抬这行。 */
         item(key = "recent") {
+            CompositionLocalProvider(LocalBringIntoViewSpec provides rowSpec) {
             Column {
                 SectionHead(str(R.string.row_recent), str(R.string.row_recent_sub))
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    Modifier.fillMaxWidth().height(148.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    recent.forEach { a ->
-                        WideCard(
-                            a = a,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            requester = if (a.id == lastId) handoff.target else null,
-                            onFocus = { onCardFocus(a.id, recentRow); alignRow(recentRow) },
-                        ) { openDetail(a.id) }
+                /* 4 + 行内上留白 12 = 16，与分类栏标题到卡片的距离一致 */
+                Spacer(Modifier.height(4.dp))
+                /* 可横向滚动：放 12 款。卡宽 273 不变（4 张正好一屏），
+                   左右各探出 room 给聚焦环和投影留位，做法与专题行相同 */
+                BoxWithConstraints(contentAlignment = Alignment.Center) {
+                    val room = 14.dp
+                    /* 与影视、图片等大横幅栏同宽同高：那几栏是 4 张卡 + 行尾 128 宽的「查看全部」，
+                       间距 20，所以卡宽 = (行宽 − 128 − 4×20) / 4 ≈ 236，行高 148 */
+                    val cardW = (maxWidth - 128.dp - 20.dp * 4) / 4
+                    val recentRowState = rememberLazyListState()
+                    PrefetchRow(recentRowState, recent) { cardArt(it) }
+                    LazyRow(
+                        modifier = Modifier.requiredWidth(maxWidth + room * 2).height(148.dp + 24.dp),
+                        state = recentRowState,
+                        contentPadding = PaddingValues(horizontal = room, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        items(recent, key = { "recent:" + it.id }) { a ->
+                            WideCard(
+                                a = a,
+                                modifier = Modifier.width(cardW).fillMaxHeight(),
+                                requester = if (a.id == lastId) handoff.target else null,
+                                onFocus = { onCardFocus(a.id, recentRow); alignRow(recentRow) },
+                                meta = (a.version.takeIf { it.isNotBlank() }?.let { "v" + it.removePrefix("v") + " · " } ?: "") + Fmt.ago(a.date),
+                            ) { openDetail(a.id) }
+                        }
                     }
                 }
             }
+        }
         }
 
         itemsIndexed(shelves, key = { _, s -> "shelf:" + s.first }) { i, shelf ->
@@ -975,6 +1023,9 @@ private fun BoxScope.HomeScreen(
                 group = shelf.first,
                 apps = shelf.second,
                 total = shelf.third,
+                /* 前 3 栏大横幅卡，后面改紧凑图标卡：12 栏长得一样，往下翻很单调 */
+                compact = i >= 3,
+                pool = pool,
                 lastId = lastId,
                 target = handoff.target,
                 alignSelf = { alignRow(shelfBase + i) },
@@ -983,6 +1034,7 @@ private fun BoxScope.HomeScreen(
                 openRoom = openRoom,
             )
         }
+      }
       }
     }
 
@@ -1003,6 +1055,12 @@ private fun BoxScope.HomeScreen(
                 ),
         )
     }
+}
+
+/** 首页 LazyColumn 用：不做任何纵向挪动，纵向位置完全交给 alignRow */
+@OptIn(ExperimentalFoundationApi::class)
+private val NoVerticalNudge = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
 }
 
 /** 区块标题：与专题栏一致的标题样式 - 24sp粗体主标 + 11.5sp副标，统一间距 */
@@ -1034,32 +1092,95 @@ private fun ShelfRow(
     onCardFocus: (String) -> Unit,
     openDetail: (String) -> Unit,
     openRoom: (String) -> Unit,
+    /** 紧凑栏：小横幅卡、一行 6 款，用于第 4 栏以后 */
+    compact: Boolean = false,
+    /** 首页可见池，用来数这一栏本周有几款更新（副标题） */
+    pool: List<App> = emptyList(),
 ) {
+    /* 副标题给真信息：总数 + 本周更新数。「精选 4 款」每栏都一样，等于没写 */
+    val weekNew = remember(group, pool, UpdateIndex.epoch) {
+        val cut = java.time.LocalDate.now().minusDays(7).toString()
+        pool.count { it.group == group && UpdateIndex.effective(it).date >= cut }
+    }
+    val sub = if (weekNew > 0) str(R.string.shelf_meta, Fmt.count(total), weekNew)
+    else str(R.string.shelf_meta_plain, Fmt.count(total))
+    /* 紧凑栏 6 款：卡宽约 159、卡面约 90 高，宽高比 ≈ 1.75，接近横幅的 16:9 */
+    val shown = remember(group, apps, pool) {
+        if (!compact) apps
+        else Catalog.shelfPicks(pool.filter { it.group == group }, n = 6, poolSize = 24)
+    }
     Column {
-        /* 标题副标只留「精选了几款」——总数已经写在首位卡的卡面上，这里再报一遍是重复 */
-        SectionHead(groupName(group), str(R.string.shelf_sub, apps.size))
+        SectionHead(groupName(group), sub)
         Spacer(Modifier.height(16.dp))
         Row(
-            Modifier.fillMaxWidth().height(148.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            Modifier.fillMaxWidth().height(if (compact) 112.dp else 148.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 20.dp),
         ) {
-            ViewAllCard(
-                accent = groupAccent(group),
-                total = total,
-                modifier = Modifier.width(128.dp).fillMaxHeight(),
-                requester = if (lastId == "all:$group") target else null,
-                onFocus = { onCardFocus("all:$group"); alignSelf() },
-            ) { openRoom(group) }
-            apps.forEach { a ->
-                WideCard(
+            /* 「查看全部」挪到行尾：遥控器进这一行先落在内容上，看完再决定要不要进分类；
+               以前它排第一，焦点一进来先停在一张只有数字的卡上 */
+            val slots = if (compact) 6 else 4
+            shown.forEach { a ->
+                if (compact) IconCard(
+                    a = a,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    requester = if (a.id == lastId) target else null,
+                    onFocus = { onCardFocus(a.id); alignSelf() },
+                ) { openDetail(a.id) }
+                else WideCard(
                     a = a,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     requester = if (a.id == lastId) target else null,
                     onFocus = { onCardFocus(a.id); alignSelf() },
                 ) { openDetail(a.id) }
             }
-            /* 应用不足 4 个时先占空位，保证应用卡宽度不随数量变化 */
-            repeat((4 - apps.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
+            /* 应用不足时先占空位，保证卡宽不随数量变化 */
+            repeat((slots - shown.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
+            ViewAllCard(
+                accent = groupAccent(group),
+                total = total,
+                modifier = Modifier.width(if (compact) 104.dp else 128.dp).fillMaxHeight(),
+                requester = if (lastId == "all:$group") target else null,
+                onFocus = { onCardFocus("all:$group"); alignSelf() },
+                footer = if (compact) 22.dp else 24.dp,
+            ) { openRoom(group) }
+        }
+    }
+}
+
+/** 紧凑栏的应用卡：缩小版横幅卡（约 159×90 卡面 + 名称），宽高比接近横幅。
+ *  比大横幅卡密度高，后面 9 栏用它，整页有大卡 / 小卡两种节奏 */
+@Composable
+private fun IconCard(
+    a: App,
+    modifier: Modifier = Modifier,
+    requester: FocusRequester? = null,
+    onFocus: () -> Unit = {},
+    onOpen: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val state = remember(a.id, Device.tick, Device.ready, UpdateIndex.epoch) {
+        Device.installedAs(ctx, a)?.let { i -> if (UpdateIndex.needsInstall(a, i)) 2 else 1 } ?: 0
+    }
+    val shape = tileShape(84.dp)
+    Focusable(onOpen, modifier, requester = requester, onFocus = onFocus) { f ->
+        Column(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.fillMaxWidth().weight(1f)
+                    .ring(f, tileRadius(84.dp), 1.03f)
+                    .listShadow(f, shape, 12.dp)
+                    .clip(shape),
+            ) {
+                /* 取图 / 衬底 / 内容全部交给 Cover（2026-12-18 统一封面组件）：
+                   这里只负责外框形状、聚焦环、投影 —— 不再各自判断「有没有横幅、衬底用什么算」 */
+                Cover(a, Modifier.fillMaxSize())
+                if (state != 0) InstallBadge(state == 2, Modifier.align(Alignment.TopStart).padding(6.dp))
+            }
+            Spacer(Modifier.height(6.dp))
+            T(
+                a.name, 12.sp,
+                color = if (f) C.Fg else C.Fg2,
+                weight = FontWeight.SemiBold, maxLines = 1,
+            )
         }
     }
 }
@@ -1075,6 +1196,8 @@ private fun ViewAllCard(
     modifier: Modifier = Modifier,
     requester: FocusRequester? = null,
     onFocus: () -> Unit = {},
+    /** 卡面下方与邻卡名称行对齐的留白 */
+    footer: androidx.compose.ui.unit.Dp = 24.dp,
     onClick: () -> Unit,
 ) {
     val shape = tileShape(122.dp)
@@ -1087,7 +1210,7 @@ private fun ViewAllCard(
             /* 不画外包边：边界交给「本栏主色渐变 + 投影」。1dp 的 C.Line 在一整排卡上会连成一条发灰的框 */
             Box(
                 Modifier.fillMaxWidth().weight(1f).ring(f, tileRadius(122.dp), 1.015f)
-                    .cardShadow(shape, 16.dp)
+                    .listShadow(f, shape, 16.dp)
                     .clip(shape)
                     .background(
                         if (f) Brush.linearGradient(listOf(C.HiBg, C.HiBg))
@@ -1118,7 +1241,7 @@ private fun ViewAllCard(
             }
             /* 卡面不放底部标题（「全部」已经在卡里），但正文高度要和应用卡对齐：
                8dp 间距 + 12.5sp 标题行 = 24dp */
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(footer))
         }
     }
 }
@@ -1159,8 +1282,10 @@ private fun TopicCard(
         val hue = TOPIC_HUES[Math.floorMod(index, TOPIC_HUES.size)]
         vivid(bmp?.let(::meanColor) ?: Color(0xFF7C8391), hue)
     }
-    val deep = lerp(tint, Color.Black, 0.55f)
-    val mid = lerp(tint, Color.Black, 0.18f)
+    /* 亮色主题：深色渐变大卡压在浅色页面上很沉。亮色改为「主色 → 更饱和的主色」的中明度渐变，
+       仍保留白字可读（主色明度上限约 0.55），整行比深色版轻一档；深色主题维持原样 */
+    val deep = if (C.dark) lerp(tint, Color.Black, 0.55f) else lerp(tint, Color.Black, 0.30f)
+    val mid = if (C.dark) lerp(tint, Color.Black, 0.18f) else lerp(tint, Color.Black, 0.08f)
     val shape = RoundedCornerShape(tileRadius(148.dp))
     val fan = apps.take(TOPIC_FAN)
     val more = apps.size - fan.size
@@ -1206,9 +1331,9 @@ private fun TopicCard(
                 )
             }
 
-            /* 右：图标扇。中心对齐扇区，间距和旋转随焦点插值：
-               未聚焦 42dp 间距、±9° 倾斜（叠得紧，像一叠卡片）；
-               聚焦 58dp 间距、几乎摆正（展开给你看）。 */
+            /* 右：横幅扇（3 张 96×54，16:9）。中心对齐扇区，间距和旋转随焦点插值：
+               未聚焦 50dp 间距、轻微倾斜（叠得紧，像一叠海报）；
+               聚焦 70dp 间距、几乎摆正。展开总宽 2×70 + 96 = 236，在 250 的扇区内 */
             Box(
                 Modifier.align(Alignment.CenterEnd).width(FAN_W).fillMaxHeight(),
                 contentAlignment = Alignment.Center,
@@ -1216,7 +1341,7 @@ private fun TopicCard(
                 val n = fan.size
                 fan.forEachIndexed { i, a ->
                     val k = i - (n - 1) / 2f
-                    val gap = 42f + 16f * spread
+                    val gap = 50f + 20f * spread
                     val rot = k * (6f * (1f - 0.8f * spread))
                     val lift = kotlin.math.abs(k) * 5f * (1f - spread)
                     FanIcon(
@@ -1239,35 +1364,42 @@ private fun TopicCard(
     }
 }
 
-/** 扇子最多几张：4 张 × 62dp 在 250 宽的扇区里展开到 58dp 间距刚好不出界 */
-private const val TOPIC_FAN = 4
+/** 扇子最多几张：横幅比方图标宽，3 张 96dp 宽在 250 的扇区里展开到 70dp 间距刚好不出界 */
+private const val TOPIC_FAN = 3
 private val FAN_W = 250.dp
 /** Fallback hues by row position when a banner has no usable colour: blue,
  *  orange, purple, teal, rose. First two sit far apart so side-by-side cards differ;
  *  "新机必备" uses blue and "电视当游戏机" uses orange (2026-12-16 用户要求互换). */
 private val TOPIC_HUES = listOf(214f, 28f, 262f, 178f, 336f)
 
-/** 扇子里的一张：白底圆角方块 + 应用图标。图标多为透明底，白底保证在任何主题色上都清楚；
- *  缺图时显示应用名首字母。 */
+/** 扇子里的一张：16:9 小横幅（96×54）。
+ *  先用横幅铺满；没有横幅才用图标 —— 图标居中、底色取图标边缘色，看起来仍是一张横幅，
+ *  与首页小横幅卡、分类磁贴同一套规则。两种都没有时显示应用名首字母。
+ *  白色细描边 + 投影，压在任何主题色渐变上都分得清边界 */
 @Composable
-private fun FanIcon(a: App, modifier: Modifier = Modifier) {
-    val raw = art(a.art.icon ?: a.art.banner, 160)
-    val bmp = remember(raw) { raw?.let { trimIcon(it) } }
-    val size = 62.dp
-    val shape = RoundedCornerShape(size * 0.26f)
+private fun FanIcon(a: App, modifier: Modifier = Modifier, width: Dp = 96.dp) {
+    val banner = art(a.art.banner, 240)
+    val bannerBmp = remember(banner) { if (blankArt(banner)) null else banner }
+    val iconRaw = if (bannerBmp == null) art(a.art.icon, 120) else null
+    val icon = remember(iconRaw) { iconRaw?.let { trimIcon(it) } }
+    val src = bannerBmp ?: iconRaw
+    val edges = remember(src) { src?.let { edgeColors(it) } ?: (Color(0xFFF7F8FB) to Color(0xFFE9ECF2)) }
+    val shape = RoundedCornerShape(width * 0.115f)
     Box(
-        modifier.size(size)
+        modifier.size(width, width * 9f / 16f)
             .shadow(10.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.35f))
-            .clip(shape).background(Color(0xFFF7F8FB)),
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(edges.first, edges.second)))
+            .border(1.dp, Color.White.copy(alpha = 0.35f), shape),
         contentAlignment = Alignment.Center,
     ) {
-        if (bmp != null) {
-            Image(
-                bmp, null, Modifier.fillMaxSize(0.76f),
+        when {
+            bannerBmp != null -> BannerArt(bannerBmp, Modifier.fillMaxSize(), filterQuality = FilterQuality.Medium)
+            icon != null -> Image(
+                icon, null, Modifier.fillMaxHeight(0.72f).aspectRatio(1f),
                 contentScale = ContentScale.Fit, filterQuality = FilterQuality.Medium,
             )
-        } else {
-            T(a.name.take(1).uppercase(), 24.sp, color = Color(0xFF2F3B66), weight = FontWeight.Bold, maxLines = 1)
+            else -> T(a.name.take(1).uppercase(), 22.sp, color = Color(0xFF2F3B66), weight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
@@ -1281,6 +1413,7 @@ private fun BoxScope.TopicScreen(
     openDetail: (String) -> Unit,
     handoff: FocusHandoff,
 ) {
+    val ctx = LocalContext.current
     val apps = remember(topic, Prefs.filterKey) { topic.resolved() }
     SubHead(
         title = topic.title(),
@@ -1294,28 +1427,52 @@ private fun BoxScope.TopicScreen(
         return
     }
 
-    val target = memo.last.value?.takeIf { id -> apps.any { it.id == id } } ?: apps.first().id
+    /* 专题色：与首页专题卡同一个取色（首位横幅均值 → 按行位色相提纯），
+       从卡片点进来，页头还是那一种颜色，不会「一进来就变成白色清单」 */
+    val index = remember(topic.id) { Catalog.topics.indexOfFirst { it.id == topic.id }.coerceAtLeast(0) }
+    val first = apps.first()
+    val raw = art(first.art.banner ?: first.art.icon, 240)
+    val bmp = remember(raw) { if (blankArt(raw)) null else raw }
+    val tint = remember(bmp, index) {
+        vivid(bmp?.let(::meanColor) ?: Color(0xFF7C8391), TOPIC_HUES[Math.floorMod(index, TOPIC_HUES.size)])
+    }
 
-    LazyColumn(
-        state = memo.list,
-        /* 页头 0..44；列表从 52 起，底部留 18 —— 6 行 × 84 + 5×10 = 554，
-           加上导语与内边距约 610，超出的部分靠滚动（专题超过 6 款时会变长）。 */
-        modifier = Modifier.at(0, 52).width(1152.dp).height(596.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    /* 本机状态：已装几款、还差哪几款没装、有没有正在下载的 */
+    val tick = Device.tick + Device.ready * 100_000
+    val missing = remember(apps, tick) { apps.filter { Device.installedAs(ctx, it) == null } }
+    val running = apps.count { Installer.busy(it.id) }
+
+    TopicBanner(
+        topic = topic,
+        apps = apps,
+        tint = tint,
+        installed = apps.size - missing.size,
+        missing = missing.size,
+        running = running,
+        onInstallAll = { missing.forEach { Installer.start(ctx, it) } },
+    )
+
+    val target = memo.last.value?.takeIf { id -> apps.any { it.id == id } } ?: apps.first().id
+    /* 2 列卡片网格，卡高 92：8 款 4 行一屏（4×92 + 3×12 = 404）。
+       页头 0..44、专题横幅 64..184（与返回钮之间留 20）、网格 192 起。
+       对齐：外层 Box 定在 0..1152，网格 requiredWidth 多出 2×12 给聚焦环留位，
+       由 Box 居中自动各探出 12。不能再叠 at(-12)：requiredWidth 超宽时本身就会居中，
+       再左移一次整块就偏了 12dp（上一版左边比横幅多出、右边比横幅短，就是这个原因） */
+    Box(Modifier.at(0, 192).width(1152.dp).height(464.dp), contentAlignment = Alignment.TopCenter) {
+    PrefetchGrid(memo.grid, apps, ahead = 8) { cardArt(it) }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        state = memo.grid,
+        modifier = Modifier.requiredWidth(1176.dp).fillMaxHeight(),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "lead") {
-            val lead = topic.lead()
-            if (lead.isNotBlank()) {
-                T(
-                    lead, 13.sp, Modifier.fillMaxWidth().padding(bottom = 2.dp),
-                    color = C.Fg2, maxLines = 2, line = 1.5f,
-                )
-            }
-        }
-        items(apps, key = { it.id }) { a ->
-            TopicAppRow(
+        itemsIndexed(apps, key = { _, it -> it.id }) { i, a ->
+            TopicAppCard(
                 a = a,
+                no = i + 1,
+                tint = tint,
                 why = topic.whyOf(a.id) ?: Summaries.text(a),
                 requester = if (a.id == target) handoff.target else null,
                 onFocus = { memo.last.value = a.id },
@@ -1323,62 +1480,182 @@ private fun BoxScope.TopicScreen(
             )
         }
     }
+    }
 }
 
-/** 专题页一行：横幅缩略 + 名称 + 一句话理由 + 星标。
- *
- *  理由（`why`）是专题区别于普通列表的唯一东西，所以给它两行、字号只比名称小 3.5sp；
- *  数据里缺这条（或切到没有译文的语言）时退回应用自己的多语言简介，绝不空着。 */
+/** 专题页顶部横幅：专题色渐变 + 导语 + 横幅扇 + 「安装全部」。
+ *  这是专题页唯一的大色块，下面的卡片保持中性，颜色只在这里和卡片编号上出现。 */
 @Composable
-private fun TopicAppRow(
+private fun BoxScope.TopicBanner(
+    topic: Topic,
+    apps: List<App>,
+    tint: Color,
+    installed: Int,
+    missing: Int,
+    running: Int,
+    onInstallAll: () -> Unit,
+) {
+    val deep = if (C.dark) lerp(tint, Color.Black, 0.55f) else lerp(tint, Color.Black, 0.30f)
+    val mid = if (C.dark) lerp(tint, Color.Black, 0.18f) else lerp(tint, Color.Black, 0.08f)
+    val shape = RoundedCornerShape(tileRadius(120.dp))
+    val fan = apps.take(TOPIC_FAN)
+    Box(
+        Modifier.at(0, 64).width(1152.dp).height(120.dp)
+            .cardShadow(shape, 12.dp)
+            .clip(shape)
+            .background(Brush.horizontalGradient(0f to deep, 0.6f to mid, 1f to tint)),
+    ) {
+        Box(
+            Modifier.align(Alignment.TopEnd).offset(80.dp, (-120).dp).size(380.dp)
+                .background(
+                    Brush.radialGradient(listOf(Color.White.copy(alpha = 0.18f), Color.Transparent)),
+                    CircleShape,
+                ),
+        )
+        /* 左：导语（专题的核心观点，以前是页头下一行 13sp 的灰字，几乎没人看） + 安装状态 + 按钮 */
+        Column(
+            Modifier.align(Alignment.CenterStart).width(700.dp)
+                .padding(start = 28.dp, end = 16.dp),
+        ) {
+            T(
+                topic.lead(), 15.sp, color = Color.White.copy(alpha = 0.92f),
+                maxLines = 2, line = 1.4f, weight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                InstallAllBtn(missing = missing, running = running, onClick = onInstallAll)
+                Spacer(Modifier.width(14.dp))
+                T(
+                    str(R.string.topic_installed, installed, apps.size), 12.sp,
+                    color = Color.White.copy(alpha = 0.7f), weight = FontWeight.SemiBold, maxLines = 1,
+                )
+            }
+        }
+        /* 右：与首页专题卡同一组横幅扇，常态展开（这里不需要靠焦点触发）。
+           横幅高 120，扇子用 112×63（首页卡片上是 96×54，128×72 太满）：上下各留约 28，
+           间距 86，展开总宽 2×86 + 112 = 284，放在 320 宽的扇区里 */
+        Box(
+            Modifier.align(Alignment.CenterEnd).width(320.dp).fillMaxHeight().padding(end = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val n = fan.size
+            fan.forEachIndexed { i, a ->
+                val k = i - (n - 1) / 2f
+                FanIcon(
+                    a,
+                    Modifier.offset((k * 86f).dp, (kotlin.math.abs(k) * 4f).dp)
+                        .graphicsLayer { rotationZ = k * 3f },
+                    width = 112.dp,
+                )
+            }
+        }
+    }
+}
+
+/** 「安装全部」：白底胶囊压在专题色上。没有可装的（全装过了）就变成一枚不可聚焦的「已全部安装」 */
+@Composable
+private fun InstallAllBtn(missing: Int, running: Int, onClick: () -> Unit) {
+    val enabled = missing > 0 && running == 0
+    val label = when {
+        running > 0 -> str(R.string.topic_installing, running)
+        missing > 0 -> str(R.string.topic_install_all, missing)
+        else -> str(R.string.topic_all_installed)
+    }
+    Focusable({ if (enabled) onClick() }, Modifier.focusProperties { canFocus = enabled }) { f ->
+        Row(
+            Modifier.height(38.dp).ring(f, 19.dp, 1.04f).clip(CircleShape)
+                .background(
+                    when {
+                        f -> Color.White
+                        enabled -> Color.White.copy(alpha = 0.9f)
+                        else -> Color.White.copy(alpha = 0.18f)
+                    },
+                )
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Ico(
+                if (missing > 0 || running > 0) Icons.Down else Icons.Check, 15.dp,
+                if (enabled) Color(0xFF101620) else Color.White,
+            )
+            Spacer(Modifier.width(8.dp))
+            T(
+                label, 13.sp,
+                color = if (enabled) Color(0xFF101620) else Color.White,
+                weight = FontWeight.Bold, maxLines = 1,
+            )
+        }
+    }
+}
+
+/** 专题页一张卡（约 566×92）：左 128×72 横幅 + 右「编号 / 名称 / 一句理由」。
+ *
+ *  理由（`why`）是专题区别于普通列表的唯一东西，给它两行；缺了退回应用简介，绝不空着。
+ *  编号用专题色：一期专题是一份有顺序的清单（编辑认为先装哪个），编号把这个顺序说出来，
+ *  也是卡片上唯一的一点专题色。 */
+@Composable
+private fun TopicAppCard(
     a: App,
+    no: Int,
+    tint: Color,
     why: String?,
     requester: FocusRequester? = null,
     onFocus: () -> Unit = {},
     onOpen: () -> Unit,
 ) {
-    val raw = art(a.art.banner ?: a.art.icon, 480)
-    val bmp = remember(raw) { if (blankArt(raw)) null else raw }
-    /* 121×68 的缩略图只有横幅的 1/8 宽，不裁掉自带留白的话，文字标类的横幅（Next Player、
-       Metrolist）缩到里面只剩一小块。与「每日发现」行共用同一个裁白边 + Fit 铺法。 */
-    val thumb = remember(bmp) { bmp?.let { trimIcon(it) } }
-    val edges = remember(bmp) { bmp?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
-    val shape = RoundedCornerShape(12.dp)
-    Focusable(onOpen, Modifier.fillMaxWidth().height(84.dp), requester = requester, onFocus = onFocus) { f ->
+    val ctx = LocalContext.current
+    val tick = Device.tick + Device.ready * 100_000
+    val installed = remember(a.id, tick) { Device.installedAs(ctx, a) }
+    val job = Installer.jobs[a.id]
+    val shape = tileShape(92.dp)
+    val artShape = tileShape(72.dp)
+    /* 编号色：亮色主题下专题色可能偏浅，压深一点保证在白卡上可读 */
+    val noColor = if (C.dark) lerp(tint, Color.White, 0.35f) else lerp(tint, Color.Black, 0.25f)
+    Focusable(onOpen, Modifier.fillMaxWidth().height(92.dp), requester = requester, onFocus = onFocus) { f ->
         Row(
-            Modifier.fillMaxSize().ring(f, 12.dp, 1.006f)
-                .clip(shape).background(C.Card)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.fillMaxSize().ring(f, tileRadius(92.dp), 1.015f)
+                .listShadow(f, shape, 10.dp)
+                .clip(shape)
+                .background(if (C.dark) C.Card else Color.White)
+                .border(1.dp, if (C.dark || f) Color.Transparent else C.Line, shape)
+                .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier.width(121.dp).fillMaxHeight().clip(RoundedCornerShape(9.dp))
-                    .background(Brush.horizontalGradient(listOf(edges.first, edges.second))),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (bmp != null) {
-                    Image(
-                        thumb ?: bmp, null, Modifier.fillMaxSize().padding(6.dp),
-                        contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
-                    )
-                } else NameCard(a)
-            }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                T(
-                    a.name, 16.sp, color = C.Fg,
-                    weight = FontWeight.SemiBold, maxLines = 1,
+            Box(Modifier.width(128.dp).fillMaxHeight().clip(artShape)) {
+                /* 取图 / 衬底 / 内容交给 Cover；聚焦缩放只加在横幅上，用 contentModifier */
+                Cover(
+                    a, Modifier.fillMaxSize(), width = 480,
+                    contentModifier = Modifier.graphicsLayer { scaleX = if (f) 1.04f else 1f; scaleY = scaleX },
                 )
+                if (installed != null) InstallBadge(
+                    UpdateIndex.needsInstall(a, installed),
+                    Modifier.align(Alignment.TopStart).padding(6.dp),
+                )
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { JobBar(job) }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T(
+                        "%02d".format(no), 12.sp, color = noColor,
+                        weight = FontWeight.Bold, maxLines = 1,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    T(
+                        a.name, 15.sp, Modifier.weight(1f, fill = false), color = C.Fg,
+                        weight = FontWeight.SemiBold, maxLines = 1,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    StarChip(a.stars, onImage = false)
+                }
                 if (!why.isNullOrBlank()) {
                     Spacer(Modifier.height(4.dp))
                     T(
-                        why, 12.5.sp, color = C.Fg2,
+                        why, 12.sp, color = C.Fg2,
                         maxLines = 2, line = 1.35f,
                     )
                 }
             }
-            Spacer(Modifier.width(16.dp))
-            StarChip(a.stars)
         }
     }
 }
@@ -1388,36 +1665,50 @@ private fun TopicAppRow(
     两个「星标」一个带星形一个不带，看着像两种东西。深色底是刻意的：
     它要能压在任意封面图上（最近更新），行尾也照抄同一块，才叫同一个组件。 */
 @Composable
-private fun StarChip(stars: Int, modifier: Modifier = Modifier) {
+private fun StarChip(stars: Int, modifier: Modifier = Modifier, onImage: Boolean = true) {
     Row(
-        modifier.height(21.dp).clip(CircleShape).background(Color(0x990A0D13))
+        /* onImage = true：压在封面图上（最近更新卡角、主推卡），保持深色半透明底才压得住任意画面。
+           onImage = false：放在页面底色上（每日发现行尾），跟随主题 —— 亮色主题下用浅琥珀底 + 深字，
+           否则四个深灰胶囊排成一列，是整块区域里最抢眼的东西 */
+        modifier.height(21.dp).clip(CircleShape)
+            .background(
+                if (onImage || C.dark) Color(0x990A0D13) else Color(0x1FF5B942),
+            )
             .padding(horizontal = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Ico(Icons.Star, 10.dp, Color(0xFFF5B942))
+        Ico(Icons.Star, 10.dp, if (onImage || C.dark) Color(0xFFF5B942) else Color(0xFFD48A0C))
         Spacer(Modifier.width(3.dp))
-        T(Fmt.stars(stars), 11.sp, color = Color.White, weight = FontWeight.SemiBold)
+        T(
+            Fmt.stars(stars), 11.sp,
+            color = if (onImage || C.dark) Color.White else C.Fg2,
+            weight = FontWeight.SemiBold,
+        )
     }
 }
 
 /** 「每日发现」单行：横幅缩略 + 名称/副标 + 星标胶囊 */
 @Composable
-private fun HotRow(a: App, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+private fun HotRow(a: App, modifier: Modifier = Modifier, onFocus: () -> Unit = {}, onOpen: () -> Unit) {
     val raw = art(a.art.banner, 480)
     val bmp = remember(raw) { if (blankArt(raw)) null else raw }
     /* 缩略图只有 104×58：先把横幅自带的留白裁掉，否则内置 logo 小得看不清 */
     val thumb = remember(bmp) { bmp?.let { trimIcon(it) } }
     val edges = remember(bmp) { bmp?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
-    Focusable(onOpen, modifier) { f ->
-        val shape = tileShape(72.dp)
+    Focusable(onOpen, modifier, onFocus = onFocus) { f ->
+        val shape = tileShape(62.dp)
         Row(
-            Modifier.fillMaxSize().ring(f, tileRadius(72.dp), 1.01f)
-                .background(if (f) C.HiBg else C.RowBg, shape)
-                .padding(horizontal = 7.dp, vertical = 7.dp),
+            /* 亮色主题：RowBg 是 72% 白，放在浅灰底上几乎看不出行的边界。
+               亮色改为实心白 + 浅描边 + 轻投影，与分类页白卡同一口径；深色不变 */
+            Modifier.fillMaxSize().ring(f, tileRadius(62.dp), 1.01f)
+                .then(if (C.dark) Modifier else Modifier.cardShadow(shape, 6.dp))
+                .background(if (f) C.HiBg else if (C.dark) C.RowBg else Color.White, shape)
+                .border(1.dp, if (f || C.dark) Color.Transparent else C.Line, shape)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(104.dp, 58.dp).clip(tileShape(58.dp))
+                Modifier.size(90.dp, 50.dp).clip(tileShape(50.dp))
                     .background(Brush.horizontalGradient(listOf(edges.first, edges.second))),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1430,20 +1721,26 @@ private fun HotRow(a: App, modifier: Modifier = Modifier, onOpen: () -> Unit) {
                     SkeletonTile(Modifier.fillMaxSize())
                 } else NameCard(a)
             }
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(14.dp))
+            /* 名字 15sp（原 17sp 比左侧主推卡的卖点还大一号，四行叠起来很重）；
+               副标只放分类，版本号不要 —— 「5.5.4」「v0.7」长短不一，排在一起参差，
+               而且「每日发现」是让人认识新应用，不是看版本。上游没分类（待分类）时只留空 */
             Column(Modifier.weight(1f)) {
                 T(
-                    a.name, 17.sp, color = if (f) C.HiFg else C.Fg,
+                    a.name, 15.sp, color = if (f) C.HiFg else C.Fg,
                     weight = FontWeight.SemiBold, maxLines = 1,
                 )
-                Spacer(Modifier.height(5.dp))
-                T(
-                    roomName(a.room) + " · " + a.version, 12.sp,
-                    color = if (f) C.HiFg.copy(alpha = 0.7f) else C.Fg3, maxLines = 1,
-                )
+                val cat = roomName(a.room).takeUnless { it == str(R.string.room_unclassified) }
+                if (cat != null) {
+                    Spacer(Modifier.height(3.dp))
+                    T(
+                        cat, 11.5.sp,
+                        color = if (f) C.HiFg.copy(alpha = 0.7f) else C.Fg3, maxLines = 1,
+                    )
+                }
             }
             Spacer(Modifier.width(12.dp))
-            StarChip(a.stars)
+            StarChip(a.stars, onImage = false)
         }
     }
 }
@@ -1472,6 +1769,73 @@ internal fun BannerArt(
     Image(bmp, null, modifier, contentScale = artScale(bmp, cropAt), filterQuality = filterQuality)
 }
 
+/**
+ * 统一的「应用封面」组件：有横幅就铺横幅（衬底取横幅自身边缘色），没有横幅整块交给 [NameCard]
+ * （图标主色相渐变 + 居中图标，或纯文字首字母，三态都在 NameCard 内部处理）。
+ *
+ * 2026-12-18 之前这套判断在 [IconCard]、[AppIcon]、更新说明弹窗等十几处各写了一份，
+ * 衬底算法和「有没有横幅」的边界条件每处都不完全一样——这正是 Hotline Navigator 那次
+ * bug 的根源：某处衬底用 edgeColors、内容却走另一套判断，两者对不上就会出现
+ * 「列表黑、详情有色」这类视觉错位。这个组件把「取图 → 判断有没有横幅 → 选衬底 → 选内容」
+ * 收进同一个地方，调用方只负责外框的形状/尺寸/聚焦环，不再各自决定内容怎么画。
+ *
+ * 目前只接管「方形/横幅卡位」这一类调用点（衬底用横幅边缘色），图标主色相衬底的
+ * 「横幅位」（详情页顶部大图、更新说明弹窗头部）尚未迁移到这里，先验证这一类没问题
+ * 再扩大范围——范围变大时如果同时踩坑，不好判断是哪一类改动引入的。
+ *
+ * 三态而不是两态：有地址但图还没下载完（[artLoading]）时显示中性骨架，不直接判「没有」
+ * 去提前显示 NameCard —— 不然横幅一下载完就要从「图标/文字」跳成「横幅」，
+ * 慢网络下会很明显地闪一下（WideCard 原来的写法就是这样处理的，这里原样保留）。
+ *
+ * [source] / [cropAt] 两个参数是为了收编 [AppIcon] 加的（2026-12-18）：AppIcon 允许
+ * 「没有横幅、但图标本身是宽幅图」也走横幅铺法（取图地址是 `banner ?: icon`），
+ * 且用的裁剪阈值 [ICON_CROP_AT] 和默认 16:9 不一样。不默认改成同一套，而是让调用方
+ * 显式传入，这样 AppIcon 的边界行为被完整保留，不会在迁移时悄悄丢掉。
+ *
+ * [contentModifier] 只加在「横幅铺满」这条分支上（给 BannerArt 追加修饰符，比如聚焦时的
+ * graphicsLayer 缩放），不影响 NameCard / 骨架分支——兜底内容本身没有这类强调动画，
+ * 混进去也不自然。
+ */
+@Composable
+fun Cover(
+    app: App,
+    modifier: Modifier = Modifier,
+    width: Int = 320,
+    filterQuality: FilterQuality = FilterQuality.High,
+    source: String? = app.art.banner,
+    cropAt: Float = 16f / 9f,
+    contentModifier: Modifier = Modifier,
+) {
+    val raw = art(source, width)
+    val bannerBmp = remember(raw) { if (blankArt(raw)) null else raw }
+    val edges = remember(bannerBmp) { bannerBmp?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
+    Box(
+        modifier.background(Brush.horizontalGradient(listOf(edges.first, edges.second))),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            bannerBmp != null -> BannerArt(bannerBmp, Modifier.fillMaxSize().then(contentModifier), cropAt = cropAt, filterQuality = filterQuality)
+            artLoading(source, raw) -> SkeletonTile(Modifier.fillMaxSize())
+            else -> NameCard(app)
+        }
+    }
+}
+
+/** 卡片左上角的本机状态：已安装 = 绿底小勾；可更新 = 琥珀底「更新」。
+ *  压在封面图上，所以和 StarChip 一样用不透明实底，任何画面上都看得清 */
+@Composable
+private fun InstallBadge(update: Boolean, modifier: Modifier = Modifier) {
+    Row(
+        modifier.height(21.dp).clip(CircleShape)
+            .background(if (update) C.Green else Color(0xE61FA463))
+            .padding(horizontal = if (update) 8.dp else 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (update) T(str(R.string.badge_update), 11.sp, color = C.OnGreen, weight = FontWeight.Bold, maxLines = 1)
+        else Ico(Icons.Check, 12.dp, Color.White)
+    }
+}
+
 /** 最近更新横幅卡：上图下文（名称在图标下方），无分类/版本。
  *  图高不写死，吃满父行剩余高度 —— 首页那行 148dp，故图 = 148 − 8 − 16.25 = 123.75，
  *  比专题卡 148 的卡面矮 24.25dp（用户 2026-12-14 选择恢复这个原高度）。
@@ -1482,35 +1846,41 @@ private fun WideCard(
     modifier: Modifier = Modifier,
     requester: FocusRequester? = null,
     onFocus: () -> Unit = {},
+    /** 名称下的一行小字（最近更新：「v1.2.3 · 3 天前」）；null = 不显示 */
+    meta: String? = null,
     onOpen: () -> Unit,
 ) {
-    val raw = art(a.art.banner, 480)
-    val bmp = remember(raw) { if (blankArt(raw)) null else raw }
-    val edges = remember(bmp) { bmp?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
+    val ctx = LocalContext.current
+    /* 本机状态：已装 / 可更新。Device.tick 变（装完、卸载）时重算 */
+    val state = remember(a.id, Device.tick, Device.ready, UpdateIndex.epoch) {
+        Device.installedAs(ctx, a)?.let { i -> if (UpdateIndex.needsInstall(a, i)) 2 else 1 } ?: 0
+    }
     Focusable(onOpen, modifier, requester = requester, onFocus = onFocus) { f ->
         Column(Modifier.fillMaxSize()) {
             /* 焦点态与专题卡同一套 ring（聚焦环 + 轻放大），圆角走 tileRadius 体系 */
             Box(
                 Modifier.fillMaxWidth().weight(1f)
                     .ring(f, tileRadius(122.dp), 1.02f)
-                    .cardShadow(tileShape(122.dp), 20.dp)
-                    .clip(tileShape(122.dp))
-                    .background(Brush.horizontalGradient(listOf(edges.first, edges.second))),
+                    .listShadow(f, tileShape(122.dp), 20.dp)
+                    .clip(tileShape(122.dp)),
             ) {
-                if (bmp != null) {
-                    BannerArt(bmp, Modifier.fillMaxSize())
-                } else if (artLoading(a.art.banner, raw)) {
-                    SkeletonTile(Modifier.fillMaxSize())
-                } else NameCard(a)
+                Cover(a, Modifier.fillMaxSize(), width = 480)
                 /* 热度胶囊：与「每日发现」行尾同一份 StarChip */
                 StarChip(a.stars, Modifier.align(Alignment.TopEnd).padding(9.dp))
+                if (state != 0) InstallBadge(state == 2, Modifier.align(Alignment.TopStart).padding(9.dp))
             }
             Spacer(Modifier.height(8.dp))
-            T(
-                a.name, 12.5.sp,
-                color = if (f) C.Fg else C.Fg2,
-                weight = FontWeight.SemiBold, maxLines = 1,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T(
+                    a.name, 12.5.sp, Modifier.weight(1f, fill = false),
+                    color = if (f) C.Fg else C.Fg2,
+                    weight = FontWeight.SemiBold, maxLines = 1,
+                )
+                if (!meta.isNullOrBlank()) {
+                    Spacer(Modifier.width(8.dp))
+                    T(meta, 11.sp, color = C.Fg3, maxLines = 1)
+                }
+            }
         }
     }
 }
@@ -1552,8 +1922,10 @@ private fun HeroCarousel(
         Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier.fillMaxSize()
-                    .ring(f, r, 1.007f)
-                    .cardShadow(tileShape(344.dp), 24.dp)
+                    /* 细环 + 小光晕：默认 2px 环 + 7px 光晕在 648 宽的大卡上像一圈相框，
+                       亮色主题下尤其抢眼。改成 1.5px 环、3px 光晕，和专题卡同一种轻量焦点 */
+                    .ring(f, r, 1.012f, ringWidth = 1.5.dp, halo = 3.dp)
+                    .cardShadow(tileShape(344.dp), 16.dp)
                     .clip(tileShape(344.dp))
                     .background(C.BlurBase)
                     .drawWithContent {
@@ -1603,8 +1975,10 @@ private fun HeroCarousel(
                     hero.getOrNull(i)?.let { HeroArt(it) }
                 }
             }
-            hero.getOrNull(active)?.let { HeroText(it, f) }
-            HeroDots(hero.size, active)
+            /* 指示点现在是 HeroText 内部的一行，count/active 从这里传进去，
+               不再需要外面单独的 HeroDots(...) 调用 */
+            hero.getOrNull(active)?.let { HeroText(it, hero.size, active, f) }
+            hero.getOrNull(active)?.let { HeroMeta(it) }
         }
     }
 }
@@ -1687,48 +2061,71 @@ private fun HeroArt(a: App) {
     }
 }
 
-/** 名称 + 中文卖点：画在 card 之上，不受压暗影响 */
+/** 名称 + 轮播指示点 + 中文卖点：画在 card 之上，不受压暗影响。
+ *  指示点 2026-12-18 第三次改版：
+ *  v1 放右下角，和简介文字同一水平区域，简介写满两行、池子点数一多就会撞上（用户截图：Metrolist）。
+ *  v2 挪到右上角躲开文字，但和左上角的分类/星标胶囊分居两端，视觉上空突、不像一组东西（用户反馈难看）。
+ *  v3 直接塞进标题和简介之间，跟文字同一个左对齐列：不再去猜「卡片还剩多少横向空间」，
+ *  点占一整行、简介占一整行，天然不会叠在一起；样式也改细（4×3 淡点 + 14×3 当前条），
+ *  克制一点，不抢标题的视觉重量。 */
 @Composable
-private fun BoxScope.HeroText(a: App, focused: Boolean = false) {
+private fun BoxScope.HeroText(a: App, dotsCount: Int, dotsActive: Int, focused: Boolean = false) {
     Column(
         Modifier.align(Alignment.BottomStart).fillMaxWidth()
-            .padding(start = 26.dp, end = 142.dp, bottom = 26.dp),
+            .padding(start = 26.dp, end = 40.dp, bottom = 26.dp),
     ) {
-        /* 元信息行：分类 + 热度胶囊，与「每日发现」/卡片共用 StarChip，聚焦时提亮 */
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            T(
-                roomName(a.room), 12.sp, weight = FontWeight.SemiBold, maxLines = 1,
-                color = Color.White.copy(alpha = if (focused) 0.86f else 0.62f),
-            )
-            Spacer(Modifier.width(10.dp))
-            StarChip(a.stars)
+        /* 横幅多数自带字标（Lemuroid / Aerial），下面再写一遍 36sp 的名字是重复。
+           名字降到 26sp 作为确认信息，把视觉重心还给横幅本身 */
+        T(a.name, 26.sp, weight = FontWeight.Bold, color = Color.White, tight = true, maxLines = 1)
+        if (dotsCount > 1) {
+            Spacer(Modifier.height(7.dp))
+            HeroDotsInline(dotsCount, dotsActive)
         }
-        Spacer(Modifier.height(10.dp))
-        T(a.name, 36.sp, weight = FontWeight.Bold, color = Color.White, tight = true, maxLines = 1)
-        Spacer(Modifier.height(10.dp))
-        T(heroNote(a), 14.sp, color = Color.White.copy(alpha = if (focused) 0.88f else 0.72f), maxLines = 2)
+        Spacer(Modifier.height(8.dp))
+        T(heroNote(a), 14.sp, color = Color.White.copy(alpha = if (focused) 0.9f else 0.74f), maxLines = 2)
     }
 }
 
-/** 轮播指示点：当前一张拉成 20×4 的胶囊，其余 5×4 圆点 */
+/** 主推卡左上角：分类 + 热度两枚玻璃胶囊。
+ *  以前压在标题正上方，和名字、卖点叠成三层文字挤在左下角；
+ *  挪到左上角后左下只剩「名字 + 一句卖点」，左上原本空着的暗区也用上了 */
 @Composable
-private fun BoxScope.HeroDots(count: Int, active: Int) {
-    if (count < 2) return
+private fun BoxScope.HeroMeta(a: App) {
     Row(
-        Modifier.align(Alignment.BottomEnd).padding(end = 26.dp, bottom = 27.dp).height(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.height(21.dp).clip(CircleShape).background(Color(0x990A0D13))
+                .padding(horizontal = 9.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            T(roomName(a.room), 11.sp, color = Color.White.copy(alpha = 0.9f), weight = FontWeight.SemiBold, maxLines = 1)
+        }
+        Spacer(Modifier.width(6.dp))
+        StarChip(a.stars)
+    }
+}
+
+/** 轮播指示点（内嵌版）：当前一条拉成 14×3 的细胶囊，其余 4×3 圆点，整体比之前克制很多，
+ *  嵌在标题和简介之间的独立一行，不再贴着卡片的任何一个角，不需要 BoxScope 定位 */
+@Composable
+private fun HeroDotsInline(count: Int, active: Int) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(count) { i ->
             val on = i == active
-            val w by animateDpAsState(if (on) 20.dp else 5.dp, tween(280), label = "dot")
+            val w by animateDpAsState(if (on) 14.dp else 4.dp, tween(280), label = "dot")
             Box(
-                Modifier.width(w).height(4.dp).clip(CircleShape)
-                    .background(Color.White.copy(alpha = if (on) 0.92f else 0.36f)),
+                Modifier.width(w).height(3.dp).clip(CircleShape)
+                    .background(Color.White.copy(alpha = if (on) 0.85f else 0.32f)),
             )
         }
     }
 }
+
 
 /** 主推卡卖点：先取人工写的短句（只覆盖少数几款，见 values/hero_note_*）；
  *  没有人工稿的，用简介快照里当前语言的那一句（网站 D1 导出的，中文 ≤ 30 字，正好放进这两行）；
@@ -1765,7 +2162,7 @@ private fun PosterCard(
     requester: FocusRequester? = null,
 ) {
     val ctx = LocalContext.current
-    val tick = Device.tick
+    val tick = Device.tick + Device.ready * 100_000
     val raw = art(a.art.banner, 480)
     /* 纯色占位横幅等于没有横幅 */
     val bmp = remember(raw) { if (blankArt(raw)) null else raw }
@@ -1776,9 +2173,9 @@ private fun PosterCard(
     Focusable(onClick = onOpen, modifier = modifier, requester = requester, onFocus = { onFocus?.invoke() }) { f ->
         Column {
             Box(
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f).ring(f, tileRadius(96.dp), 1.015f)
-                    .cardShadow(tileShape(96.dp), 16.dp)
-                    .clip(tileShape(96.dp)).background(C.Card),
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f).ring(f, tileRadius(80.dp), 1.03f)
+                    .listShadow(f, tileShape(80.dp), 12.dp)
+                    .clip(tileShape(80.dp)).background(C.Card),
             ) {
                 if (bmp != null) {
                     /* 铺法走公共组件（见 BannerArt）：比 16:9 宽的横幅撑满高度、裁左右，
@@ -1795,41 +2192,28 @@ private fun PosterCard(
                 JobBar(job)
                 /* 已安装 / 可更新：原来只是左上角一个 6dp 的绿点，10-foot 下基本看不见，也分不出
                    「装了」和「有更新」。换成和「我的应用」同一套字样的胶囊，压在图上也读得清 */
-                if (installed != null) {
-                    val upd = UpdateIndex.needsInstall(a, installed)
-                    Box(
-                        Modifier.align(Alignment.TopStart).padding(7.dp).height(22.dp)
-                            .clip(CircleShape)
-                            .background(if (upd) Color(0xC21A1206) else Color(0x990A0D13))
-                            .padding(horizontal = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        T(
-                            str(if (upd) R.string.badge_update else R.string.status_installed), 12.sp,
-                            color = if (upd) Color(0xFFFFC85C) else Color.White,
-                            weight = FontWeight.SemiBold, maxLines = 1,
-                        )
-                    }
-                }
+                /* 已安装 / 可更新：与首页卡片同一枚角标（绿底小勾 / 琥珀「更新」） */
+                if (installed != null) InstallBadge(
+                    UpdateIndex.needsInstall(a, installed),
+                    Modifier.align(Alignment.TopStart).padding(6.dp),
+                )
+                /* 热度：与首页卡片同一枚 StarChip，排序选「热门」时这是排序依据，得看得见 */
+                StarChip(a.stars, Modifier.align(Alignment.TopEnd).padding(6.dp))
             }
             /* 名称常显（同首页 WideCard：12.5sp / SemiBold，未聚焦 C.Fg2，聚焦 C.Fg）；
                「· 房间 · 体积」只在聚焦时补出来，静息态保持和首页一样的简洁 */
-            Row(
-                Modifier.padding(top = 7.dp, start = 1.dp, end = 1.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            /* 卡宽 218，名称 + 聚焦时的「· 分类 · 体积」放一行会被截断：名称一行，
+               聚焦时附加信息另起一行淡入，静息态卡片仍只有名字 */
+            T(
+                a.name, 12.sp, Modifier.padding(top = 6.dp, start = 1.dp, end = 1.dp),
+                color = if (f) C.Fg else C.Fg2,
+                weight = FontWeight.SemiBold, maxLines = 1,
+            )
+            Box(Modifier.height(15.dp).padding(start = 1.dp).graphicsLayer { alpha = if (f) 1f else 0f }) {
                 T(
-                    a.name, 12.5.sp,
-                    color = if (f) C.Fg else C.Fg2,
-                    weight = FontWeight.SemiBold, maxLines = 1,
+                    roomName(a.room) + " · " + Fmt.mb(apk.size), 11.sp,
+                    color = C.Fg3, maxLines = 1,
                 )
-                if (f) {
-                    Spacer(Modifier.width(5.dp))
-                    T(
-                        "· " + roomName(a.room) + " · " + Fmt.mb(apk.size), 13.sp,
-                        color = C.Fg3, maxLines = 1,
-                    )
-                }
             }
         }
     }
@@ -1874,45 +2258,44 @@ private fun BoxScope.CatsScreen(openRoom: (String) -> Unit, handoff: FocusHandof
     val firstTile = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(140); runCatching { firstTile.requestFocus() } }
 
-    /* 一级页固定 12 个磁贴，顺序写死在 GROUP_KEYS 里：不按应用数排序，
+    /* 顺序写死在 GROUP_KEYS 里（+「其它」压最后）：不按应用数排序，
        否则数据一变磁贴位置就跳，用户刚记住的位置全废。
-       4 列 × 3 行、行高 132（3×132 + 2×16 = 428，从 130 起铺到 558）。
-       「其它」是第 13 个入口，塞进 4 列会单独占一行、右边空三格，
-       所以压成一张通栏矮卡（92 高，574..666）：卡片语言与上面 12 格完全一致，
-       只是宽高比不同 —— 图标胶囊、标题、数量、取色渐变、圆角、聚焦环全部同一套。 */
-    val groups = remember(Prefs.filterKey) { GROUP_KEYS.map { it to appsOfGroup(it).size } }
-    val otherCount = remember(Prefs.filterKey) { appsOfGroup(GROUP_OTHER).size }
-    val gap = 18.dp
-    /* 一级页：顶栏在 4..52，页头 72..114，正文 130 起（与首页同一套纵向节奏） */
-    Column(Modifier.at(0, 130).width(1152.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        groups.chunked(4).forEach { row ->
+       「其它」以前是一张 1152×92 的通栏矮卡，像一条横幅广告，和上面 12 格不是一种东西。
+       现在 13 格同尺寸的 5 列网格（5 + 5 + 3），末行左对齐、右侧留白，
+       卡宽 (1152 − 4×16) / 5 = 217.6、高 148，三行 3×148 + 2×16 = 476，从 124 起铺到 600 */
+    val keys = remember(Prefs.filterKey) {
+        GROUP_KEYS + if (appsOfGroup(GROUP_OTHER).isNotEmpty()) listOf(GROUP_OTHER) else emptyList()
+    }
+    /* 本周更新数：按更新索引的 effective 日期算，和首页分类栏副标同一口径 */
+    val week = remember(Prefs.filterKey, UpdateIndex.epoch) {
+        val cut = java.time.LocalDate.now().minusDays(7).toString()
+        Catalog.visible.filter { UpdateIndex.effective(it).date >= cut }.groupingBy { it.group }.eachCount()
+    }
+    val gap = 16.dp
+    Column(Modifier.at(0, 124).width(1152.dp), verticalArrangement = Arrangement.spacedBy(gap)) {
+        keys.chunked(5).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                row.forEach { (key, _) ->
+                row.forEach { key ->
                     RoomTile(
                         key = key,
                         openRoom = openRoom,
-                        modifier = Modifier.weight(1f).height(132.dp),
-                        requester = if (key == GROUP_KEYS.first()) firstTile else null,
+                        weekNew = week[key] ?: 0,
+                        modifier = Modifier.weight(1f).height(148.dp),
+                        requester = if (key == keys.first()) firstTile else null,
                     )
                 }
-                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(5 - row.size) { Spacer(Modifier.weight(1f)) }
             }
-        }
-        if (otherCount > 0) {
-            RoomTile(
-                key = GROUP_OTHER,
-                openRoom = openRoom,
-                modifier = Modifier.fillMaxWidth().height(92.dp),
-                wide = true,
-            )
         }
     }
 
+    /* 页头右侧不再挂「OK 进入分类」：电视用户都知道按确定进入，这句只占位置。
+       副标给真信息：总数 + 本周更新数 */
+    val weekAll = week.values.sum()
     PageHead(
         title = str(R.string.tab_categories),
-        sub = str(R.string.cats_sub, Fmt.count(Catalog.apps.size)),
-        hintKey = "OK",
-        hint = str(R.string.hint_enter_room),
+        sub = if (weekAll > 0) str(R.string.cats_meta, Fmt.count(Catalog.visible.size), weekAll)
+        else str(R.string.cats_sub, Fmt.count(Catalog.visible.size)),
     )
 }
 
@@ -1954,35 +2337,43 @@ private fun groupPalette(k: String): Pair<Color, Color> = when (k) {
 }
 
 /**
- * 一级分类磁贴。12 格是 4 列标准卡（274×132），「其它」是同一张卡的通栏版本（1152×92）：
- * 结构、配色、圆角、聚焦环都不变，只是横向排版并整体矮一截。
+ * 一级分类磁贴（13 格同尺寸，约 218×148）。
+ *  - 左上：分类色图标；右上：本周有更新时一枚「本周 +N」小标。
+ *  - 左下：大号分类名 + 一个数字（款数）。以前是「目录 1136 款 · 精选 434」两个数，
+ *    用户分不清该看哪个，「精选」也说不清是什么。
+ *  - 中间：聚焦时淡入前 3 个二级分类（「点播 · 直播 · 本地播放」），进去之前就知道里面有什么。
+ *  - 右下：3 张叠放的小横幅（先用横幅，没有才用图标并按横幅样式画），聚焦时散开。
  */
 @Composable
 private fun RoomTile(
     key: String,
     openRoom: (String) -> Unit,
     modifier: Modifier,
+    weekNew: Int = 0,
     requester: FocusRequester? = null,
-    wide: Boolean = false,
 ) {
-    val fan = remember(key, Prefs.filterKey) { appsOfGroup(key).filter { it.art.icon != null }.take(3) }
-    /* 配色迭代过三版：横幅取色（灰褐发脏）→ 12 套高饱和双色（太花刺眼）→ 深底混色（色偏发闷）。
-       最终走 tvOS 式「无彩玻璃卡」：12 格完全同一套中性底，不再给分类上色；
-       画面上唯一的彩色来自右下真实的应用图标扇，颜色是内容自带的，不是人为涂的。
-       聚焦时整卡提亮一档（玻璃被照亮），配合聚焦环，焦点一眼可见 */
-    val shortSide = if (wide) 92.dp else 132.dp
-    val radius = tileRadius(shortSide)
-    val shape = tileShape(shortSide)
+    val apps = remember(key, Prefs.filterKey) { appsOfGroup(key) }
+    val fan = remember(apps) {
+        (apps.filter { it.art.banner != null } + apps.filter { it.art.banner == null && it.art.icon != null })
+            .take(3)
+    }
+    val subs = remember(apps) {
+        apps.groupBy { it.sub }.entries
+            .filter { it.key != "Unclassified" && roomName(it.key) != str(R.string.room_unclassified) }
+            .sortedByDescending { it.value.size }
+            .take(3).map { roomName(it.key) }
+    }
+    val shape = tileShape(148.dp)
+    val radius = tileRadius(148.dp)
 
     Focusable({ openRoom(key) }, modifier, requester) { f ->
         val spread by animateFloatAsState(if (f) 1f else 0f, tween(220), label = "room-fan")
         val lit by animateFloatAsState(if (f) 1f else 0f, tween(180), label = "room-lit")
-        /* 亮色主题：白底 0.085 透明度在浅灰背景上几乎隐形，卡片边界只剩一圈发灰的轮廓。
-           亮色改为实心白卡 + 浅描边，靠阴影立体；深色主题仍是无彩玻璃 */
+        /* 亮色主题：实心白卡 + 浅描边 + 阴影；深色主题：无彩玻璃 */
         val light = !C.dark
         Box(
             Modifier.fillMaxSize().ring(f, radius, 1.02f)
-                .cardShadow(shape, 20.dp)
+                .cardShadow(shape, 16.dp)
                 .clip(shape)
                 .background(
                     if (light) Brush.verticalGradient(
@@ -2000,7 +2391,6 @@ private fun RoomTile(
                     shape,
                 ),
         ) {
-            /* 顶沿一道极淡的高光：玻璃质感的关键（仅深色主题；亮色下会变成一道灰带） */
             if (!light) Box(
                 Modifier.fillMaxWidth().fillMaxHeight(0.5f)
                     .background(
@@ -2009,61 +2399,79 @@ private fun RoomTile(
                         ),
                     ),
             )
-            /* 右下：本分类前 3 款应用的图标扇，聚焦时展开（与专题卡的扇形同一个动作） */
             RoomFan(
                 fan, spread,
-                Modifier.align(if (wide) Alignment.CenterEnd else Alignment.BottomEnd)
-                    .padding(end = if (wide) 40.dp else 14.dp, bottom = if (wide) 0.dp else 14.dp),
+                Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 14.dp),
             )
-            if (wide) {
-                Box(Modifier.fillMaxSize().padding(start = 20.dp, end = 16.dp)) {
-                    Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-                        GroupChip(key)
-                        Spacer(Modifier.width(14.dp))
-                        GroupTitle(key)
-                    }
-                    Ico(
-                        Icons.ChevRight, 14.dp, if (f) C.Fg2 else C.Fg3,
-                        Modifier.align(Alignment.CenterEnd),
+            Column(
+                Modifier.fillMaxSize().padding(start = 14.dp, end = 12.dp, top = 13.dp, bottom = 13.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    GroupChip(key)
+                    Spacer(Modifier.weight(1f))
+                    if (weekNew > 0) WeekChip(weekNew)
+                }
+                /* 聚焦时淡入二级分类：静息态卡面保持干净，只有选中的那张多给一层信息 */
+                Box(Modifier.fillMaxWidth().weight(1f).graphicsLayer { alpha = lit }, contentAlignment = Alignment.CenterStart) {
+                    if (subs.isNotEmpty()) T(
+                        subs.joinToString(" · "), 11.sp,
+                        color = C.Fg2, maxLines = 1,
                     )
                 }
-            } else {
-                Column(
-                    Modifier.fillMaxSize().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    GroupChip(key)
-                    GroupTitle(key)
-                }
+                GroupTitle(key, apps.size)
             }
         }
     }
 }
 
-/** 分类磁贴右下的小图标扇：最多 3 枚，常态叠在一起，聚焦时向左散开。
- *  倒序绘制，第 0 枚（头号应用）最后画、压在最上层、位于最右 */
+/** 磁贴右上：本周有更新的款数。小面积琥珀色，和卡片上的「更新」角标同一种颜色语义 */
+@Composable
+private fun WeekChip(n: Int) {
+    Box(
+        Modifier.height(20.dp).clip(CircleShape)
+            .background(C.Green.copy(alpha = if (C.dark) 0.20f else 0.16f))
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        T(
+            str(R.string.tile_week, n), 10.5.sp,
+            color = C.GreenText,
+            weight = FontWeight.SemiBold, maxLines = 1,
+        )
+    }
+}
+
+/** 分类磁贴右下的小横幅扇：最多 3 张 48×27（16:9），常态叠在一起，聚焦时向左散开。
+ *  先用横幅；没有横幅的用图标，图标居中、底色取图标边缘色，看起来仍是一张横幅。
+ *  倒序绘制，第 0 张（头号应用）最后画、压在最上层、位于最右 */
 @Composable
 private fun RoomFan(apps: List<App>, spread: Float, modifier: Modifier = Modifier) {
     if (apps.isEmpty()) return
-    val size = 40.dp
-    val step = 18.dp + 12.dp * spread
-    Box(modifier.width(size + step * (apps.size - 1)).height(size)) {
+    val w = 48.dp
+    val h = 27.dp
+    val step = 16.dp + 18.dp * spread
+    Box(modifier.width(w + step * (apps.size - 1)).height(h + 6.dp)) {
         apps.indices.reversed().forEach { i ->
-            val icon = art(apps[i].art.icon, 96)
+            val a = apps[i]
+            val banner = art(a.art.banner, 160)
+            val bannerBmp = remember(banner) { if (blankArt(banner)) null else banner }
+            val icon = if (bannerBmp == null) art(a.art.icon, 96) else null
+            val src = bannerBmp ?: icon
+            val edges = remember(src) { src?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
+            val sh = RoundedCornerShape(7.dp)
             Box(
-                Modifier.align(Alignment.CenterEnd).offset(x = -(step * i))
-                    .graphicsLayer { rotationZ = (i * 6f) * (1f - spread) }
-                    .size(size).clip(RoundedCornerShape(10.dp))
-                    /* 亮色下白底 + 浅灰描边，叠放的几枚之间才分得开；深色仍是半透明玻璃 */
-                    .background(if (C.dark) Color(0x33FFFFFF) else Color.White)
-                    .border(1.dp, if (C.dark) Color(0x40FFFFFF) else Color(0x1F101620), RoundedCornerShape(10.dp)),
+                Modifier.align(Alignment.BottomEnd).offset(x = -(step * i), y = -(3.dp * i * (1f - spread)))
+                    .graphicsLayer { rotationZ = (i * 5f) * (1f - spread) }
+                    .size(w, h)
+                    .shadow(if (C.dark) 0.dp else 3.dp, sh, clip = false)
+                    .clip(sh)
+                    .background(Brush.horizontalGradient(listOf(edges.first, edges.second)))
+                    .border(1.dp, if (C.dark) Color(0x33FFFFFF) else Color(0x1F101620), sh),
                 contentAlignment = Alignment.Center,
             ) {
-                if (icon != null) {
-                    Image(
-                        icon, null, Modifier.fillMaxSize().padding(3.dp).clip(RoundedCornerShape(8.dp)),
-                        contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
-                    )
+                when {
+                    bannerBmp != null -> BannerArt(bannerBmp, Modifier.fillMaxSize(), filterQuality = FilterQuality.Medium)
+                    icon != null -> FitIcon(icon, 20.dp)
                 }
             }
         }
@@ -2084,17 +2492,13 @@ private fun GroupChip(key: String) {
     ) { Ico(groupIcon(key), 17.dp, Color.White) }
 }
 
-/** 磁贴左下角：小号数量在上、大号分类名在下 —— 与专题卡「副标 11sp + 主标题粗体」同一口径 */
+/** 磁贴左下角：大号分类名 + 一个数字（款数）。数字压低、名字压重，一眼先读到「是什么」 */
 @Composable
-private fun GroupTitle(key: String) {
+private fun GroupTitle(key: String, count: Int) {
     Column {
-        /* 文字跟随主题色：写死白色在亮色主题下数量行几乎看不见 */
-        T(
-            str(R.string.tile_count, groupTotal(key), appsOfGroup(key).size), 11.sp,
-            color = C.Fg2, weight = FontWeight.SemiBold, maxLines = 1,
-        )
+        T(groupName(key), 19.sp, color = C.Fg, weight = FontWeight.Bold, tight = true, maxLines = 1)
         Spacer(Modifier.height(3.dp))
-        T(groupName(key), 20.sp, color = C.Fg, weight = FontWeight.Bold, tight = true, maxLines = 1)
+        T(str(R.string.tile_total, Fmt.count(count)), 11.sp, color = C.Fg3, weight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -2110,16 +2514,17 @@ private fun BoxScope.RoomScreen(
     handoff: FocusHandoff,
 ) {
     val ctx = LocalContext.current
-    val tick = Device.tick
+    val tick = Device.tick + Device.ready * 100_000
     val apps = remember(room, Prefs.filterKey) { appsOfGroup(room) }
 
     /* 二级分类（数据层的 `sub`，默认等于上游 room）：影视 = 点播内容 / 直播 / 本地播放器 /
        媒体库客户端 / 待分类……只有一个 sub 的组没有细分价值，不挂 chips。
        数量按可见集合算，和网格、页头副标是同一个口径。 */
     val subs = remember(apps) {
+        /* 「待分类」不是一种类型，只是没整理到：不管多少款都排最后，别夹在正经分类中间 */
         apps.groupBy { it.sub }
             .map { (sub, list) -> sub to list.size }
-            .sortedByDescending { it.second }
+            .sortedWith(compareBy({ it.first == "Unclassified" }, { -it.second }))
     }
     /* 选中项跟着房间走：换一个分类进来回到「全部」，不要延续上一个分类的子分类 key。
        状态存在 [RoomMemo] 里（不是 remember），这样点进详情再返回，货架还停在原处 —— 
@@ -2145,7 +2550,21 @@ private fun BoxScope.RoomScreen(
     var pickTag by memo.pickTag
     var tagSheet by remember(room) { mutableStateOf(false) }
     val tag = pickTag?.takeIf { t -> tagCounts.any { it.first == t } }
-    val shown = if (tag == null) scope else scope.filter { tag in it.tags }
+    val tagged = if (tag == null) scope else scope.filter { tag in it.tags }
+    /* 排序 + 隐藏已安装：所有分类共用一份偏好，记住上次的选择（Prefs.roomSort / hideInstalled）。
+       排在标签之后：先决定「看哪一批」，再决定「怎么排」 */
+    val sort = Prefs.roomSort
+    val hide = Prefs.hideInstalled
+    val shown = remember(tagged, sort, hide, tick, UpdateIndex.epoch) {
+        val base = if (hide) tagged.filter { Device.installedAs(ctx, it) == null } else tagged
+        when (sort) {
+            Prefs.SORT_RECENT -> base.sortedByDescending { UpdateIndex.effective(it).date }
+            Prefs.SORT_NAME -> base.sortedBy { it.name.lowercase() }
+            else -> base.sortedByDescending { it.stars }
+        }
+    }
+    /* 当前聚焦的是第几款：页头右侧显示「37 / 476」，几百款里翻到哪了一眼可知 */
+    var posIdx by remember(room) { mutableIntStateOf(0) }
 
     /* 筛选状态下按返回先清筛选、停在原地；再按一次才退出分类（根部的 BackHandler 接第二下）。
        标签是更里面的一层，先清它再清货架。 */
@@ -2160,95 +2579,107 @@ private fun BoxScope.RoomScreen(
     @Suppress("UNUSED_VARIABLE") val watch = tick
 
 
+    /* 筛选一变就把网格滚回顶部、位置计数清零；从详情返回时组合没变，原地不动 */
+    val fKey = "$active|$tag|$sort|$hide"
+    LaunchedEffect(fKey) {
+        if (memo.filterKey != null && memo.filterKey != fKey) {
+            posIdx = 0
+            runCatching { memo.grid.scrollToItem(0) }
+        }
+        memo.filterKey = fKey
+    }
+
+    /* 类型和标签分开放（2026-12-17 第二版）：上一版两组竖排在同一条左栏里，
+       「类型」停留即切换、「标签」要按 OK，同一列里两种操作方式，上下走着走着就把类型切掉了；
+       两组挤在一起，标签也只放得下 6 个，还要往下翻。现在按层级拆开：
+       - 类型 = 一级切换，数量少（≤ 6）、常换 → 网格上方一排横向标签页，按 OK 切换；
+       - 标签 = 二级筛选，数量多（可达 28 个）→ 左栏独占整列，能放下更多，按 OK 选中 / 再按取消。
+       遥控器：网格按上 = 换类型，按左 = 选标签，两个方向各管一件事。 */
+    /* 类型按 OK 才切换（2026-12-17 用户要求）：停留即切换会在左右移动时一路刷新网格 */
+    val hasTabs = subs.size > 1
+    val hasRail = tagCounts.isNotEmpty()
+    val gridTop = if (hasTabs) 104 else 56
+    val gx = if (hasRail) RAIL_W + 24 else 0
+    val gw = 1152 - gx
+    if (hasTabs) TypeTabs(
+        x = gx,
+        subs = subs,
+        allCount = apps.size,
+        active = active,
+        onPick = { k -> pick = k },
+    )
+    if (hasRail) TagRail(
+        tags = tagCounts,
+        scopeCount = scope.size,
+        tag = tag,
+        onTag = { t -> pickTag = if (t == null || pickTag == t) null else t },
+    )
+
+    /* 网格：有左栏时 4 列（卡宽 (940 − 3×24) / 4 = 217），没有标签的分类铺满 5 列；间距 24。
+       外层 Box 定位，网格 requiredWidth 多出 2×12 给聚焦环留位（居中后各探出 12） */
+    Box(Modifier.at(gx, gridTop).width(gw.dp).height((648 - gridTop).dp), contentAlignment = Alignment.TopCenter) {
+    PrefetchGrid(memo.grid, shown, ahead = 16) { cardArt(it) }
     LazyVerticalGrid(
-        columns = GridCells.Fixed(4),
-        /* 滚动位置存在 [RoomMemo] 里：进详情时整枝移除、返回重建，不传 state 就回第一行。
-           注意这一枝离开组合时 LazyGridState 本身仍活着（它由 MainScreen 持有），
-           所以 firstVisibleItemIndex / offset 原样保留。 */
-        /* 页头 0..44，网格顶边提到 56、内部 top padding 12，卡片视觉上仍在 68 起
-           （原来 96，上方空了 52dp）。卡片是 16:9，高度被宽度钉死；每格还有 7dp 间距 +
-           12.5sp 名称（≈23dp），所以「一格」实际高 ≈ 宽×9/16 + 23。
-           4 列 × 3 行：卡宽 (1152-3×18)/4 = 274.5、高 154.4，一格 177.7，
-           三行 533 + 2×22 = 577，刚好铺满 592。之前 6 列（177 宽）一屏塞 24 张，
-           缩略图小到看不清；也不能取 5 列 —— 5 列 216 宽时一格 145，
-           四行 580+ 装不进 592，三行又会在底部空出 100dp 的带状留白。
-           顶边多出的 12 是给聚焦环留的：ring 的 halo（gap 2 + halo 7）画在卡片 bounds 之外，
-           而 LazyVerticalGrid 会沿滚动方向裁掉越界内容，不留缝第一行的白环就会被削平 */
-        modifier = Modifier.at(0, 56).width(1152.dp).height(592.dp),
+        columns = GridCells.Fixed(if (hasRail) 4 else 5),
+        /* 滚动位置存在 [RoomMemo] 里：进详情时整枝移除、返回重建，不传 state 就回第一行。 */
+        modifier = Modifier.requiredWidth((gw + 24).dp).fillMaxHeight(),
         state = memo.grid,
-        contentPadding = PaddingValues(top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 28.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         if (shown.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 T(str(R.string.room_empty), 12.sp, Modifier.padding(top = 10.dp), color = C.Fg3)
             }
         }
-        items(shown, key = { it.id }) { a ->
+        itemsIndexed(shown, key = { _, a -> a.id }) { idx, a ->
             PosterCard(
                 a,
                 Modifier.fillMaxWidth(),
                 onOpen = { openDetail(a.id) },
-                /* 记下当前聚焦的卡：返回时 target 才不会退回列表第一张。
-                   第一张一旦被滚出视口就已被 LazyGrid 回收，requester 挂不上，
-                   requestFocus 失败 —— 表现就是「回来了但焦点跑到返回键」。 */
-                onFocus = { onFocusApp(a.id) },
+                /* 记下当前聚焦的卡：返回时 target 才不会退回列表第一张 */
+                onFocus = { onFocusApp(a.id); posIdx = idx + 1 },
                 requester = if (a.id == target) handoff.target else null,
             )
         }
     }
+    }
 
-    /* 页头右端：货架胶囊 + 标签入口。标签不另起一行 —— 网格已经贴着 648 的底边，
-       多一行 chips 就要吃掉一整排卡片（4 张），所以标签走弹层。
-       标签入口钉在最右、永不参与滚动，始终可见。
-
-       **必须用普通 Row，不能用横向滚动容器**（2026-12-16 修复）：原实现是
-       `Row + horizontalScroll`，改成 `LazyRow`（item 保持 wrap-content 宽）也一样——
-       这两种容器里 wrap-content 宽度的 SubChip 都不进 DPAD 焦点搜索图，遥控器从「返回」
-       按右键直接跳到行外的「标签」（按 OK 弹出标签弹层可证），中间的「全部 / 点播内容 /
-       IPTV 与直播 / 待分类 / …」一个都选不中。换成普通 Row 后逐个聚焦恢复正常
-       （实测 R1..R6 依次高亮全部→点播内容→IPTV→待分类→媒体库→本地播放器→R7 标签）。
-       各分类最多 5 个 sub（video）+ 全部 + 标签 = 7 个 chip，1152 宽放得下，不需要滚动；
-       若将来 sub 变多溢出，要改成像专题卡那样给 item 明确 width 的 LazyRow，而不是
-       wrap-content 的滚动行。 */
-    val chips: (@Composable () -> Unit)? = if (subs.size > 1 || tagCounts.isNotEmpty()) {
-        {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SubChip(
-                        label = str(R.string.sub_all),
-                        count = apps.size,
-                        selected = active == null,
-                    ) { pick = null }
-                    subs.forEach { (sub, n) ->
-                        SubChip(
-                            label = roomName(sub),
-                            count = n,
-                            selected = active == sub,
-                        ) { pick = sub }
-                    }
-                }
-                /* 未筛选时是入口（「标签 · 28」= 可选标签数），筛选后变成当前条件（「#短剧 · 11」） */
-                if (tagCounts.isNotEmpty()) {
-                    Spacer(Modifier.width(10.dp))
-                    SubChip(
-                        label = tag?.let { "#" + tagName(it) } ?: str(R.string.tag_filter),
-                        count = if (tag == null) tagCounts.size else shown.size,
-                        selected = tag != null,
-                    ) { tagSheet = true }
-                }
+    /* 页头右端常驻三个排序胶囊 + 隐藏开关（2026-12-18 从「点一下弹窗选」改成「直接摆出来点」）：
+       以前只留一枚摘要胶囊、点开才看到三个选项，用户反馈这些选项可以直接放出来显示，
+       省一次点击。宽度经过估算：标题+副标题约 250-300dp，trailing 的 weight(1f) 还剩
+       800+dp，三枚排序胶囊 + 一枚开关胶囊总宽约 380dp，远没到会把左边标题挤裁的量级
+       （SubHead 注释提到的「标签28裁成标签2」教训，这里留了足够余量）。 */
+    val chips: @Composable () -> Unit = {
+        Row(
+            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf(Prefs.SORT_POPULAR, Prefs.SORT_RECENT, Prefs.SORT_NAME).forEach { k ->
+                SubChip(
+                    label = str(sortLabel(k)),
+                    count = null,
+                    selected = k == sort,
+                ) { Prefs.useRoomSort(k) }
             }
+            Box(Modifier.width(1.dp).height(16.dp).background(C.Line))
+            SubChip(
+                label = str(R.string.hide_installed),
+                count = null,
+                selected = hide,
+            ) { Prefs.useHideInstalled(!hide) }
         }
-    } else null
+    }
+    /* 页头副标：当前筛选 + 位置，例如「点播内容 · #短剧 · 12 / 37」 */
+    val filterLabel = listOfNotNull(active?.let { roomName(it) }, tag?.let { "#" + tagName(it) }).joinToString(" · ")
+    val posLabel = if (posIdx in 1..shown.size) str(R.string.grid_pos, posIdx, shown.size)
+    else str(R.string.tile_total, Fmt.count(shown.size))
 
     SubHead(
         title = groupName(room),
-        sub = str(R.string.group_sub, shown.size, groupTotal(room)),
+        /* 聚焦到卡片后副标变成位置「37 / 476」；还没聚焦（刚进来）时显示款数 */
+        sub = if (filterLabel.isEmpty()) posLabel else "$filterLabel · $posLabel",
         onBack = onBack,
         trailing = chips,
     )
@@ -2260,6 +2691,153 @@ private fun BoxScope.RoomScreen(
         onDismiss = { tagSheet = false },
     )
 }
+
+private const val RAIL_W = 188
+/** 类型标签页：网格正上方一排，「全部」+ 各二级分类。按 OK 切换（移动焦点不会切），
+ *  选中项下方一道短横线；聚焦整块反色。普通 Row + 不定宽子项（不是滚动容器），焦点链正常 */
+@Composable
+private fun BoxScope.TypeTabs(
+    x: Int,
+    subs: List<Pair<String, Int>>,
+    allCount: Int,
+    active: String?,
+    onPick: (String?) -> Unit,
+) {
+    Row(
+        Modifier.at(x, 56).width((1152 - x).dp).height(40.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TypeTab(str(R.string.sub_all), allCount, active == null) { onPick(null) }
+        subs.forEach { (k, n) -> TypeTab(roomName(k), n, active == k) { onPick(k) } }
+    }
+}
+
+@Composable
+private fun TypeTab(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+    Focusable(onClick, Modifier.height(40.dp)) { f ->
+        Column(
+            Modifier.fillMaxHeight().clip(RoundedCornerShape(12.dp))
+                .background(if (f) C.HiBg else Color.Transparent)
+                .padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T(
+                    label, 14.sp,
+                    color = if (f) C.HiFg else if (selected) C.Fg else C.Fg2,
+                    weight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1,
+                )
+                Spacer(Modifier.width(6.dp))
+                T(
+                    Fmt.count(count), 11.5.sp,
+                    color = if (f) C.HiFg.copy(alpha = 0.6f) else C.Fg3, maxLines = 1,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Box(
+                Modifier.width(18.dp).height(3.dp).clip(CircleShape)
+                    .background(if (selected && !f) C.Fg else Color.Transparent),
+            )
+        }
+    }
+}
+
+/** 左栏：只放标签。「全部」清除标签，下面列出当前类型里的全部标签（可滚动，不再截成 8 个 + 弹层）。
+ *  标签清单跟着类型走：切到「直播」后，只在点播里出现的标签自动消失 */
+@Composable
+private fun BoxScope.TagRail(
+    tags: List<Pair<String, Int>>,
+    scopeCount: Int,
+    tag: String?,
+    onTag: (String?) -> Unit,
+) {
+    LazyColumn(
+        Modifier.at(0, 56).width(RAIL_W.dp).height(592.dp),
+        contentPadding = PaddingValues(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        /* 标题行与右侧类型标签页同高（40），两边顶部对齐 */
+        item(key = "h") {
+            Box(Modifier.height(40.dp), contentAlignment = Alignment.CenterStart) { RailHead(str(R.string.tag_filter)) }
+        }
+        item(key = "tag:*") {
+            RailItem(str(R.string.sub_all), scopeCount, selected = tag == null) { onTag(null) }
+        }
+        items(tags, key = { "tag:" + it.first }) { (t, n) ->
+            RailItem("#" + tagName(t), n, selected = tag == t, check = true) { onTag(t) }
+        }
+    }
+}
+
+@Composable
+private fun RailHead(text: String, top: androidx.compose.ui.unit.Dp = 0.dp) {
+    T(
+        text, 11.sp, Modifier.padding(start = 12.dp, top = top, bottom = 4.dp),
+        color = C.Fg3, weight = FontWeight.SemiBold, maxLines = 1,
+    )
+}
+
+/** 筛选栏一行：38 高、整宽。三态与 SubChip 一致：静息透明、选中浅底 + 左侧色条、聚焦整条反色。
+ *  标签行（check = true）选中时名字前多一个勾，表明「再按一次取消」 */
+@Composable
+private fun RailItem(
+    label: String,
+    count: Int?,
+    selected: Boolean,
+    check: Boolean = false,
+    muted: Boolean = false,
+    onFocus: () -> Unit = {},
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(11.dp)
+    Focusable(onClick, Modifier.fillMaxWidth().height(38.dp), onFocus = onFocus) { f ->
+        Row(
+            Modifier.fillMaxSize().clip(shape)
+                .background(
+                    when {
+                        f -> C.HiBg
+                        selected -> C.Fg.copy(alpha = if (C.dark) 0.14f else 0.08f)
+                        else -> Color.Transparent
+                    },
+                )
+                .padding(start = 12.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selected && !f) {
+                Box(Modifier.width(3.dp).height(16.dp).clip(CircleShape).background(C.Fg))
+                Spacer(Modifier.width(8.dp))
+            }
+            if (check && selected) {
+                Ico(Icons.Check, 13.dp, if (f) C.HiFg else C.Fg)
+                Spacer(Modifier.width(5.dp))
+            }
+            T(
+                label, 13.5.sp, Modifier.weight(1f),
+                color = when {
+                    f -> C.HiFg
+                    selected -> C.Fg
+                    muted -> C.Fg3
+                    else -> C.Fg2
+                },
+                weight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+            )
+            if (count != null) T(
+                Fmt.count(count), 11.5.sp,
+                color = if (f) C.HiFg.copy(alpha = 0.6f) else C.Fg3, maxLines = 1,
+            )
+        }
+    }
+}
+
+private fun sortLabel(sort: Int): Int = when (sort) {
+    Prefs.SORT_RECENT -> R.string.sort_recent
+    Prefs.SORT_NAME -> R.string.sort_name
+    else -> R.string.sort_popular
+}
+
 
 /** 标签筛选弹层（房间页页头「标签」入口）。
  *
@@ -2389,7 +2967,7 @@ private fun TagPill(
 @Composable
 private fun SubChip(
     label: String,
-    count: Int,
+    count: Int?,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -2418,12 +2996,14 @@ private fun SubChip(
                 weight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
             )
-            Spacer(Modifier.width(6.dp))
-            T(
-                Fmt.count(count), 12.sp,
-                color = if (f) C.HiFg.copy(alpha = 0.60f) else C.Fg3,
-                maxLines = 1,
-            )
+            if (count != null) {
+                Spacer(Modifier.width(6.dp))
+                T(
+                    Fmt.count(count), 12.sp,
+                    color = if (f) C.HiFg.copy(alpha = 0.60f) else C.Fg3,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -2472,8 +3052,14 @@ private fun BoxScope.MineScreen(
     handoff: FocusHandoff,
     listState: LazyListState,
 ) {
+    /* 「我的应用」第九版（2026-12-18，整体重做）：
+       ┌ 概览：三张等宽数据卡  [已安装 20]  [可更新 3 · 共 67.8 MB · 全部更新]  [存储 3.1/6.2 GB · 清理缓存]
+       └ 应用：整宽 4 列卡片网格，可更新的排最前（右上角绿点 + 新版本），目录外的应用排最后一组
+       以前「左窄列表 + 右栏」：列表只有 592 宽、一屏 8 行；右栏的存储 / 更新 / 缓存和列表隔着半屏，
+       看到更新的人要横跨过去按。现在数据都在顶部一眼看完，应用一屏 12 张，操作都在离手最近的地方。
+       单个应用的操作：页头右侧的操作栏（更新 / 打开 / 详情 / 卸载），跟着选中的卡走，见 MineActions。 */
     val ctx = LocalContext.current
-    val tick = Device.tick
+    val tick = Device.tick + Device.ready * 100_000
     /* 索引到达（或换了一轮）后要重算「可更新」：epoch 不进 key 的话，
        启动时先渲染一遍「都是最新」，索引到了界面也不动 */
     val updateEpoch = UpdateIndex.epoch
@@ -2483,193 +3069,543 @@ private fun BoxScope.MineScreen(
     LaunchedEffect(tick) { others = withContext(Dispatchers.IO) { otherApps(ctx, mine.map { it.first.pkg }.toSet()) } }
     val free = remember(tick) { Device.freeBytes(ctx) }
     val total = remember(tick) { Device.totalBytes(ctx) }
-    val cache = remember(tick) { Device.cacheBytes(ctx) }
+    /* cacheTick：清完缓存只重算体积，不动 Device.tick（那会让整页重查已装包） */
+    var cacheTick by remember { mutableIntStateOf(0) }
+    val cache = remember(tick, cacheTick) { Device.cacheBytes(ctx) }
     val used = (total - free).coerceAtLeast(0L)
-    val appsPart = (used - cache).coerceAtLeast(0L)
+    val appBytes = remember(mine) { mine.sumOf { (a, _) -> pickApk(a).size }.coerceAtMost((used - cache).coerceAtLeast(0L)) }
+    val updateBytes = remember(updatable) { updatable.sumOf { (a, _) -> pickApk(UpdateIndex.effective(a)).size } }
+    val running = updatable.count { Installer.busy(it.first.id) }
 
-    /* 回到这一页先把上次聚焦的那一款滚进视口：可更新的排在前面，上次看的那款可能在很下面，
-       LazyColumn 没把它组合出来就抢不到焦点，最后焦点会落到顶栏上 */
+    /* 网格顺序：可更新 → 已最新（installedApps 已把可更新排在前面），目录外的放最后 */
+    val grid = remember { LazyGridState() }
     val lastIdx = mine.indexOfFirst { it.first.id == last }
-    LaunchedEffect(Unit) {
-        if (lastIdx > 0) runCatching { listState.scrollToItem((lastIdx - 2).coerceAtLeast(0)) }
-    }
+    LaunchedEffect(Unit) { if (lastIdx > 3) runCatching { grid.scrollToItem(lastIdx) } }
 
-    /* 左栏：已装的目录应用 + 这台电视上的其他应用，整栏可滚动。
-       以前只取前 5 款（其余的应用只显示 2 个），装得多的电视从第 6 款起在这一页就找不到了；
-       有更新的那款若排在后面，更是只能从标题知道「有几项」、不知道是哪一项。 */
-    LazyColumn(
-        state = listState,
-        /* 108 + contentPadding 12：第一行仍在 120 起。多出的 12 是给聚焦环的 halo 留的
-           （环画在行 bounds 之外，LazyColumn 沿滚动方向裁掉越界内容） */
-        modifier = Modifier.at(0, 108).width(592.dp).height(552.dp),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        if (mine.isEmpty()) {
-            /* 空状态给一个能按的入口：新装机的用户第一次点进来，别只看到一句说明 */
-            item(key = "empty") {
-                Column {
-                    T(str(R.string.mine_empty), 13.sp, Modifier.padding(vertical = 6.dp), color = C.Fg3, line = 1.5f)
-                    Spacer(Modifier.height(14.dp))
-                    DarkBtn(str(R.string.mine_go_discover), requester = handoff.target, onClick = onDiscover)
+    /* 卡片上按 OK = 在这张卡的位置弹出操作卡（2026-12-18 按原型精细化）：
+       弹窗从卡片原位「放大」出来，盖住这张卡，里面是放大版的卡片信息 + 一排大按钮。
+       画在页面画布里（不是系统 Dialog），坐标就是卡片的设计坐标；不加整屏遮罩。
+       打开期间其它卡 / 按钮不可聚焦，方向键只在弹窗里的按钮间走；返回键关闭并回到这张卡。 */
+    var popFor by remember { mutableStateOf<Pair<App, Installed>?>(null) }
+    var popAnchor by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val cardReqs = remember { HashMap<String, FocusRequester>() }
+    fun cardReq(id: String) = cardReqs.getOrPut(id) { FocusRequester() }
+    val cardBounds = remember { HashMap<String, androidx.compose.ui.geometry.Rect>() }
+    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val popOpen = popFor != null
+    fun closePop() {
+        val id = popFor?.first?.id
+        popFor = null
+        if (id != null) runCatching { cardReq(id).requestFocus() }
+    }
+    BackHandler(enabled = popOpen) { closePop() }
+    /* 画布原点（窗口坐标）：卡片上报的是窗口坐标，减掉它才是画布里的设计坐标 */
+    Box(Modifier.matchParentSize().onGloballyPositioned { origin = it.positionInWindow() })
+
+    /* ---------------- 概览：三张等宽数据卡（y 128..228）。页头占 72..114，这里留出 14 的间距，
+       以前从 108 起，和页头重叠了 6dp，页头右边的操作栏就像压在卡片上 ---------------- */
+    Row(Modifier.at(0, 128).width(1152.dp).height(100.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        StorageStatCard(
+            Modifier.weight(1.25f),
+            used = used, total = used + free, apps = appBytes, cache = cache,
+            locked = popOpen,
+            onClear = {
+                if (cache > 0) {
+                    val freed = cache
+                    Device.clearCache(ctx)
+                    cacheTick++
+                    toast(str(R.string.toast_cleared, Fmt.mb(freed)))
                 }
-            }
-        }
-        itemsIndexed(mine, key = { _, p -> p.first.id }) { _, (a, inst) ->
-            InstRow(
-                a = a,
-                ver = inst.versionName ?: "",
-                updatable = UpdateIndex.needsInstall(a, inst),
-                progress = (Installer.jobs[a.id] as? Job.Downloading)?.fraction,
-                onClick = { openDetail(a.id) },
-                onFocus = { onFocusApp(a.id) },
-                requester = if (a.id == (last ?: mine.first().first.id)) handoff.target else null,
-            )
-        }
-        /* 先拷进普通局部变量：委托属性（by remember）每次读都过一遍 getter，不能智能转换 */
-        val othersNow = others
-        if (!othersNow.isNullOrEmpty()) {
-            item(key = "other-head") {
-                T(
-                    str(R.string.section_other), 12.sp,
-                    Modifier.padding(start = 2.dp, top = 8.dp), color = C.Fg3, weight = FontWeight.SemiBold,
-                )
-            }
-            items(othersNow, key = { "other:" + it.pkg }) { o ->
-                OtherRow(o) { launch(ctx, o.pkg) }
-            }
-        }
-    }
-
-    /* 右栏只留真正有用的三样。原来的「下载队列」「收藏」按 OK 只弹一句「演示」：
-       进度已经在左栏每一行上（下载中显示百分比），收藏则一直没有打算做 */
-    Column(Modifier.at(728, 120).width(424.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        StoreCard(used = used, apps = appsPart, cache = cache, free = free, total = total)
-        DarkBtn(
-            text = str(R.string.update_all_n, updatable.size),
-            enabled = updatable.isNotEmpty(),
-            onClick = {
+            },
+        )
+        StatCard(
+            Modifier.weight(1f),
+            label = str(R.string.mine_stat_installed),
+            value = mine.size.toString(),
+            sub = str(R.string.mine_stat_installed_sub, others?.size ?: 0),
+        )
+        UpdateStatCard(
+            Modifier.weight(1.25f),
+            count = updatable.size, bytes = updateBytes, running = running,
+            requester = if (last == null && updatable.isNotEmpty()) handoff.target else null,
+            locked = popOpen,
+            onUpdateAll = {
                 updatable.forEach { (a, _) -> Installer.start(ctx, a) }
                 toast(str(R.string.toast_updated_all, updatable.size))
             },
         )
-        SmallRow(
-            title = str(R.string.settings_title),
-            sub = str(R.string.settings_sub),
-            value = "›",
-            onClick = openSettings,
-        )
+    }
+
+    /* ---------------- 应用网格（y 232..660）：4 列，卡宽 (1152 − 3×20) / 4 = 273 ---------------- */
+    if (mine.isEmpty() && others.isNullOrEmpty()) {
+        Column(Modifier.at(0, 260).width(1152.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            T(str(R.string.mine_empty), 14.sp, color = C.Fg3, line = 1.5f)
+            Spacer(Modifier.height(16.dp))
+            DarkBtn(str(R.string.mine_go_discover), Modifier.width(220.dp), requester = handoff.target, onClick = onDiscover)
+        }
+    } else Box(Modifier.at(0, 236).width(1152.dp).height(424.dp), contentAlignment = Alignment.TopCenter) {
+        /* 和 MineCard 里 AppIcon(52dp) 用同一档宽度，预取的就是会显示的那一份 */
+        val mineW = with(LocalDensity.current) { (52.dp * 16f / 9f).toPx() }.toInt()
+        val mineBucket = when { mineW <= 160 -> 160; mineW <= 240 -> 240; mineW <= 320 -> 320; else -> 480 }
+        PrefetchGrid(grid, mine, ahead = 12) { (it.first.art.banner ?: it.first.art.icon)?.let { u -> u to mineBucket } }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            state = grid,
+            /* 左右各探出 12 给聚焦环留位（居中后各探出 12），上 12 同理 */
+            modifier = Modifier.requiredWidth(1176.dp).fillMaxHeight(),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            itemsIndexed(mine, key = { _, p -> "app:" + p.first.id }) { _, (a, inst) ->
+                val up = UpdateIndex.needsInstall(a, inst)
+                MineCard(
+                    a = a, ver = inst.versionName ?: "",
+                    newVer = if (up) UpdateIndex.target(a) else null,
+                    job = Installer.jobs[a.id],
+                    selected = popFor?.first?.id == a.id,
+                    locked = popOpen,
+                    onClick = {
+                        popAnchor = cardBounds[a.id]?.translate(-origin.x, -origin.y) ?: androidx.compose.ui.geometry.Rect.Zero
+                        popFor = a to inst
+                    },
+                    onFocus = { onFocusApp(a.id) },
+                    onBounds = { cardBounds[a.id] = it },
+                    requester = if (a.id == last || (last == null && updatable.isEmpty() && a.id == mine.first().first.id)) handoff.target else null,
+                    own = cardReq(a.id),
+                )
+            }
+            val othersNow = others
+            if (!othersNow.isNullOrEmpty()) {
+                item(key = "other-head", span = { GridItemSpan(maxLineSpan) }) {
+                    T(
+                        str(R.string.section_other) + "  " + othersNow.size, 12.5.sp,
+                        Modifier.padding(start = 4.dp, top = 6.dp), color = C.Fg3, weight = FontWeight.SemiBold,
+                    )
+                }
+                items(othersNow, key = { "other:" + it.pkg }) { o -> OtherCard(o, locked = popOpen) { launch(ctx, o.pkg) } }
+            }
+        }
     }
 
     PageHead(
         title = str(R.string.mine_title),
         sub = str(R.string.mine_sub, mine.size, updatable.size),
     )
+    popFor?.let { (a, inst) ->
+        AppPop(
+            app = a, installed = inst,
+            anchor = popAnchor,
+            updatable = UpdateIndex.needsInstall(a, inst),
+            job = Installer.jobs[a.id],
+            onUpdate = { Installer.start(ctx, a); closePop() },
+            onOpen = { popFor = null; launch(ctx, Device.installedPkg(ctx, a) ?: a.pkg) },
+            onDetail = { popFor = null; openDetail(a.id) },
+            onRemove = { popFor = null; uninstall(ctx, Device.installedPkg(ctx, a) ?: a.pkg) },
+        )
+    }
 }
 
+/**
+ * 应用操作卡（2026-12-18 第三版：居中、无边框、边缘融进背景）。
+ *
+ * 版式（竖排、居中对齐，留白比上一版多一倍）：
+ *              [ 图标 96 ]
+ *              Meetube tv            名称 24sp
+ *          2.0.3 · 29.8 MB           13sp 灰
+ *          ● 有新版本 2.0.6           14sp 绿（可更新时）
+ *
+ *   [↓ 更新]   [▶ 打开]   [› 详情]   [🗑 卸载]   等宽大按钮 56 高 / 16sp，间距 14
+ *
+ * 外观：不画边线、不画卡片外框；底是一块从中心向外渐隐的径向光斑（中心为 C.Card、
+ * 半径外完全透明），叠在半透明背景上，看起来是背景里「亮起来的一块」，没有硬边。
+ * 焦点：打开时落在第一个按钮；左右在按钮间走，到头停住；上下键吞掉；返回键关闭。
+ */
 @Composable
-private fun InstRow(
-    a: App,
-    ver: String,
+private fun BoxScope.AppPop(
+    app: App,
+    installed: Installed,
+    @Suppress("UNUSED_PARAMETER") anchor: androidx.compose.ui.geometry.Rect,
     updatable: Boolean,
-    progress: Float?,
-    onClick: () -> Unit,
-    onFocus: () -> Unit,
-    requester: FocusRequester? = null,
+    job: Job?,
+    onUpdate: () -> Unit,
+    onOpen: () -> Unit,
+    onDetail: () -> Unit,
+    onRemove: () -> Unit,
 ) {
-    Focusable(onClick, requester = requester, onFocus = onFocus) { f ->
-        Row(
-            Modifier.fillMaxWidth().height(60.dp).ring(f, 15.dp, 1.01f)
-                .background(if (f) C.HiBg else C.RowBg, RoundedCornerShape(15.dp))
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AppIcon(a, 34.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                T(a.name, 13.5.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
-                T(
-                    ver + " · " + roomName(a.room) + " · " + Fmt.mb(pickApk(a).size), 12.sp,
-                    color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.6f), maxLines = 1,
-                )
-            }
-            if (progress != null) {
-                T("${(progress * 100).toInt()}%", 12.sp, color = if (f) C.HiFg else C.Fg2, weight = FontWeight.Medium)
-            } else if (updatable) {
-                Box(
-                    Modifier.clip(RoundedCornerShape(6.dp))
-                        .background(if (f) Color(0x3DFFFFFF) else Color(0x42E9A03C))
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                ) {
-                    T(
-                        str(R.string.badge_update), 12.sp,
-                        color = if (f) C.HiFg else (if (C.dark) Color(0xFFFFD8A0) else Color(0xFF8A5A12)),
-                        weight = FontWeight.Bold,
+    val ver = shortVer(installed.versionName.orEmpty())
+    val target = shortVer(UpdateIndex.target(app))
+    val busy = job != null
+    val showUpdate = updatable && !busy
+    val n = if (showUpdate) 4 else 3
+    val reqs = remember(n) { List(n) { FocusRequester() } }
+    var idx by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { delay(60); runCatching { reqs[0].requestFocus() } }
+
+    /* 弹出动画：0.94 → 1、0 → 1 透明度，200ms */
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, tween(200)) }
+
+    /* 半透明背景：盖住整个画布（含左右留白），随弹窗一起淡入 */
+    Box(
+        Modifier.matchParentSize().requiredSize(1600.dp, 1000.dp)
+            .graphicsLayer { alpha = appear.value }
+            .background(Color(if (C.dark) 0xA6000000 else 0x73000000)),
+    )
+    /* 融进背景的光斑：比内容大一圈的椭圆径向渐变，中心实、边缘全透明 —— 没有任何硬边 */
+    val glow = if (C.dark) lerp(C.Card, Color.White, 0.04f) else C.Card
+    Box(
+        Modifier.align(Alignment.Center).size(980.dp, 560.dp)
+            .graphicsLayer { alpha = appear.value }
+            .drawBehind {
+                /* 横向椭圆：先把画布纵向压扁成正方形比例画圆形渐变，再拉回去 */
+                val k = size.height / size.width
+                scale(scaleX = 1f, scaleY = k, pivot = center) {
+                    drawCircle(
+                        Brush.radialGradient(
+                            0f to glow.copy(alpha = 0.98f),
+                            0.55f to glow.copy(alpha = 0.92f),
+                            0.82f to glow.copy(alpha = 0.40f),
+                            1f to Color.Transparent,
+                            center = center,
+                            radius = size.width / 2f,
+                        ),
+                        radius = size.width / 2f,
+                        center = center,
                     )
                 }
-            } else {
-                T(str(R.string.badge_latest), 12.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.62f))
+            },
+    )
+    Column(
+        Modifier.align(Alignment.Center).width(640.dp)
+            .graphicsLayer {
+                val sc = 0.94f + 0.06f * appear.value
+                scaleX = sc; scaleY = sc; alpha = appear.value
+            }
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (e.key) {
+                    Key.DirectionLeft -> { if (idx > 0) { idx--; runCatching { reqs[idx].requestFocus() } }; true }
+                    Key.DirectionRight -> { if (idx < n - 1) { idx++; runCatching { reqs[idx].requestFocus() } }; true }
+                    Key.DirectionUp, Key.DirectionDown -> true
+                    else -> false
+                }
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AppIcon(app, 96.dp)
+        Spacer(Modifier.height(18.dp))
+        T(app.name, 24.sp, weight = FontWeight.Bold, tight = true, maxLines = 1)
+        Spacer(Modifier.height(8.dp))
+        T(ver + " · " + Fmt.mb(pickApk(app).size) + " · " + roomName(app.room), 13.sp, color = C.Fg3, maxLines = 1)
+        /* 状态行：下载中 = 进度；安装中 = 文字；可更新 = 绿点 + 新版本；都不是就不占这一行 */
+        val frac = (job as? Job.Downloading)?.fraction
+        when {
+            frac != null -> {
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(200.dp).height(4.dp).clip(CircleShape).background(C.Fg.copy(alpha = 0.12f))) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(frac).background(C.Green))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    T("${(frac * 100).toInt()}%", 13.sp, color = C.GreenText, weight = FontWeight.SemiBold)
+                }
+            }
+            job == Job.Installing -> {
+                Spacer(Modifier.height(10.dp))
+                T(str(R.string.job_installing), 14.sp, color = C.GreenText, weight = FontWeight.SemiBold, maxLines = 1)
+            }
+            updatable -> {
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(C.Green, CircleShape))
+                    Spacer(Modifier.width(8.dp))
+                    T(
+                        if (target == ver) str(R.string.mine_new_build) else "$ver  →  $target", 14.sp,
+                        color = C.GreenText, weight = FontWeight.Bold, maxLines = 1,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(30.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            var k = 0
+            if (showUpdate) { val i = k++; PopBtn(Icons.Down, str(R.string.badge_update), Modifier.weight(1f), primary = true, requester = reqs[i], onFocus = { idx = i }, onClick = onUpdate) }
+            run { val i = k++; PopBtn(Icons.Play, str(R.string.action_open), Modifier.weight(1f), requester = reqs[i], onFocus = { idx = i }, onClick = onOpen) }
+            run { val i = k++; PopBtn(Icons.ChevRight, str(R.string.mine_act_detail_short), Modifier.weight(1f), requester = reqs[i], onFocus = { idx = i }, onClick = onDetail) }
+            run { val i = k++; PopBtn(Icons.Trash, str(R.string.uninstall), Modifier.weight(1f), danger = true, requester = reqs[i], onFocus = { idx = i }, onClick = onRemove) }
+        }
+    }
+}
+
+/** 操作卡里的按钮：56 高、图标 + 16sp，等宽；primary 绿色实心、danger 红字，其余为淡底，示焦时反色 + 轻放大 */
+@Composable
+private fun PopBtn(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    danger: Boolean = false,
+    requester: FocusRequester,
+    onFocus: () -> Unit,
+    onClick: () -> Unit,
+) {
+    val red = if (C.dark) Color(0xFFFF8A80) else Color(0xFFC62828)
+    val shape = RoundedCornerShape(16.dp)
+    Focusable(onClick, modifier, requester = requester, onFocus = onFocus) { f ->
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).ring(f, 16.dp, 1.05f).clip(shape)
+                .background(
+                    when {
+                        primary -> if (f) C.Green else C.Green.copy(alpha = 0.86f)
+                        f -> C.HiBg
+                        else -> C.Fg.copy(alpha = if (C.dark) 0.08f else 0.06f)
+                    },
+                ),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val fg = when { primary -> C.OnGreen; f -> C.HiFg; danger -> red; else -> C.Fg }
+            Ico(icon, 18.dp, fg)
+            Spacer(Modifier.width(8.dp))
+            T(label, 16.sp, color = fg, weight = if (primary) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+/** 概览数据卡的外壳：108 高、圆角 18、RowBg 底；label 小灰字在上，内容在下 */
+@Composable
+private fun StatShell(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier.fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(C.RowBg)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        content = content,
+    )
+}
+
+/** 已安装：大数字 + 一行说明 */
+@Composable
+private fun StatCard(modifier: Modifier, label: String, value: String, sub: String) {
+    StatShell(modifier) {
+        T(label, 12.5.sp, color = C.Fg3, weight = FontWeight.SemiBold, maxLines = 1)
+        Row(verticalAlignment = Alignment.Bottom) {
+            T(value, 34.sp, weight = FontWeight.Bold, tight = true, maxLines = 1)
+            Spacer(Modifier.width(10.dp))
+            T(sub, 12.sp, Modifier.padding(bottom = 5.dp), color = C.Fg3, maxLines = 1)
+        }
+    }
+}
+
+/** 可更新：大数字 + 下载量，右侧「全部更新」按钮（绿色）；没有可更新时显示「都是最新」且按钮不可点 */
+@Composable
+private fun UpdateStatCard(
+    modifier: Modifier,
+    count: Int,
+    bytes: Long,
+    running: Int,
+    requester: FocusRequester?,
+    locked: Boolean = false,
+    onUpdateAll: () -> Unit,
+) {
+    StatShell(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (count > 0) {
+                Box(Modifier.size(7.dp).background(C.Green, CircleShape))
+                Spacer(Modifier.width(7.dp))
+            }
+            T(str(R.string.mine_stat_update), 12.5.sp, color = if (count > 0) C.GreenText else C.Fg3, weight = FontWeight.SemiBold, maxLines = 1)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            /* 数字和说明并排（底对齐），和「已安装」卡同一个版式。
+               以前上下叠放：34sp 数字 + 12sp 一行塞进 100 高的卡，说明被卡底裁掉一半 */
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
+                T(count.toString(), 34.sp, weight = FontWeight.Bold, tight = true, maxLines = 1)
+                Spacer(Modifier.width(10.dp))
+                T(
+                    if (count > 0) str(R.string.mine_will_download, Fmt.mb(bytes)) else str(R.string.mine_all_latest),
+                    12.sp, Modifier.padding(bottom = 5.dp), color = C.Fg3, maxLines = 1,
+                )
+            }
+            val busy = running > 0
+            val enabled = count > 0 && !busy
+            Focusable({ if (enabled) onUpdateAll() }, Modifier.focusProperties { canFocus = enabled && !locked }, requester = requester) { f ->
+                Row(
+                    Modifier.height(44.dp).ring(f, 14.dp, 1.05f).clip(RoundedCornerShape(14.dp))
+                        .background(
+                            when {
+                                !enabled -> C.Fg.copy(alpha = 0.08f)
+                                f -> C.Green
+                                else -> C.Green.copy(alpha = 0.88f)
+                            },
+                        )
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    when {
+                        busy -> Spinner(C.Fg2, 14.dp, 2.dp)
+                        enabled -> Ico(Icons.Down, 15.dp, C.OnGreen)
+                        else -> Ico(Icons.Check, 15.dp, C.Fg3)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    T(
+                        when {
+                            busy -> str(R.string.mine_updating, count - running, count)
+                            else -> str(R.string.mine_update_all)
+                        },
+                        14.sp, color = if (enabled) C.OnGreen else C.Fg3, weight = FontWeight.Bold, maxLines = 1,
+                    )
+                }
             }
         }
     }
 }
 
+/** 存储：已用 / 总量 + 三段细条（应用 / 缓存 / 其他）+ 右上「清理缓存」小按钮 */
 @Composable
-private fun OtherRow(o: LocalApp, onClick: () -> Unit) {
-    Focusable(onClick) { f ->
+private fun StorageStatCard(
+    modifier: Modifier,
+    used: Long,
+    total: Long,
+    apps: Long,
+    cache: Long,
+    locked: Boolean = false,
+    onClear: () -> Unit,
+) {
+    fun frac(v: Long) = if (total > 0) (v.toFloat() / total).coerceIn(0f, 1f) else 0f
+    val other = (used - apps - cache).coerceAtLeast(0L)
+    StatShell(modifier) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            T(str(R.string.storage_local), 12.5.sp, color = C.Fg3, weight = FontWeight.SemiBold, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.Bottom) {
+                T(Fmt.gbNum(used), 20.sp, weight = FontWeight.Bold, tight = true)
+                T(" / " + Fmt.gb(total), 12.sp, Modifier.padding(start = 2.dp, bottom = 2.dp), color = C.Fg3)
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().height(7.dp).clip(CircleShape).background(C.Fg.copy(alpha = 0.10f))) {
+                Box(Modifier.fillMaxHeight().weight(frac(apps).coerceAtLeast(0.005f)).background(C.MeterApp))
+                Box(Modifier.fillMaxHeight().weight(frac(cache).coerceAtLeast(0.005f)).background(C.MeterCache))
+                Box(Modifier.fillMaxHeight().weight(frac(other).coerceAtLeast(0.005f)).background(C.Fg3.copy(alpha = 0.6f)))
+                Box(Modifier.fillMaxHeight().weight((1f - frac(used)).coerceAtLeast(0.005f)))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Leg(C.MeterApp, str(R.string.storage_apps2, Fmt.gb(apps)))
+                Spacer(Modifier.width(12.dp))
+                Leg(C.MeterCache, str(R.string.storage_cache, Fmt.gb(cache)))
+                Spacer(Modifier.weight(1f))
+                /* 清理缓存：有缓存才可点 */
+                val enabled = cache > 0
+                Focusable({ if (enabled) onClear() }, Modifier.focusProperties { canFocus = enabled && !locked }) { f ->
+                    Box(
+                        Modifier.height(26.dp).ring(f, 13.dp, 1.05f).clip(CircleShape)
+                            .background(if (f) C.HiBg else C.Fg.copy(alpha = if (enabled) 0.10f else 0.04f))
+                            .padding(horizontal = 11.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        T(
+                            str(R.string.mine_clear_cache), 11.5.sp,
+                            color = if (f) C.HiFg else if (enabled) C.Fg2 else C.Fg3.copy(alpha = 0.6f),
+                            weight = FontWeight.SemiBold, maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 应用卡（273 × 96）：左图标、右「名称 / 版本 · 体积」；可更新时右上角绿点 + 下方「→ 新版本」；
+ *  下载 / 安装中卡底一条进度。按 OK = 焦点跳到页头操作栏（MineActions） */
+@Composable
+private fun MineCard(
+    a: App,
+    ver: String,
+    newVer: String?,
+    job: Job?,
+    /** 当前操作栏对应的就是这一张（焦点在操作栏时，用一圈细边标出是哪一张） */
+    selected: Boolean,
+    /** 操作卡打开期间：不可聚焦 */
+    locked: Boolean,
+    onClick: () -> Unit,
+    onFocus: () -> Unit,
+    /** 上报自己在窗口里的位置，给操作卡定位 */
+    onBounds: (androidx.compose.ui.geometry.Rect) -> Unit,
+    requester: FocusRequester?,
+    own: FocusRequester,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val up = newVer != null
+    Focusable(
+        onClick,
+        Modifier.fillMaxWidth().focusRequester(own).focusProperties { canFocus = !locked }
+            .onGloballyPositioned { onBounds(it.boundsInWindow()) },
+        requester = requester, onFocus = onFocus,
+    ) { f ->
+        Box(
+            Modifier.fillMaxWidth().height(96.dp).ring(f, 16.dp, 1.03f).clip(shape)
+                .background(if (f) C.HiBg else C.RowBg)
+                .border(1.5.dp, if (selected && !f) C.Fg.copy(alpha = 0.45f) else Color.Transparent, shape),
+        ) {
+            Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(a, 52.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    T(a.name, 14.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
+                    Spacer(Modifier.height(3.dp))
+                    T(
+                        shortVer(ver) + " · " + Fmt.mb(pickApk(a).size), 11.5.sp,
+                        color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.58f), maxLines = 1,
+                    )
+                    if (up) {
+                        Spacer(Modifier.height(4.dp))
+                        /* up = newVer != null，编译器已经能从这个数据流推断出 newVer 非空，!! 是多余的 */
+                        val same = shortVer(newVer) == shortVer(ver)
+                        T(
+                            if (same) str(R.string.mine_new_build) else "→ " + shortVer(newVer), 12.sp,
+                            color = if (f) C.HiFg else C.GreenText, weight = FontWeight.Bold, maxLines = 1,
+                        )
+                    }
+                }
+            }
+            if (up) Box(
+                Modifier.align(Alignment.TopEnd).padding(10.dp).size(8.dp)
+                    .background(if (f) C.HiFg else C.Green, CircleShape),
+            )
+            val frac = (job as? Job.Downloading)?.fraction
+            if (frac != null || job == Job.Installing) Box(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth(frac ?: 1f).height(3.dp)
+                    .background(C.Green.copy(alpha = if (job == Job.Installing) 0.6f else 1f)),
+            )
+        }
+    }
+}
+
+/** 目录外的应用卡：同尺寸，图标 + 名称 + 「不在目录中」，按 OK 直接打开 */
+@Composable
+private fun OtherCard(o: LocalApp, locked: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Focusable(onClick, Modifier.fillMaxWidth().focusProperties { canFocus = !locked }) { f ->
         Row(
-            Modifier.fillMaxWidth().height(52.dp).ring(f, 14.dp, 1.01f)
-                .background(if (f) C.HiBg else C.RowBg, RoundedCornerShape(14.dp))
+            Modifier.fillMaxWidth().height(96.dp).ring(f, 16.dp, 1.03f).clip(shape)
+                .background(if (f) C.HiBg else C.RowBg.copy(alpha = C.RowBg.alpha * 0.6f))
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(30.dp).clip(tileShape(30.dp)).background(C.Fg.copy(alpha = 0.07f)),
+                Modifier.size(52.dp).clip(tileShape(52.dp)).background(C.Fg.copy(alpha = 0.07f)),
                 contentAlignment = Alignment.Center,
-            ) {
-                if (o.icon != null) FitIcon(o.icon, 30.dp, fill = 0.84f)
-            }
+            ) { if (o.icon != null) FitIcon(o.icon, 52.dp, fill = 0.84f) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                T(o.label, 13.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
+                T(o.label, 14.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
+                Spacer(Modifier.height(3.dp))
                 T(
-                    listOfNotNull(o.version, str(R.string.not_in_list)).joinToString(" · "), 12.sp,
-                    color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.6f), maxLines = 1,
+                    listOfNotNull(o.version?.let { shortVer(it) }, str(R.string.not_in_list)).joinToString(" · "), 11.5.sp,
+                    color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.55f), maxLines = 1,
                 )
             }
-            T(str(R.string.action_open), 12.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.62f))
-        }
-    }
-}
-
-@Composable
-private fun StoreCard(used: Long, apps: Long, cache: Long, free: Long, total: Long) {
-    val denom = used + free
-    fun frac(v: Long) = if (denom > 0) (v.toFloat() / denom).coerceIn(0f, 1f) else 0f
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.RowBg)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-            T(str(R.string.storage_local), 12.sp, color = C.Fg3, weight = FontWeight.Medium)
-            Row(verticalAlignment = Alignment.Bottom) {
-                T(Fmt.gbNum(used), 22.sp, weight = FontWeight.Bold, tight = true)
-                T(" / " + Fmt.gb(denom), 12.sp, Modifier.padding(start = 3.dp, bottom = 3.dp), color = C.Fg3)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x33808080))) {
-            Box(Modifier.fillMaxHeight().weight(frac(apps).coerceAtLeast(0.01f)).background(C.MeterApp))
-            Spacer(Modifier.width(2.dp))
-            Box(Modifier.fillMaxHeight().weight(frac(cache).coerceAtLeast(0.01f)).background(C.MeterCache))
-            Spacer(Modifier.width(2.dp))
-            Box(Modifier.fillMaxHeight().weight(frac(free).coerceAtLeast(0.01f)).background(C.MeterFree))
-        }
-        Spacer(Modifier.height(9.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Leg(C.MeterApp, str(R.string.storage_apps, Fmt.gb(apps)))
-            Leg(C.MeterCache, str(R.string.storage_cache, Fmt.gb(cache)))
-            Leg(C.MeterFree, str(R.string.storage_free, Fmt.gb(free)))
         }
     }
 }
@@ -2680,24 +3616,6 @@ private fun Leg(c: Color, text: String) {
         Box(Modifier.size(6.dp).background(c, RoundedCornerShape(2.dp)))
         Spacer(Modifier.width(5.dp))
         T(text, 12.sp, color = C.Fg3, maxLines = 1)
-    }
-}
-
-@Composable
-private fun SmallRow(title: String, sub: String, value: String, onClick: () -> Unit) {
-    Focusable(onClick) { f ->
-        Row(
-            Modifier.fillMaxWidth().height(54.dp).ring(f, 15.dp, 1.01f)
-                .background(if (f) C.HiBg else C.RowBg, RoundedCornerShape(15.dp))
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                T(title, 13.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
-                T(sub, 12.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.58f), maxLines = 1)
-            }
-            T(value, 12.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.62f))
-        }
     }
 }
 
@@ -2712,145 +3630,235 @@ private fun BoxScope.SearchScreen(
     onBack: () -> Unit,
     handoff: FocusHandoff,
 ) {
+    /* 2026-12-17 改版：
+       - 键盘挪到左边、结果放右边（YouTube / Netflix TV 的习惯）：遥控器在键盘上打字，按右直接进结果；
+       - 键盘 6 列：a–z + 0–9 一屏放下，不用切换「ABC / 123」；小写显示（搜索不分大小写），
+         底部一排功能键「空格 / 删除 / 清空」；
+       - 结果从一列文字行改成 3 列横幅卡（和分类页同一种卡），一屏 6 张、能看清是什么；
+       - 空搜索时右边是「最近搜索 / 热门搜索」两排胶囊 + 「热门应用」6 张卡，打开就有东西可点。 */
     val q = query.trim()
-    /* L.rev 进 key：分类名和简介都跟着界面语言走，换了语言要重算 */
     val rev = L.rev
     val hits = remember(q, Prefs.filterKey, Summaries.epoch, rev) {
-        if (q.isEmpty()) emptyList()
-        else Catalog.visible.filter { matches(it, q) }.sortedByDescending { it.stars }
+        if (q.isEmpty()) emptyList() else searchRank(Catalog.visible.filter { matches(it, q) }, q)
     }
 
+    /* ---------------- 左：输入框 + 键盘 ---------------- */
+    val kbW = 404
     Focusable(
         onClick = { onTyping(true) },
-        modifier = Modifier.at(0, 72).width(596.dp).height(46.dp),
-        requester = handoff.target,
+        modifier = Modifier.at(0, 60).width(kbW.dp).height(50.dp),
     ) { f ->
         Row(
-            Modifier.fillMaxSize().ring(f || typing, 13.dp, 1.006f)
-                .background(C.RowBg, RoundedCornerShape(13.dp))
-                .border(1.dp, if (f || typing) C.Line2 else C.Line, RoundedCornerShape(13.dp))
+            Modifier.fillMaxSize().ring(f || typing, 14.dp, 1.006f)
+                .background(C.RowBg, RoundedCornerShape(14.dp))
+                .border(1.5.dp, if (f || typing) C.Fg.copy(alpha = 0.55f) else C.Line, RoundedCornerShape(14.dp))
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Ico(Icons.Search, 17.dp, C.Fg.copy(alpha = 0.55f))
             Spacer(Modifier.width(10.dp))
             T(
-                if (q.isEmpty()) str(R.string.search_ph) else query, 14.sp,
+                if (q.isEmpty()) str(R.string.search_ph) else query, 15.sp, Modifier.weight(1f, fill = false),
                 color = if (q.isEmpty()) C.Fg3 else C.Fg,
                 weight = if (q.isEmpty()) FontWeight.Normal else FontWeight.SemiBold,
                 maxLines = 1,
             )
-            if (typing) {
-                Spacer(Modifier.width(3.dp))
-                BlinkCaret()
-            }
+            /* 光标常显：用遥控器键盘打字时也看得出「字会加在这里」 */
+            Spacer(Modifier.width(3.dp))
+            BlinkCaret()
         }
     }
 
-    /* 结果列表的滚动状态。换词要回到顶部，否则上一次滚到第 30 条的偏移会留在原地，
-       新词只剩 3 条结果时看到的是空白，像「没搜到」 */
-    val list = rememberLazyListState()
-    LaunchedEffect(q) { runCatching { list.scrollToItem(0) } }
+    val rows = listOf("abcdef", "ghijkl", "mnopqr", "stuvwx", "yz1234", "567890")
+    Column(Modifier.at(0, 126).width(kbW.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rows.forEachIndexed { ri, line ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                line.forEachIndexed { ci, ch ->
+                    KbKey(
+                        ch.toString(), Modifier.weight(1f),
+                        requester = if (ri == 0 && ci == 0) handoff.target else null,
+                    ) { onQuery(query + ch) }
+                }
+            }
+        }
+        Spacer(Modifier.height(2.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            KbKey(str(R.string.key_space), Modifier.weight(2f), func = true) { if (query.isNotEmpty() && !query.endsWith(" ")) onQuery("$query ") }
+            KbKey(str(R.string.key_del), Modifier.weight(2f), func = true, icon = Icons.ChevLeft, enabled = query.isNotEmpty()) { onQuery(query.dropLast(1)) }
+            KbKey(str(R.string.key_clear), Modifier.weight(2f), func = true, enabled = query.isNotEmpty()) { onQuery("") }
+        }
+    }
+    T(
+        str(R.string.search_kb_tip), 11.5.sp,
+        Modifier.at(0, 560).width(kbW.dp), color = C.Fg3, line = 1.5f, maxLines = 3,
+    )
 
+    /* ---------------- 右：结果 / 推荐 ---------------- */
+    val rx = kbW + 48
+    val rw = 1152 - rx
     if (q.isNotEmpty()) {
-        /* 132 起、486 高（6 顶部呼吸位 + 7 行 × 60 + 6 × 10 行距）到底 618。原来写死 330，
-           只露 4 行半，下面空着 200 多像素，还让人以为结果就这么多。高度必须把顶部那 6
-           一起算进容器，否则第 7 行会被容器裁掉一条边，看着像渲染坏了。 */
-        LazyColumn(
-            state = list,
-            modifier = Modifier.at(0, 132).width(596.dp).height(486.dp),
-            /* 顶部留 6：聚焦环的 halo 画在行 bounds 之外，LazyColumn 会裁掉越界内容 */
-            contentPadding = PaddingValues(top = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (hits.isEmpty()) {
-                /* 没搜到的时候顺手给一条退路：search_tip 这条文案 1.0.x 就翻译好了，
-                   一直没人用，空结果页原来只有一行「没有匹配」 */
-                item {
-                    Column(Modifier.padding(top = 8.dp)) {
-                        T(str(R.string.search_none, q), 12.sp, color = C.Fg3, maxLines = 1)
-                        Spacer(Modifier.height(6.dp))
-                        T(str(R.string.search_tip), 12.sp, Modifier.width(520.dp), color = C.Fg3, maxLines = 2)
+        Row(Modifier.at(rx, 60).width(rw.dp).height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+            T(
+                if (hits.isEmpty()) str(R.string.search_none, q) else str(R.string.search_found, hits.size),
+                15.sp, weight = FontWeight.Bold, maxLines = 1,
+            )
+        }
+        if (hits.isEmpty()) {
+            T(str(R.string.search_tip), 12.5.sp, Modifier.at(rx, 96).width(rw.dp), color = C.Fg3, line = 1.5f, maxLines = 3)
+            HotChips(rx, 150, rw, onPick = { w -> Prefs.pushRecent(w); onQuery(w) })
+        } else {
+            val grid = rememberLazyGridState()
+            LaunchedEffect(q) { runCatching { grid.scrollToItem(0) } }
+            PrefetchGrid(grid, hits, ahead = 12) { cardArt(it) }
+            Box(Modifier.at(rx, 92).width(rw.dp).height(556.dp), contentAlignment = Alignment.TopCenter) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    state = grid,
+                    modifier = Modifier.requiredWidth((rw + 24).dp).fillMaxHeight(),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    items(hits, key = { it.id }) { a ->
+                        PosterCard(a, Modifier.fillMaxWidth(), onOpen = { Prefs.pushRecent(q); openDetail(a.id) })
                     }
                 }
             }
-            /* 不截断：这个容器本来就能滚。以前 take(5)，按星标排在第 6 名之后的应用永远点不到 */
-            items(hits, key = { it.id }) { a ->
-                SearchRow(a) { Prefs.pushRecent(q); openDetail(a.id) }
-            }
-        }
-        /* 底部「下面还有 N 个」：列表固定露 7 行，没有这行提示，用户看不出下面还有内容。
-           滚到底就不显示——那时这句话已经没用了。 */
-        val lastVisible by remember(list) {
-            derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-        }
-        val rest = hits.size - lastVisible - 1
-        /* lastVisible < 0 是首帧还没布局完，这时算出来会多 1；宁可不显示也不显示错数 */
-        if (lastVisible >= 0 && rest > 0) {
-            Row(
-                Modifier.at(0, 626).width(596.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Ico(Icons.Down, 13.dp, C.Fg3)
-                Spacer(Modifier.width(6.dp))
-                T(str(R.string.search_more, rest), 12.sp, color = C.Fg3, maxLines = 1)
-            }
         }
     } else {
-        /* 空输入时左边这一列：有真实的历史就列历史（最后一行清除），没有就列热词。
-           以前这里是固定的 5 个热词配一组写死的「2 分钟前 / 昨天…」，看着像历史、其实不是。
-           改成 LazyColumn 是因为「5 条历史 + 清除」一共 6 行（374），原来那个不设高度的
-           Column 会一路顶到下面的提示文案上，两行字压在最后一行记录上。 */
-        LazyColumn(
-            Modifier.at(0, 132).width(596.dp).height(382.dp),
-            contentPadding = PaddingValues(top = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            val recents = Prefs.recents
-            if (recents.isEmpty()) {
-                items(hotWords().take(5)) { w ->
-                    KeywordRow(w, str(R.string.search_hot)) { Prefs.pushRecent(w); onQuery(w) }
-                }
-            } else {
-                items(recents) { w ->
-                    KeywordRow(w, str(R.string.recent_search)) { Prefs.pushRecent(w); onQuery(w) }
-                }
-                item {
-                    KeywordRow(str(R.string.search_clear_history), null, icon = Icons.Trash) { Prefs.clearRecents() }
-                }
+        /* 最近搜索（有才显示）→ 热门搜索 → 热门应用 */
+        var y = 60
+        val recents = Prefs.recents
+        if (recents.isNotEmpty()) {
+            Row(Modifier.at(rx, y).width(rw.dp).height(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel(str(R.string.recent_search))
+                Spacer(Modifier.weight(1f))
+                SearchChip(str(R.string.search_clear_history), icon = Icons.Trash, small = true) { Prefs.clearRecents() }
             }
-        }
-        T(
-            str(R.string.search_kb_tip), 12.sp,
-            Modifier.at(0, 520).width(500.dp), color = C.Fg3,
-        )
-    }
-
-    // 软键盘
-    val rows = listOf("ABCDE", "FGHIJ", "KLMNO", "PQRST", "UVWXY")
-    Column(Modifier.at(748, 120).width(404.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        rows.forEach { line ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                line.forEach { ch -> Key(ch.toString(), Modifier.weight(1f)) { onQuery(query + ch) } }
+            Row(Modifier.at(rx, y + 34).width(rw.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                recents.take(5).forEach { w -> SearchChip(w, icon = Icons.Calendar) { Prefs.pushRecent(w); onQuery(w) } }
             }
+            y += 92
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Key("Z", Modifier.weight(1f)) { onQuery(query + "Z") }
-            Key(str(R.string.key_space), Modifier.weight(2f), small = true) { onQuery("$query ") }
-            Key(str(R.string.key_del), Modifier.weight(2f), small = true) {
-                onQuery(query.dropLast(1))
-            }
-        }
-    }
-    Column(Modifier.at(748, 466).width(404.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        hotWords().take(4).chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { w -> HotChip(w, Modifier.weight(1f)) { Prefs.pushRecent(w); onQuery(w) } }
+        Box(Modifier.at(rx, y).height(24.dp), contentAlignment = Alignment.CenterStart) { SectionLabel(str(R.string.search_hot)) }
+        HotChips(rx, y + 34, rw, onPick = { w -> Prefs.pushRecent(w); onQuery(w) })
+        y += 92
+        Box(Modifier.at(rx, y).height(24.dp), contentAlignment = Alignment.CenterStart) { SectionLabel(str(R.string.search_hot_apps)) }
+        val hot = remember(Prefs.filterKey) { Catalog.homeFeed.sortedByDescending { it.stars }.take(6) }
+        Box(Modifier.at(rx, y + 24).width(rw.dp).height((648 - y - 24).dp), contentAlignment = Alignment.TopCenter) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.requiredWidth((rw + 24).dp).fillMaxHeight(),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                items(hot, key = { "hot:" + it.id }) { a -> PosterCard(a, Modifier.fillMaxWidth(), onOpen = { openDetail(a.id) }) }
             }
         }
     }
 
     SubBack(onBack)
+}
+
+/** 右侧小节标题：12sp 灰色半粗 */
+@Composable
+private fun SectionLabel(text: String) {
+    T(text, 12.5.sp, color = C.Fg3, weight = FontWeight.SemiBold, maxLines = 1)
+}
+
+/** 热门搜索词一排胶囊（最多 6 个，放不下的不显示） */
+@Composable
+private fun BoxScope.HotChips(x: Int, y: Int, w: Int, onPick: (String) -> Unit) {
+    Row(Modifier.at(x, y).width(w.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        hotWords().take(6).forEach { word -> SearchChip(word, icon = Icons.Search) { onPick(word) } }
+    }
+}
+
+/** 搜索页的胶囊：图标 + 文字，宽度随内容（最宽 180，超出省略）。普通 Row 里的不定宽子项，焦点链正常 */
+@Composable
+private fun SearchChip(
+    text: String,
+    icon: ImageVector? = null,
+    small: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Focusable(onClick, Modifier.height(if (small) 26.dp else 38.dp)) { f ->
+        Row(
+            Modifier.fillMaxHeight().widthIn(max = 180.dp).ring(f, 19.dp, 1.04f).clip(CircleShape)
+                .background(if (f) C.HiBg else if (small) Color.Transparent else C.RowBg)
+                .border(1.dp, if (f) C.HiBg else C.Line, CircleShape)
+                .padding(horizontal = if (small) 10.dp else 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Ico(icon, if (small) 11.dp else 13.dp, (if (f) C.HiFg else C.Fg).copy(alpha = 0.55f))
+                Spacer(Modifier.width(6.dp))
+            }
+            T(
+                text, if (small) 11.5.sp else 13.sp,
+                color = if (f) C.HiFg else C.Fg2, weight = FontWeight.Medium, maxLines = 1,
+            )
+        }
+    }
+}
+
+/** 键盘键：字母 / 数字键 48 高、方形感；功能键（空格 / 删除 / 清空）浅一档底色、小字，
+ *  不可用（输入框为空时的删除 / 清空）时变淡且不进焦点链 */
+@Composable
+private fun KbKey(
+    label: String,
+    modifier: Modifier = Modifier,
+    func: Boolean = false,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    requester: FocusRequester? = null,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Focusable({ if (enabled) onClick() }, modifier.focusProperties { canFocus = enabled }, requester) { f ->
+        Row(
+            Modifier.fillMaxWidth().height(48.dp).ring(f, 12.dp, 1.06f).clip(shape)
+                .background(
+                    when {
+                        f -> C.HiBg
+                        func -> C.Fg.copy(alpha = if (C.dark) 0.05f else 0.04f)
+                        else -> C.RowBg
+                    },
+                )
+                .border(1.dp, if (f) C.HiBg else C.Line, shape),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val color = when {
+                f -> C.HiFg
+                !enabled -> C.Fg3.copy(alpha = 0.5f)
+                func -> C.Fg2
+                else -> C.Fg
+            }
+            if (icon != null) {
+                Ico(icon, 13.dp, color)
+                Spacer(Modifier.width(4.dp))
+            }
+            T(
+                label, if (func) 12.5.sp else 17.sp,
+                color = color, weight = if (func) FontWeight.Medium else FontWeight.SemiBold, maxLines = 1,
+            )
+        }
+    }
+}
+
+/** 结果排序：名称以查询开头 > 名称包含 > 只在作者 / 分类 / 简介里命中；同档按星标 */
+private fun searchRank(list: List<App>, q: String): List<App> {
+    val first = q.lowercase().split(' ').firstOrNull { it.isNotEmpty() } ?: return list
+    return list.sortedWith(compareBy<App>({
+        val n = it.name.lowercase()
+        when {
+            n.startsWith(first) -> 0
+            first in n -> 1
+            else -> 2
+        }
+    }, { -it.stars }))
 }
 
 private fun hotWords() = strArray(R.array.hot_words)
@@ -2865,7 +3873,9 @@ private fun hotWords() = strArray(R.array.hot_words)
 private fun matches(a: App, q: String): Boolean {
     val words = q.lowercase().split(' ').filter { it.isNotEmpty() }
     if (words.isEmpty()) return false
-    val hay = listOf(a.name, a.repo, a.maker, roomName(a.room), Summaries.text(a).orEmpty(), a.note, a.desc)
+    /* 标签也参与匹配：搜「B 站」「短剧」能直接搜到打了这个标签的应用 */
+    val hay = (listOf(a.name, a.repo, a.maker, roomName(a.room), Summaries.text(a).orEmpty(), a.note, a.desc) +
+        a.tags.map { tagName(it) } + a.tags)
         .joinToString(" ").lowercase()
     return words.all { it in hay }
 }
@@ -2873,84 +3883,6 @@ private fun matches(a: App, q: String): Boolean {
 @Composable
 private fun BlinkCaret() {
     Box(Modifier.size(2.dp, 18.dp).background(C.Fg))
-}
-
-@Composable
-private fun SearchRow(a: App, onClick: () -> Unit) {
-    Focusable(onClick) { f ->
-        Row(
-            Modifier.fillMaxWidth().height(60.dp).ring(f, 15.dp, 1.01f)
-                .background(if (f) C.HiBg else C.RowBg, RoundedCornerShape(15.dp))
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AppIcon(a, 34.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                T(a.name, 13.5.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
-                T(
-                    roomName(a.room) + " · " + Fmt.mb(pickApk(a).size) + " · " + a.version, 12.sp,
-                    color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.6f), maxLines = 1,
-                )
-            }
-            T(Fmt.stars(a.stars) + " ★", 12.sp, color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.62f))
-        }
-    }
-}
-
-/** 空输入时左侧列表的一行：热词或搜索历史。`sub` 是它下面那行小字（「热门搜索」/「最近搜索」），
- *  清除历史那一行不传副标、换垃圾桶图标 */
-@Composable
-private fun KeywordRow(word: String, sub: String?, icon: ImageVector = Icons.Search, onClick: () -> Unit) {
-    Focusable(onClick) { f ->
-        Row(
-            Modifier.fillMaxWidth().height(54.dp).ring(f, 14.dp, 1.01f)
-                .background(if (f) C.HiBg else C.RowBg, RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                T(word, 13.5.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
-                if (sub != null) {
-                    T(
-                        sub, 12.sp,
-                        color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.6f), maxLines = 1,
-                    )
-                }
-            }
-            Ico(icon, 14.dp, (if (f) C.HiFg else C.Fg).copy(alpha = 0.5f))
-        }
-    }
-}
-
-@Composable
-private fun Key(label: String, modifier: Modifier = Modifier, small: Boolean = false, onClick: () -> Unit) {
-    Focusable(onClick, modifier) { f ->
-        Box(
-            Modifier.fillMaxWidth().height(46.dp).ring(f, 11.dp, 1.04f)
-                .background(if (f) C.HiBg else C.RowBg, RoundedCornerShape(11.dp))
-                .border(1.dp, if (f) C.HiBg else C.Line, RoundedCornerShape(11.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            T(
-                label, if (small) 13.sp else 14.sp,
-                color = if (f) C.HiFg else C.Fg2, weight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
-private fun HotChip(word: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Focusable(onClick, modifier) { f ->
-        Box(
-            Modifier.fillMaxWidth().height(38.dp).ring(f, 19.dp, 1.03f)
-                .background(if (f) C.HiBg else C.RowBg, CircleShape)
-                .border(1.dp, if (f) C.HiBg else C.Line, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { T(word, 13.sp, color = if (f) C.HiFg else C.Fg2, weight = FontWeight.Medium, maxLines = 1) }
-    }
 }
 
 /* ---------------- 详情 ---------------- */
@@ -2975,7 +3907,7 @@ private fun BoxScope.DetailScreen(
     handoff: FocusHandoff,
 ) {
     val ctx = LocalContext.current
-    val tick = Device.tick
+    val tick = Device.tick + Device.ready * 100_000
     val rawArt = art(app.art.banner, 960)
     /* 纯色占位横幅（SkyTube 的 banner_default 就是纯 #222）当没有横幅 */
     val bmp = remember(rawArt) { if (blankArt(rawArt)) null else rawArt }
@@ -3004,12 +3936,23 @@ private fun BoxScope.DetailScreen(
        拿 catalog 的 app.versionCode 比，装完索引版之后依然是「旧」，会一直显示「更新」 */
     val updatable = installed != null && UpdateIndex.needsInstall(app, installed)
     val ok = okColor()
+    /* 选中的历史版本：非空时弹确认 */
+    var pickRel by remember(app.id) { mutableStateOf<Release?>(null) }
+    /* 最新版的更新说明：进详情页就取一次（进程内缓存），右栏显示第一行预览，OK 看全文 */
+    var showNotes by remember(app.id) { mutableStateOf(false) }
+    var latestNotes by remember(app.id) { mutableStateOf<String?>(null) }
+    val latestTag = UpdateIndex.effective(app).releases.firstOrNull()?.tag
+    LaunchedEffect(app.id, latestTag) {
+        if (latestTag == null) return@LaunchedEffect
+        latestNotes = DirectCheck.notesOf(app.repo, latestTag)
+    }
 
     /* ---------- 顶栏：返回胶囊 + 面包屑 ---------- */
     Row(Modifier.at(0, 0).width(1152.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
         /* 左栏除了截图没有可聚焦的东西，几何搜索会从「返回」直接跳到右栏的安装键，
-           截图条就成了一片没人进得去的死角。这里显式把「下」指到第一张截图 */
-        Box(Modifier.focusProperties { if (shotReq != null) down = shotReq }) { BackPill(onBack) }
+           截图条就成了一片没人进得去的死角。这里显式把「下」指到第一张截图。
+           shotReq 是 remember { FocusRequester() } 恒非空，不用再判空 */
+        Box(Modifier.focusProperties { down = shotReq }) { BackPill(onBack) }
         Spacer(Modifier.width(20.dp))
         T(roomName(app.room), 12.5.sp, color = C.Fg2, weight = FontWeight.Medium, maxLines = 1)
         Box(Modifier.padding(horizontal = 10.dp).size(3.dp).background(C.Fg3, CircleShape))
@@ -3020,7 +3963,9 @@ private fun BoxScope.DetailScreen(
         /* ===== 左栏：身份 → 标签 → 简介 → 更新脉络 → 横幅预览 ===== */
         Column(Modifier.width(712.dp).fillMaxHeight()) {
             /* 前段固定高度：右栏「同房间」要从同一条 y 开始，才能和下面横幅预览的顶部齐平 */
-            Column(Modifier.height(DETAIL_HEAD)) {
+            /* 左栏头部按内容高度排，最多 DETAIL_HEAD：只有一个版本的应用（大多数）版本脉络只有一行，
+               固定 384 高会在脉络和截图之间空出约 100dp，截图条反而被压矮。现在截图条吃掉剩余高度 */
+            Column(Modifier.heightIn(max = DETAIL_HEAD).padding(bottom = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(168.dp, 94.dp).cardShadow(tileShape(94.dp), 17.dp)
@@ -3064,9 +4009,11 @@ private fun BoxScope.DetailScreen(
                 Modifier.padding(top = 17.dp).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                /* 许可证已在右栏「许可证」里，这里不再重复；空出的位置给内容标签（#B 站 / #直播），
+                   它回答「这个应用里有什么」，比许可证更有用 */
                 DetailTag(roomName(app.room), key = true, dot = chipColor(app.room))
-                DetailTag(app.licence ?: str(R.string.licence_unknown))
                 DetailTag(if (apk.abi in listOf("any", "universal")) str(R.string.tag_universal) else abiLabel(apk.abi))
+                app.tags.sortedBy { tagRank(it) }.take(3).forEach { DetailTag("#" + tagName(it)) }
             }
 
             /* 简介优先级：快照里的当前语言 → 内置 desc → 内置 note。
@@ -3074,7 +4021,7 @@ private fun BoxScope.DetailScreen(
                拿不到就退回原来的两段，绝不会空着。 */
             T(
                 Summaries.text(app) ?: app.desc.ifBlank { app.note }, 13.5.sp,
-                Modifier.padding(top = 17.dp).width(676.dp), color = C.Fg2, maxLines = 2,
+                Modifier.padding(top = 17.dp).width(676.dp), color = C.Fg2, maxLines = 3, line = 1.45f,
             )
 
             /* 更新脉络：版本号 + 日期 + 间隔，体现维护健康度 */
@@ -3082,11 +4029,24 @@ private fun BoxScope.DetailScreen(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     T(str(R.string.detail_history), 12.sp, color = C.Fg3, weight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    T(cadence(live.releases), 12.sp, color = C.Fg3)
+                    T(
+                        if (live.releases.size > 1) str(R.string.detail_total, live.releases.size) + " · " + cadence(live.releases)
+                        else cadence(live.releases),
+                        12.sp, color = C.Fg3, maxLines = 1,
+                    )
                 }
-                Spacer(Modifier.height(11.dp))
+                Spacer(Modifier.height(6.dp))
+                /* 历史版本可点：OK 弹「安装此版本」确认（不带说明，2026-12-17 用户要求说明和安装分开）。
+                   最新一行不可点：装最新版走右侧主按钮，说明在右栏「更新说明」 */
+                val installedVer = installed?.versionName.orEmpty()
                 rel.forEachIndexed { i, r ->
-                    TimelineRow(r, now = i == 0, last = i == rel.lastIndex, total = app.releases.size)
+                    TimelineRow(
+                        r, now = i == 0, last = i == rel.lastIndex, total = live.releases.size,
+                        short = shortVer(r.tag),
+                        mine = installedVer.isNotEmpty() && shortVer(installedVer).trimStart('v', 'V') == shortVer(r.tag).trimStart('v', 'V'),
+                        latest = i == 0,
+                        onPick = if (i == 0 || Installer.busy(app.id)) null else ({ pickRel = r }),
+                    )
                 }
             }
             }
@@ -3111,13 +4071,18 @@ private fun BoxScope.DetailScreen(
 
         /* ===== 右栏：动作 → 事实 → 信任 → 推荐 ===== */
         Column(Modifier.width(400.dp).fillMaxHeight()) {
-            /* 与左栏共用 DETAIL_HEAD：推免区块的顶部因此和横幅预览顶部齐平 */
-            Column(Modifier.height(DETAIL_HEAD)) {
+            /* 与左栏共用 DETAIL_HEAD：推免区块的顶部因此和横幅预览顶部齐平。
+               用 heightIn(min) 而不是固定高：内容万一多出一行（不兼容提示 + 更新说明 + 签名），
+               宁可把下面的推荐往下推，也不能把签名行裁掉 */
+            Column(Modifier.heightIn(min = DETAIL_HEAD)) {
             DetailCta(
                 /* 文案用 catalog 里的原始 app 判「有没有更新」：live 的 version 已经是新版，
                    拿它去比永远相等，会把「更新」误判成「打开」 */
                 text = installLabel(app, installed, job, choice.compat),
-                version = live.version,
+                /* 短版本号；可更新时写「旧 → 新」，按下去之前就知道会升到哪一版 */
+                version = if (updatable)
+                    shortVer(installed.versionName.orEmpty()) + "  →  " + shortVer(live.version)
+                else shortVer(live.version),
                 icon = if (installed != null && !updatable) Icons.Play else Icons.Down,
                 progress = (job as? Job.Downloading)?.fraction,
                 installing = job == Job.Installing,
@@ -3188,7 +4153,36 @@ private fun BoxScope.DetailScreen(
                 else -> Unit
             }
 
-            if (installed != null) {
+            pickRel?.let { r ->
+                /* 已装时装历史版本 = 降级：系统不允许直接覆盖，只能先卸再装（会丢该应用的数据） */
+                val downgrade = installed != null
+                JobDialog(
+                    title = str(R.string.old_title, shortVer(r.tag)),
+                    body = str(R.string.old_body, app.name, shortVer(r.tag), Fmt.date(r.date)),
+                    note = str(if (downgrade) R.string.old_note_downgrade else R.string.old_note),
+                    primary = str(if (downgrade) R.string.old_go_reinstall else R.string.old_go),
+                    onPrimary = {
+                        val tag = r.tag; val date = r.date
+                        pickRel = null
+                        if (downgrade) Installer.uninstallThenInstall(
+                            ctx, app, Device.installedPkg(ctx, app) ?: app.pkg,
+                            after = { c -> Installer.startVersion(c, app, tag, date) },
+                        ) else Installer.startVersion(ctx, app, tag, date)
+                    },
+                    secondary = str(R.string.action_cancel),
+                    onSecondary = { pickRel = null },
+                    onDismiss = { pickRel = null },
+                    focusSecondary = downgrade,
+                )
+            }
+            if (showNotes) rel.firstOrNull()?.let { r ->
+                ReleaseNotesSheet(app = app, r = r, notes = latestNotes, failed = false, onDismiss = { showNotes = false })
+            }
+
+            /* 下载 / 安装中不显示「卸载」：这时它和「取消」同时出现，右栏头部多出一行 48dp，
+               底下的签名行就被固定高度的头部裁掉了（2026-12-18 用户截图）。
+               任务进行中本来也不该去卸载，等任务结束「卸载」会自动回来 */
+            if (installed != null && !Installer.busy(app.id)) {
                 Spacer(Modifier.height(8.dp))
                 /* 换过包名时电视上那份的包名不是 app.pkg：卸错包名等于什么都没做 */
                 GhostBtn(str(R.string.uninstall), Icons.Trash) { uninstall(ctx, Device.installedPkg(ctx, app) ?: app.pkg) }
@@ -3207,39 +4201,62 @@ private fun BoxScope.DetailScreen(
                     Fact(str(R.string.meta_updated), Fmt.date(live.date), Modifier.weight(1f))
                 }
                 Row(Modifier.padding(horizontal = 10.dp)) {
-                    Fact(str(R.string.fact_version), live.version, Modifier.weight(1f))
+                    Fact(str(R.string.fact_version), shortVer(live.version), Modifier.weight(1f))
                     Spacer(Modifier.width(24.dp))
                     Fact(str(R.string.fact_licence), app.licence ?: str(R.string.licence_unknown), Modifier.weight(1f))
                 }
             }
 
-            /* 信任：右栏唯一的强调卡 */
-            val signed = app.certSha256 != null
-            Row(
-                Modifier.padding(top = 18.dp).fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(C.RowBg)
-                    .border(1.dp, if (signed) ok.copy(alpha = 0.26f) else Color.Transparent, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 15.dp, vertical = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier.size(28.dp).background(ok.copy(alpha = 0.14f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) { Ico(if (signed) Icons.Check else Icons.Shield, 14.dp, ok) }
-                Spacer(Modifier.width(11.dp))
-                Column(Modifier.weight(1f)) {
-                    T(
-                        if (signed) str(R.string.detail_signed_ok) else str(R.string.detail_signed_no),
-                        12.5.sp, weight = FontWeight.SemiBold, maxLines = 1,
-                    )
-                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Ico(Icons.Git, 12.dp, C.Fg3)
-                        Spacer(Modifier.width(5.dp))
-                        /* 12sp + 两行：英文这句比中文长一倍，单行会被省略号吃掉后半句 */
-                        T(str(R.string.detail_source), 12.sp, color = C.Fg3, maxLines = 2)
+            /* 更新说明：放在右栏信息区（「版本」「更新」下方），只讲最新版。
+               有内容才显示（2026-12-17 用户要求）：没写说明 / 读取失败 / 还在读取，整张卡都不出现，
+               免得右栏摆着一张写着「没有更新说明」的空壳。一行预览 + 右箭头，OK 打开全文弹窗 */
+            val notesText = latestNotes
+            if (!notesText.isNullOrBlank()) rel.firstOrNull()?.let { r ->
+                val preview = notesText.lineSequence().map { it.trim().removePrefix("• ") }
+                    .firstOrNull { it.isNotBlank() }.orEmpty()
+                Focusable({ showNotes = true }, Modifier.padding(top = 10.dp).fillMaxWidth()) { f ->
+                    Row(
+                        Modifier.fillMaxWidth().height(52.dp).ring(f, 13.dp, 1.01f)
+                            .background(if (f) C.HiBg else C.RowBg, RoundedCornerShape(13.dp))
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                T(
+                                    str(R.string.notes_title), 12.5.sp,
+                                    color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1,
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                T(
+                                    shortVer(r.tag), 11.5.sp,
+                                    color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.5f), maxLines = 1,
+                                )
+                            }
+                            T(
+                                preview, 11.5.sp, Modifier.padding(top = 2.dp),
+                                color = (if (f) C.HiFg else C.Fg).copy(alpha = 0.6f), maxLines = 1,
+                            )
+                        }
+                        Ico(Icons.ChevRight, 13.dp, (if (f) C.HiFg else C.Fg).copy(alpha = 0.6f))
                     }
                 }
+            }
+
+            /* 签名：以前是一张 60 高的卡片（图标 + 两行字），信息就一句「装之前会核对签名」。
+               缩成一行小字，腾出的高度给下面的「同类推荐」 */
+            val signed = app.certSha256 != null
+            Row(
+                Modifier.padding(start = 10.dp, end = 10.dp, top = 12.dp).fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Ico(if (signed) Icons.Check else Icons.Shield, 13.dp, if (signed) ok else C.Fg3)
+                Spacer(Modifier.width(6.dp))
+                T(
+                    (if (signed) str(R.string.detail_signed_ok) else str(R.string.detail_signed_no)) +
+                        " · " + str(R.string.detail_source),
+                    11.5.sp, color = if (signed) ok else C.Fg3, maxLines = 1,
+                )
             }
             }
 
@@ -3248,13 +4265,14 @@ private fun BoxScope.DetailScreen(
                多出来的空间自动落在标题与第一行之间，上下两端都跟横幅对齐 */
             /* 与 [moreOf] 同一口径（visible）：隐藏网络工具后，从这里点进来的 VPN 应用
                不该显示「同房间 232 款」而下面一条都没有 */
-            val sameCnt = Catalog.visible.count { it.room == app.room && it.id != app.id }
-            val more = moreOf(app)
+            val sameCnt = remember(app.id, Prefs.filterKey) { (appsOfRoom(app.room).size - 1).coerceAtLeast(0) }
+            val more = remember(app.id, Prefs.filterKey) { moreOf(app, 8) }
+            /* 推荐行进页面就预取：右下角 8 张小横幅，等用户按到那里时已经解码好 */
+            LaunchedEffect(more) { Images.prefetch(more.mapNotNull { m -> (m.art.banner?.let { it to 320 } ?: m.art.icon?.let { it to 160 }) }) }
             Column(
                 Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.Bottom,
             ) {
-                /* 与 MoreRow 的 10dp 行内边距对齐：标题和右侧数量都跟列表内容同一竖线 */
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -3266,20 +4284,33 @@ private fun BoxScope.DetailScreen(
                     )
                     Spacer(Modifier.weight(1f))
                     T(
-                        str(
-                            R.string.detail_count,
-                            Fmt.count(if (sameCnt >= 3) roomTotal(app.room) else more.size),
-                        ),
+                        str(R.string.detail_count, Fmt.count(if (sameCnt >= 3) roomTotal(app.room) else more.size)),
                         12.sp, color = C.Fg3, maxLines = 1,
                     )
                 }
-                Column(Modifier.fillMaxWidth()) {
-                    more.forEach { m -> MoreRow(m) { onOpen(m.id) } }
+                Spacer(Modifier.height(10.dp))
+                /* 同类推荐：以前是 3 行竖排列表，现在 8 张小横幅横向滚动（两张半一屏），
+                   和首页 / 分类页同一种卡片。左右各探出 12 给聚焦环留位 */
+                BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    val room = 12.dp
+                    LazyRow(
+                        Modifier.requiredWidth(maxWidth + room * 2).height(128.dp),
+                        contentPadding = PaddingValues(horizontal = room, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        items(more, key = { "more:" + it.id }) { m ->
+                            IconCard(
+                                a = m,
+                                modifier = Modifier.width(156.dp).fillMaxHeight(),
+                            ) { onOpen(m.id) }
+                        }
+                    }
                 }
             }
         }
     }
 }
+
 
 /** 原型 .chrome 的返回胶囊：44 高、圆角 999。所有子页左上统一用它 */
 @Composable
@@ -3402,49 +4433,289 @@ private fun DetailTag(text: String, key: Boolean = false, dot: Color? = null) {
 
 /** 时间线一行：左侧圆点 + 连接线，最新一版带绿点与「N 天前」 */
 @Composable
-private fun TimelineRow(r: Release, now: Boolean, last: Boolean, total: Int) {
+private fun TimelineRow(
+    r: Release,
+    now: Boolean,
+    last: Boolean,
+    total: Int,
+    short: String = r.tag,
+    /** 这一版就是电视上装着的那一版 */
+    mine: Boolean = false,
+    latest: Boolean = now,
+    /** 非空 = 可点，OK 弹「更新说明」 */
+    onPick: (() -> Unit)? = null,
+) {
     val ok = okColor()
-    Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(11.dp).fillMaxHeight()) {
-            if (!last) {
-                Box(
-                    Modifier.align(Alignment.TopCenter).offset(y = 21.dp)
-                        .width(1.dp).height(27.dp).background(C.Fg3.copy(alpha = 0.32f)),
-                )
+    /* 第二版（2026-12-17 用户：样式不好看）：
+       - 上一版聚焦时整行刷成 HiBg 白条，在深色页面上像一块补丁，时间轴的点和竖线也被盖住断开；
+       - 现在时间轴列在高亮之外、竖线逐行上下两段拼接，整条轴从头到尾连续不断；
+       - 聚焦只给右侧内容加一层淡底 + 细描边，右端浮出一枚小胶囊「查看说明 ›」，
+         轻量、和页面其它卡片的焦点语言一致；
+       - 「共 N 个版本」挪到区块标题行，最后一行不再挂额外文字 */
+    val line = C.Fg3.copy(alpha = 0.30f)
+    Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(14.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            /* 上半段（第一行没有）+ 下半段（最后一行没有），每行各画一半，拼起来就是一整条 */
+            Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.width(1.5.dp).weight(1f).background(if (now) Color.Transparent else line))
+                Box(Modifier.width(1.5.dp).weight(1f).background(if (last) Color.Transparent else line))
             }
-            if (now) {
-                Box(Modifier.align(Alignment.Center).size(15.dp).background(ok.copy(alpha = 0.16f), CircleShape))
-            }
+            if (now) Box(Modifier.size(18.dp).background(ok.copy(alpha = 0.18f), CircleShape))
             Box(
-                Modifier.align(Alignment.Center).size(11.dp)
+                Modifier.size(if (now) 10.dp else 8.dp)
                     .background(if (now) ok else C.Wall, CircleShape)
-                    .border(if (now) 0.dp else 2.dp, if (now) Color.Transparent else C.Fg3, CircleShape),
+                    .border(if (now) 0.dp else 1.5.dp, if (now) Color.Transparent else C.Fg3, CircleShape),
             )
         }
-        Spacer(Modifier.width(12.dp))
-        T(
-            r.tag, 12.5.sp, Modifier.width(74.dp),
-            color = if (now) C.Fg else C.Fg2, weight = FontWeight.SemiBold, maxLines = 1,
-        )
-        T(Fmt.shortDate(r.date), 13.sp, color = C.Fg3, maxLines = 1)
-        if (now) {
-            Spacer(Modifier.width(9.dp))
-            Box(
-                Modifier.height(18.dp).clip(RoundedCornerShape(5.dp))
-                    .background(ok.copy(alpha = 0.14f)).padding(horizontal = 7.dp),
-                contentAlignment = Alignment.Center,
+        Spacer(Modifier.width(10.dp))
+        val content: @Composable (Boolean) -> Unit = { f ->
+            val shape = RoundedCornerShape(10.dp)
+            Row(
+                Modifier.fillMaxSize().clip(shape)
+                    .background(if (f) C.Fg.copy(alpha = if (C.dark) 0.09f else 0.05f) else Color.Transparent)
+                    .border(1.dp, if (f) C.Fg.copy(alpha = 0.28f) else Color.Transparent, shape)
+                    .padding(start = 12.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 T(
-                    str(R.string.detail_now, daysSince(r.date)), 12.sp,
-                    color = ok, weight = FontWeight.SemiBold, maxLines = 1,
+                    short, 13.5.sp, Modifier.width(78.dp),
+                    color = if (now || f) C.Fg else C.Fg2,
+                    weight = if (now) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1,
                 )
+                T(Fmt.shortDate(r.date), 12.5.sp, color = C.Fg3, maxLines = 1)
+                if (now) {
+                    Spacer(Modifier.width(10.dp))
+                    VerBadge(str(R.string.detail_now, daysSince(r.date)), ok)
+                }
+                if (mine) {
+                    Spacer(Modifier.width(6.dp))
+                    VerBadge(str(R.string.ver_installed), C.Fg2, outline = true)
+                }
+                Spacer(Modifier.weight(1f))
+                if (f && onPick != null) Row(
+                    Modifier.height(24.dp).clip(CircleShape).background(C.HiBg).padding(start = 10.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    T(
+                        str(R.string.old_install), 11.5.sp,
+                        color = C.HiFg, weight = FontWeight.SemiBold, maxLines = 1,
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    Ico(Icons.ChevRight, 12.dp, C.HiFg)
+                }
             }
         }
-        if (last) {
-            Spacer(Modifier.weight(1f))
-            T(str(R.string.detail_total, total), 12.sp, color = C.Fg3, maxLines = 1)
+        Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = 2.dp)) {
+            if (onPick != null) Focusable(onPick, Modifier.fillMaxSize()) { f -> content(f) }
+            else content(false)
         }
     }
+}
+
+/** 更新说明弹窗（只看说明，不带安装）：版本号 + 日期 + 正文（可滚动）+「关闭」。
+ *  正文由详情页先取好传进来（DirectCheck.notesOf，进程内缓存） */
+private sealed class NoteLine {
+    data class Heading(val text: String) : NoteLine()
+    data class Bullet(val text: String) : NoteLine()
+    data class Para(val text: String) : NoteLine()
+}
+
+/** 把 DirectCheck.notesOf 拍平的纯文本还原出「标题 / 列表项 / 段落」三种行。
+ *  \u0001 前缀是 htmlToText 给原 <h1-6> 打的标记；"• " 前缀是原 <li>。
+ *  连续的普通行合并成一个段落，避免英文长句被原始换行拆成一堆孤零零的短行。 */
+private fun parseNotes(raw: String): List<NoteLine> {
+    val out = ArrayList<NoteLine>()
+    val para = StringBuilder()
+    fun flush() {
+        if (para.isNotEmpty()) { out.add(NoteLine.Para(para.toString().trim())); para.clear() }
+    }
+    for (line in raw.lines()) {
+        val t = line.trim()
+        when {
+            t.isEmpty() -> flush()
+            t.startsWith("\u0001") -> { flush(); out.add(NoteLine.Heading(t.removePrefix("\u0001").trim())) }
+            t.startsWith("• ") -> { flush(); out.add(NoteLine.Bullet(t.removePrefix("• ").trim())) }
+            else -> { if (para.isNotEmpty()) para.append(' '); para.append(t) }
+        }
+    }
+    flush()
+    return out.filter { it !is NoteLine.Para || it.text.isNotBlank() }
+}
+
+@Composable
+private fun ReleaseNotesSheet(
+    app: App,
+    r: Release,
+    notes: String?,
+    failed: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val url = app.art.icon
+    val raw = art(url, 128)
+    val icon = remember(raw) { raw?.let { trimIcon(it) } }
+    /* 头部小图改横幅（2026-12-18 用户要求）：和列表/详情页同一个取图优先级——
+       有横幅就显示横幅（16:9，更有辨识度，不再是和详情页顶部大图、列表卡片不一样的方图标）。
+       没有横幅的应用（目录里约九成只有图标）保留原来的「方形图标 + 取色渐变底」兜底，
+       不强行把图标塞进横幅框里变形拉伸。 */
+    val bannerBmp = art(app.art.banner, 480)
+    val hueOrNull = remember(icon) { iconHueOrNull(icon) }
+    val hue = remember(hueOrNull, app.id) {
+        hueOrNull ?: ICON_FALLBACK_HUES[Math.floorMod(app.id.hashCode(), ICON_FALLBACK_HUES.size)]
+    }
+    val dark = C.dark
+    /* 头部小图标底色：和 NameCard/AppIcon 同一套取色相逻辑，弹窗配色跟着应用本身走，
+       而不是整个弹窗统一用一个和内容无关的紫色卡片壳 */
+    val headTop = hsv(hue, if (dark) 0.55f else 0.32f, if (dark) 0.42f else 1f)
+    val headBottom = hsv(hue, if (dark) 0.46f else 0.18f, if (dark) 0.22f else 0.95f)
+    val lines = remember(notes) { notes?.let { parseNotes(it) } ?: emptyList() }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val d = LocalDensity.current
+            val sc = min(maxWidth.value / 1280f, maxHeight.value / 720f)
+            CompositionLocalProvider(LocalDensity provides Density(d.density * sc, 1f)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    /* 遮罩调淡+换成径向渐变：纯黑 65% 平铺太硬，边缘透一点底层页面出来，
+                       视觉上和「我的应用」操作面板的柔化方向一致 */
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.radialGradient(
+                                colors = listOf(Color(0xCC000000), Color(0xB3000000)),
+                                radius = 1600f,
+                            ),
+                        ),
+                    )
+                    Column(
+                        Modifier.width(720.dp).heightIn(max = 600.dp)
+                            .cardShadow(RoundedCornerShape(22.dp), 34.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(C.Card)
+                            .padding(bottom = 24.dp),
+                    ) {
+                        /* 头部：应用自己的取色渐变 + 图标，标题从纯文字「更新说明」升级成
+                           「图标 + 应用名 + 版本胶囊」，一眼看出这是谁的更新说明 */
+                        Box(
+                            Modifier.fillMaxWidth().height(92.dp)
+                                .background(Brush.linearGradient(listOf(headTop, headBottom))),
+                        ) {
+                            Row(
+                                Modifier.fillMaxSize().padding(horizontal = 28.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (bannerBmp != null) {
+                                    /* 横幅按 16:9 铺在 68dp 高的圆角框里（约 121dp 宽），
+                                       和列表卡片、详情页顶部大图同一套取图逻辑，不再单独画一套取色渐变底 */
+                                    Box(
+                                        Modifier.height(68.dp).aspectRatio(16f / 9f)
+                                            .clip(RoundedCornerShape(12.dp)),
+                                    ) { BannerArt(bannerBmp, Modifier.fillMaxSize()) }
+                                } else {
+                                    Box(
+                                        Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))
+                                            .background(Color.White.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (icon != null) FitIcon(icon, 52.dp, fill = 0.92f)
+                                    }
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
+                                    T(
+                                        app.name, 17.sp, weight = FontWeight.Bold, tight = true, maxLines = 1,
+                                        color = Color.White,
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        VerBadge(shortVer(r.tag), Color.White, outline = true)
+                                        Spacer(Modifier.width(8.dp))
+                                        T(Fmt.date(r.date), 12.sp, color = Color.White.copy(alpha = 0.75f), maxLines = 1)
+                                    }
+                                }
+                                T(
+                                    str(R.string.notes_title), 13.sp, maxLines = 1,
+                                    color = Color.White.copy(alpha = 0.6f), weight = FontWeight.Medium,
+                                )
+                            }
+                        }
+
+                        /* 正文：整块可聚焦，焦点在它上面时上下键滚动；滚到头再按下才去「关闭」。
+                           标题/列表项/段落分层渲染，不再是一截截同样字号堆在一起的纯文本 */
+                        val scroll = rememberScrollState()
+                        val scope = rememberCoroutineScope()
+                        val bodyReq = remember { FocusRequester() }
+                        LaunchedEffect(Unit) { delay(120); runCatching { bodyReq.requestFocus() } }
+                        Box(
+                            Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 120.dp, max = 390.dp)
+                                .padding(horizontal = 28.dp, vertical = 20.dp)
+                                .focusRequester(bodyReq)
+                                .onPreviewKeyEvent { e ->
+                                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                    when (e.key) {
+                                        Key.DirectionDown -> if (scroll.value < scroll.maxValue) {
+                                            scope.launch { scroll.animateScrollBy(160f) }; true
+                                        } else false
+                                        Key.DirectionUp -> if (scroll.value > 0) {
+                                            scope.launch { scroll.animateScrollBy(-160f) }; true
+                                        } else false
+                                        else -> false
+                                    }
+                                }
+                                .focusable()
+                                .verticalScroll(scroll),
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                when {
+                                    failed -> T(str(R.string.notes_failed), 13.5.sp, color = C.Fg3, line = 1.5f)
+                                    notes == null -> T(str(R.string.notes_loading), 13.5.sp, color = C.Fg3)
+                                    notes.isBlank() -> T(str(R.string.notes_empty), 13.5.sp, color = C.Fg3, line = 1.5f)
+                                    else -> lines.forEachIndexed { idx, ln ->
+                                        if (idx > 0) Spacer(Modifier.height(if (ln is NoteLine.Heading) 14.dp else 7.dp))
+                                        when (ln) {
+                                            is NoteLine.Heading -> T(
+                                                ln.text, 15.5.sp, weight = FontWeight.Bold, tight = true,
+                                                color = C.Fg, line = 1.3f,
+                                            )
+                                            is NoteLine.Bullet -> Row(Modifier.fillMaxWidth()) {
+                                                Box(
+                                                    Modifier.padding(top = 7.dp).size(5.dp)
+                                                        .clip(CircleShape).background(headTop),
+                                                )
+                                                Spacer(Modifier.width(10.dp))
+                                                T(
+                                                    ln.text, 13.5.sp, color = C.Fg2, line = 1.5f,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                            is NoteLine.Para -> T(
+                                                ln.text, 13.5.sp, color = C.Fg2, line = 1.55f,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 28.dp)) {
+                            GhostBtn(str(R.string.held_close), Icons.Close, height = 44.dp) { onDismiss() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 时间轴行内的小徽标：浅底 + 同色字 */
+@Composable
+private fun VerBadge(text: String, color: Color, outline: Boolean = false) {
+    val sh = RoundedCornerShape(6.dp)
+    Box(
+        Modifier.height(19.dp).clip(sh)
+            .background(if (outline) Color.Transparent else color.copy(alpha = 0.14f))
+            .border(1.dp, if (outline) color.copy(alpha = 0.45f) else Color.Transparent, sh)
+            .padding(horizontal = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) { T(text, 11.sp, color = color, weight = FontWeight.SemiBold, maxLines = 1) }
 }
 
 /** 右栏主按钮：66 高、圆角 16、白底黑字，右侧带版本号 */
@@ -3543,11 +4814,24 @@ private fun MoreRow(a: App, onOpen: () -> Unit) {
 
 private fun okColor() = if (C.dark) Color(0xFF6FCF9B) else Color(0xFF2E8B62)
 
+/** 显示用的短版本号：取开头的「v1.2.3(.4)」，丢掉构建号 / 提交哈希 / 渠道后缀。
+ *  `1.1.0.r1241.e916647f.release` → `1.1.0`；`v2.18.1-beta` → `v2.18.1`；没有数字时原样截到 14 字 */
+private fun shortVer(v: String): String {
+    val m = Regex("^[vV]?\\d+(\\.\\d+){0,3}").find(v.trim())?.value
+    return m ?: v.trim().take(14)
+}
+
 /** 同房间优先，凑满 3 个推荐 */
-private fun moreOf(a: App): List<App> {
-    val same = Catalog.visible.filter { it.room == a.room && it.id != a.id }.sortedByDescending { it.stars }
-    val rest = Catalog.visible.filter { it.room != a.room && it.id != a.id }.sortedByDescending { it.stars }
-    return (same + rest).take(3)
+private fun moreOf(a: App, n: Int = 3): List<App> {
+    /* 用预先分好的房间列表：同房间直接取，不够再从全目录（按星标）补，补到 n 就停 */
+    val same = appsOfRoom(a.room).filter { it.id != a.id }
+    if (same.size >= n) return same.take(n)
+    val out = ArrayList<App>(n).apply { addAll(same) }
+    for (x in Catalog.visible.asSequence().sortedByDescending { it.stars }) {
+        if (out.size >= n) break
+        if (x.room != a.room && x.id != a.id) out += x
+    }
+    return out
 }
 
 private fun daysApart(from: String, to: String): Long? = runCatching {
@@ -3594,19 +4878,39 @@ private fun BoxScope.SettingsScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val tick = Device.tick
+    val tick = Device.tick + Device.ready * 100_000
     var cacheTick by remember { mutableIntStateOf(0) }
     val cache = remember(cacheTick, tick) { Device.cacheBytes(ctx) }
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
     /* 「恢复默认」要先确认：它连界面语言一起还原，遥控器上一下误按就得重新找语言设置 */
     var confirmReset by remember { mutableStateOf(false) }
+    var pickTheme by remember { mutableStateOf(false) }
+    /* 语言选择走弹层：语言表见 Langs，加语言只需往表里追加一行。
+       langBack 只负责「关闭后把焦点还回这一行」，首次组合时不该抢焦点。
+       */
+    var pickLang by remember { mutableStateOf(false) }
+    var langBack by remember { mutableStateOf(false) }
+    val langReq = remember { FocusRequester() }
+    LaunchedEffect(pickLang) {
+        if (!pickLang && langBack) { delay(80); runCatching { langReq.requestFocus() } }
+    }
+    /* 主题弹窗关闭后，焦点回到「外观主题」那一行 */
+    val themeReq = remember { FocusRequester() }
+    var themeBack by remember { mutableStateOf(false) }
+    LaunchedEffect(pickTheme) {
+        if (!pickTheme && themeBack) { delay(120); runCatching { themeReq.requestFocus() } }
+    }
+    /* 首次进入设置页：初始焦点落在第一行（原来由这一行直接挂 handoff.target，现在它要接「从主题页回来」） */
+    LaunchedEffect(Unit) { delay(160); runCatching { if (!themeBack) themeReq.requestFocus() } }
+    /* 主题选择：弹窗，一列「图形 + 文字」的选项（2026-12-17 又改回弹窗；整页子页那版用户不要） */
+    if (pickTheme) ThemeDialog(onDismiss = { pickTheme = false })
     if (confirmReset) JobDialog(
         title = str(R.string.reset_title),
         body = str(R.string.reset_body),
         note = null,
         primary = str(R.string.reset_yes),
         onPrimary = {
-            Prefs.useTheme(0); Prefs.useLang(0); Prefs.useSource(Prefs.SOURCE_AUTO)
+            Prefs.useTheme(0); Prefs.useLang(0); Prefs.useSource(Prefs.SOURCE_AUTO); Prefs.useSilentUpdate(true)
             confirmReset = false
             toast(str(R.string.toast_reset))
         },
@@ -3615,14 +4919,6 @@ private fun BoxScope.SettingsScreen(
         onDismiss = { confirmReset = false },
     )
 
-    /* 语言选择走弹层：语言表见 Langs，加语言只需往表里追加一行。
-       langBack 只负责「关闭后把焦点还回这一行」，首次组合时不该抢焦点。 */
-    var pickLang by remember { mutableStateOf(false) }
-    var langBack by remember { mutableStateOf(false) }
-    val langReq = remember { FocusRequester() }
-    LaunchedEffect(pickLang) {
-        if (!pickLang && langBack) { delay(80); runCatching { langReq.requestFocus() } }
-    }
     if (pickLang) LangPickerDialog(
         current = Prefs.lang,
         onDismiss = { pickLang = false },
@@ -3642,36 +4938,23 @@ private fun BoxScope.SettingsScreen(
     /* 行高比原来抬了一档（整行 64 / 半行 68）：原来 10 个条目挤到 660，摘掉两个摆设开关以后
        多出的纵向空间分给行高，遥控器上焦点更好落，副标也放得下 12sp */
     Column(Modifier.at(0, 96).width(1152.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        /* 外观主题：按一下进入主题选择页（移动即预览、OK 应用），见 ThemePage */
         SetRow(
             title = str(R.string.set_theme),
             sub = str(R.string.set_theme_sub),
             height = 64.dp,
-            requester = handoff.target,
+            requester = themeReq,
             control = {
-                /* 三档按「深 → 暖 → 浅」的明度顺序排，点一下循环到下一档。
-                   暖夜放在深色右边，是因为它俩是同一个明度体系的两个色温版本，挨着好对比。
-                   「跟随电视」不进分段：电视设置里几乎没人切日夜，露出来只会让三档变四档挤不下。 */
-                Seg(
-                    labels = listOf(
-                        str(R.string.seg_dark), str(R.string.seg_warm), str(R.string.seg_light),
-                    ),
-                    active = when (C.mode) {
-                        C.Mode.Dark -> 0
-                        C.Mode.Warm -> 1
-                        C.Mode.Light -> 2
-                    },
-                    fg = if (it) C.HiFg else C.Fg,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T(
+                        str(themeName(Prefs.theme)),
+                        13.sp, color = if (it) C.HiFg else C.Fg2, weight = FontWeight.Medium, maxLines = 1,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Chev()
+                }
             },
-            onClick = {
-                Prefs.useTheme(
-                    when (C.mode) {
-                        C.Mode.Dark -> 3
-                        C.Mode.Warm -> 1
-                        C.Mode.Light -> 2
-                    }
-                )
-            },
+            onClick = { themeBack = true; pickTheme = true },
         )
         SetRow(
             title = str(R.string.set_language),
@@ -3700,7 +4983,7 @@ private fun BoxScope.SettingsScreen(
             title = str(R.string.set_mirror),
             /* 从整行往下按，落到下一行。几何焦点在「整行 → 两格」这一步会选右边那格，
                遥控器用户的预期是先左后右，所以显式指过去 */
-            modifier = Modifier.focusProperties { down = aboutReq },
+            modifier = if (Prefs.silentSupported) Modifier else Modifier.focusProperties { down = aboutReq },
             sub = when (Prefs.source) {
                 Prefs.SOURCE_GITHUB -> str(R.string.set_source_github_sub)
                 Prefs.SOURCE_MIRROR -> str(R.string.set_source_mirror_sub)
@@ -3717,6 +5000,28 @@ private fun BoxScope.SettingsScreen(
                 val next = (Prefs.source + 1) % srcLabels.size
                 Prefs.useSource(next)
                 toast(str(R.string.toast_source, srcLabels[next]))
+            },
+        )
+        /* 静默更新开关（Android 12+ 才有）：开 = 更新已装的应用时不弹系统确认框，关 = 每次都确认。
+           低版本系统仍显示这一行，但开关恒关、整行禁用（不可聚焦、按下无反应），副标说明需要 Android 12+。
+           这一行是整行宽，从上面「下载源」按 DOWN 会落到这里（禁用时落到「关于」），再往下走回两列的「关于」。 */
+        SetRow(
+            modifier = Modifier.focusProperties { down = aboutReq },
+            title = str(R.string.set_silent),
+            sub = str(
+                when {
+                    !Prefs.silentSupported -> R.string.set_silent_unsupported
+                    Prefs.silentUpdate -> R.string.set_silent_on
+                    else -> R.string.set_silent_off
+                },
+            ),
+            height = 64.dp,
+            enabled = Prefs.silentSupported,
+            control = { Switch(Prefs.silentUpdate, it) },
+            onClick = {
+                val next = !Prefs.silentUpdate
+                Prefs.useSilentUpdate(next)
+                toast(str(if (next) R.string.toast_silent_on else R.string.toast_silent_off))
             },
         )
         /* 2026-12-15：去掉「显示 VPN 与网络工具」开关，目录里的 VPN / 网络工具应用一律显示，
@@ -3736,7 +5041,9 @@ private fun BoxScope.SettingsScreen(
                进度直接读 Installer.jobs（SnapshotStateMap，写入即触发重组），不需要另立状态。
                没有新版时点这一行 = 立刻强制联网检查一次（绕过 ETag），再根据结果决定提示。 */
             val selfRel = UpdateIndex.self
-            val selfHasNew = selfRel != null && UpdateIndex.selfNewer()
+            /* debug 包（app.openapk.debug）不能装正式版 APK 自更新：包名不同会被系统拒，
+               这里直接不让它提示/触发；正式包行为不变。 */
+            val selfHasNew = !BuildConfig.DEBUG && selfRel != null && UpdateIndex.selfNewer()
             val selfJob = Installer.jobs[Installer.SELF_ID]
             SetRow(
                 title = when {
@@ -3788,7 +5095,7 @@ private fun BoxScope.SettingsScreen(
                                 toast(
                                     when {
                                         !ok -> str(R.string.err_generic)
-                                        UpdateIndex.selfNewer() && tag != null ->
+                                        !BuildConfig.DEBUG && UpdateIndex.selfNewer() && tag != null ->
                                             str(R.string.set_check_new, tag)
                                         else -> str(R.string.toast_uptodate, version)
                                     }
@@ -4105,9 +5412,27 @@ private fun SetRow(
     modifier: Modifier = Modifier,
     height: Dp = 62.dp,
     requester: FocusRequester? = null,
+    enabled: Boolean = true,
     control: @Composable (focused: Boolean) -> Unit,
     onClick: () -> Unit,
 ) {
+    /* 禁用态：保留占位但不可聚焦、不可点击，整行压暗（开关保持关闭），D-pad 直接跳过这一行 */
+    if (!enabled) {
+        Row(
+            modifier.fillMaxWidth().height(height)
+                .background(C.RowBg, RoundedCornerShape(15.dp))
+                .padding(horizontal = 15.dp).alpha(0.42f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                T(title, 14.sp, color = C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
+                if (sub != null) T(sub, 12.sp, color = C.Fg, maxLines = 1)
+            }
+            Spacer(Modifier.width(10.dp))
+            control(false)
+        }
+        return
+    }
     Focusable(onClick, modifier, requester) { f ->
         Row(
             Modifier.fillMaxWidth().height(height).ring(f, 15.dp, 1.012f)
@@ -4236,9 +5561,9 @@ private fun JobDialog(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
-                                Modifier.size(34.dp).background(Color(0x24E7B24C), CircleShape),
+                                Modifier.size(34.dp).background(C.Green.copy(alpha = 0.16f), CircleShape),
                                 contentAlignment = Alignment.Center,
-                            ) { Ico(Icons.Shield, 17.dp, Color(0xFFE7B24C)) }
+                            ) { Ico(Icons.Shield, 17.dp, C.Green) }
                             Spacer(Modifier.width(13.dp))
                             T(title, 23.sp, weight = FontWeight.Bold, tight = true)
                         }
@@ -4301,6 +5626,170 @@ private fun JobDialog(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** 主题下标 → 名称 / 一句用途。0（跟随电视）按系统日夜落到深 / 浅 */
+private fun themeName(t: Int): Int = when (t) {
+    1 -> R.string.tp_light
+    3 -> R.string.tp_warm
+    4 -> R.string.tp_midnight
+    5 -> R.string.tp_forest
+    6 -> R.string.tp_graphite
+    7 -> R.string.tp_paper
+    else -> R.string.tp_dark
+}
+
+private fun themeSub(t: Int): Int = when (t) {
+    1 -> R.string.tp_light_sub
+    3 -> R.string.tp_warm_sub
+    4 -> R.string.tp_midnight_sub
+    5 -> R.string.tp_forest_sub
+    6 -> R.string.tp_graphite_sub
+    7 -> R.string.tp_paper_sub
+    else -> R.string.tp_dark_sub
+}
+
+/**
+ * 主题选择弹窗（第三版）：宽面板 + 4 列网格，每张卡「大缩略图在上、名字在下」。
+ *
+ * 上一版是一列 7 行 + 两个分组小标题：面板又高又窄，缩略图只有 84×48，看不清；
+ * 标题和空隙把它拉得很碎。现在：
+ *   - 7 张卡排成 4 + 3 两行（末格留空），卡片是竖向的：缩略图 16:9 占满卡宽，名字 + 「当前」在下；
+ *   - 不再分「深色系 / 浅色系」小标题：缩略图本身就看得出深浅，顺序仍是 深 → 浅；
+ *   - 用途不挂在每张卡上，只在面板底部显示**当前聚焦那一套**的一句话，卡片更干净；
+ *   - 上下左右都能走：遥控器在 2 行 4 列里横向、纵向移动。
+ * 焦点移到哪张，整个界面立刻切成那套主题；OK 应用，返回键还原成打开前的主题。
+ */
+@Composable
+private fun ThemeDialog(onDismiss: () -> Unit) {
+    val before = remember { Prefs.theme }
+    val now = before.let { if (it == 0) (if (Prefs.systemDark) 2 else 1) else it }
+    val order = listOf(2, 3, 4, 5, 6, 1, 7)
+    val reqs = remember { order.associateWith { FocusRequester() } }
+    LaunchedEffect(Unit) { delay(100); runCatching { reqs[now]?.requestFocus() } }
+    /* 当前聚焦的主题：卡片的 onFocus 会同步改 Prefs.theme，这里读它来显示底部说明 */
+    val shown = Prefs.theme.let { if (it == 0) now else it }
+    Dialog(
+        onDismissRequest = { Prefs.useTheme(before); onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val d = LocalDensity.current
+            val sc = min(maxWidth.value / 1280f, maxHeight.value / 720f)
+            CompositionLocalProvider(LocalDensity provides Density(d.density * sc, 1f)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    /* 压暗层比语言弹窗淡：背景要能看出主题在变 */
+                    Box(Modifier.fillMaxSize().background(Color(0x66000000)))
+                    Column(
+                        Modifier.width(880.dp)
+                            .cardShadow(RoundedCornerShape(24.dp), 34.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(C.Card)
+                            .padding(horizontal = 28.dp, vertical = 24.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            T(str(R.string.theme_pick), 20.sp, weight = FontWeight.Bold, tight = true, maxLines = 1)
+                            Spacer(Modifier.weight(1f))
+                            T(str(R.string.theme_pick_sub), 12.sp, color = C.Fg3, maxLines = 1)
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        order.chunked(4).forEachIndexed { ri, row ->
+                            if (ri > 0) Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                row.forEach { t ->
+                                    ThemeCard(
+                                        t, selected = Prefs.theme == t || (Prefs.theme == 0 && now == t),
+                                        current = now == t, req = reqs.getValue(t), modifier = Modifier.weight(1f),
+                                    ) { Prefs.useTheme(t); onDismiss() }
+                                }
+                                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(C.Line))
+                        Spacer(Modifier.height(14.dp))
+                        /* 底部：聚焦那套的用途，一行 */
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            T(str(themeName(shown)), 14.sp, weight = FontWeight.Bold, maxLines = 1)
+                            Spacer(Modifier.width(10.dp))
+                            T(str(themeSub(shown)), 13.sp, color = C.Fg2, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 一张主题卡：16:9 缩略图占满卡宽（用该主题自己的色值画，聚焦时外圈一道环），下面名字 + 「当前」。
+ *  卡片本身不画底色：缩略图就是卡，名字直接落在面板上，整体更轻 */
+@Composable
+private fun ThemeCard(
+    theme: Int,
+    selected: Boolean,
+    current: Boolean,
+    req: FocusRequester,
+    modifier: Modifier = Modifier,
+    onPick: () -> Unit,
+) {
+    Focusable(onPick, modifier, requester = req, onFocus = { Prefs.useTheme(theme) }) { f ->
+        Column {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).ring(f, 14.dp, 1.03f)) {
+                ThemeThumb(theme, Modifier.fillMaxSize())
+                if (selected) Box(
+                    Modifier.align(Alignment.TopEnd).padding(7.dp).size(20.dp).clip(CircleShape).background(Color.White),
+                    contentAlignment = Alignment.Center,
+                ) { Ico(Icons.Check, 12.dp, Color(0xFF101620)) }
+            }
+            Spacer(Modifier.height(9.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T(
+                    str(themeName(theme)), 13.5.sp,
+                    color = if (f) C.Fg else C.Fg2,
+                    weight = if (f || selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1,
+                )
+                if (current) {
+                    Spacer(Modifier.width(7.dp))
+                    VerBadge(str(R.string.tp_current), C.Fg2, outline = true)
+                }
+            }
+        }
+    }
+}
+
+/** 首页缩略（16:9，尺寸由调用方定）：该主题的墙色 + 色雾 + 主推色块 + 右栏两条 + 底部一排卡片。
+ *  只用 [C.pal] 的色值，不读当前主题，所以七行并排能看出区别 */
+@Composable
+private fun ThemeThumb(theme: Int, modifier: Modifier = Modifier.size(84.dp, 48.dp)) {
+    val pal = C.pal(theme)
+    val wall = Color(pal.wall); val card = Color(pal.card); val fg = Color(pal.fg); val tint = Color(pal.preview)
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier.clip(shape).background(wall).border(1.dp, fg.copy(alpha = 0.16f), shape),
+    ) {
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.radialGradient(
+                    listOf(tint.copy(alpha = (if (pal.dark) 0.45f else 0.30f) * pal.haze.coerceAtMost(1.1f)), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(0f, 0f), radius = 260f,
+                ),
+            ),
+        )
+        Column(Modifier.fillMaxSize().padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(
+                    Modifier.weight(1.5f).fillMaxHeight().clip(RoundedCornerShape(7.dp))
+                        .background(Brush.horizontalGradient(listOf(lerp(tint, Color.Black, 0.45f), tint))),
+                )
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(3) { Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(4.dp)).background(card)) }
+                }
+            }
+            Row(Modifier.fillMaxWidth().height(14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                repeat(4) { Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(card)) }
             }
         }
     }
@@ -4441,6 +5930,41 @@ private fun Modifier.at(x: Int, y: Dp): Modifier =
 /* ============================================================
    图片：加载 / 蒙版 / 取色
    ============================================================ */
+/** 一张卡要用的图（和卡片里 art() 的调用保持一致）：有横幅就横幅 480，没有才图标 192 */
+private fun cardArt(a: App): Pair<String, Int>? =
+    a.art.banner?.let { it to 480 } ?: a.art.icon?.let { it to 192 }
+
+/**
+ * 网格提前加载：盯着当前可见的最后一项，把后面 [ahead] 项的图提前下载 + 解码进内存。
+ * 用户按方向键滚到时，图已经在 [Images] 的内存缓存里，art() 第一帧就能拿到，不再「空几秒再出图」。
+ * 只看可见区的尾巴（不是整表），所以几百款的分类也只多做一两屏的事。
+ */
+@Composable
+private fun <T> PrefetchGrid(state: LazyGridState, items: List<T>, ahead: Int = 16, art: (T) -> Pair<String, Int>?) {
+    val lastVisible by remember(state) {
+        derivedStateOf { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+    }
+    LaunchedEffect(lastVisible, items) {
+        if (items.isEmpty()) return@LaunchedEffect
+        val from = (lastVisible + 1).coerceAtLeast(0)
+        val to = (from + ahead).coerceAtMost(items.size)
+        if (from < to) Images.prefetch(items.subList(from, to).mapNotNull(art))
+    }
+}
+
+@Composable
+private fun <T> PrefetchRow(state: LazyListState, items: List<T>, ahead: Int = 8, art: (T) -> Pair<String, Int>?) {
+    val lastVisible by remember(state) {
+        derivedStateOf { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+    }
+    LaunchedEffect(lastVisible, items) {
+        if (items.isEmpty()) return@LaunchedEffect
+        val from = (lastVisible + 1).coerceAtLeast(0)
+        val to = (from + ahead).coerceAtMost(items.size)
+        if (from < to) Images.prefetch(items.subList(from, to).mapNotNull(art))
+    }
+}
+
 @Composable
 private fun art(url: String?, maxWidth: Int): ImageBitmap? {
     var bmp by remember(url, maxWidth) { mutableStateOf(url?.let { Images.cached(it, maxWidth) }) }
@@ -4627,6 +6151,16 @@ private fun ShotCell(
                 bmp, null, Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
             )
+            /* 「按 OK 全屏」提示：只在聚焦的那张上出现，压在右下角，深色半透明底任何截图上都看得清 */
+            if (f && bmp != null) Row(
+                Modifier.align(Alignment.BottomEnd).padding(8.dp).height(24.dp)
+                    .clip(CircleShape).background(Color(0xB30A0D13)).padding(horizontal = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Ico(Icons.Search, 11.dp, Color.White)
+                Spacer(Modifier.width(5.dp))
+                T(str(R.string.shot_zoom), 11.sp, color = Color.White, weight = FontWeight.SemiBold, maxLines = 1)
+            }
             /* 焦点环遇上截图会失效：浅色主题下 C.Ring 是近黑，压在画面里等于没画。
                这里画「白带 + 内侧深线」两条：深色截图上白带看得见，浅色截图上紧挨着的
                深线看得见，两种底色总有一条兜住。
@@ -4927,52 +6461,29 @@ private const val ICON_CROP_AT = 1.3f
 private fun hsv(h: Float, s: Float, v: Float): Color =
     Color(android.graphics.Color.HSVToColor(floatArrayOf(h, s.coerceIn(0f, 1f), v.coerceIn(0f, 1f))))
 
+/** 列表里统一用横幅（16:9）：方形图标在 60dp 行高里只有 34dp 见方，
+ *  信息量比横幅差一截。没有横幅时才退回图标。
+ *
+ *  2026-12-18 改为委托给 [Cover]：取图、判断有没有横幅、衬底、内容全部交给它，
+ *  这里只保留两个 AppIcon 独有的职责——按实际显示宽度动态选解码分辨率（Cover 不做这个，
+ *  由调用方决定传多大的 width），以及外框的 16:9 尺寸和圆角。
+ *  source 传 `banner ?: icon`、cropAt 传 [ICON_CROP_AT]：完整保留了「没有横幅、但图标本身
+ *  是宽幅图也按横幅铺」这个边界行为，不是简单并入 Cover 默认值就了事。 */
 @Composable
 fun AppIcon(app: App, size: Dp, modifier: Modifier = Modifier) {
-    /* 列表里统一用横幅（16:9）：方形图标在 60dp 行高里只有 34dp 见方，
-       信息量比横幅差一截。没有横幅时才退回图标。 */
     val url = app.art.banner ?: app.art.icon
-    val bmp = art(url, 480)
-    val absent = remember(url, Images.epoch) { url == null || Images.knownBad(url) }
     val w = size * 16f / 9f
-    if (absent) {
-        Box(modifier.size(w, size))
-        return
-    }
-    /* 只有横版图能 Crop 铺满：方图（没横幅走图标兜底，或上游把方形封面当 banner 填，
-       如 JellyBox Player 的 cover_sample.png）按 16:9 居中裁切只剩中间一条，底部字标
-       直接被切掉 —— 极简TV 就是这样。这类改用 Fit 完整显示，两侧留底色，与详情页一致。
-       判据与铺法统一走 BannerArt / artScale，阈值按行高另调（ICON_CROP_AT） */
-    val wide = bmp != null && artScale(bmp, ICON_CROP_AT) == ContentScale.Crop
-    /* 衬底跟详情页同一套：取横幅左右边缘色做横向渐变（edgeColors，见详情页大图）。
-       之前这里铺 7% 前景灰，深色主题下就是两道黑边，方图像被夹在窄缝里 —— 同样是「居中
-       完整显示」，看着却和详情页不是一回事。换成边缘色后两侧自然融进图里，整块缩略图
-       就是详情页那张卡按比例缩小。 */
-    val edges = remember(bmp, wide) {
-        /* 以行底色为主、边缘色只掺三成：缩略图左右各留十几 dp 的衬底，边缘色直接铺会是一块
-           比图还亮的色斑（极简TV 的边缘是浅粉，整块衬底就成了粉盒子）；掺进行底色之后是
-           「深色卡片带一点同色光」，和详情页那张深色卡托着图标的关系一致 */
-        if (bmp != null && !wide) {
-            val e = edgeColors(bmp)
-            lerp(C.RowBg, e.first, 0.28f) to lerp(C.RowBg, e.second, 0.28f)
-        } else C.BlurBase to C.BlurBase
-    }
-    val appear by animateFloatAsState(if (bmp != null) 1f else 0f, tween(180), label = "appIconIn")
-    Box(
-        modifier.size(w, size).clip(tileShape(size))
-            .background(Brush.horizontalGradient(listOf(edges.first, edges.second))),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (bmp != null) {
-            BannerArt(
-                bmp,
-                /* 方图再缩进来 9%：四周都留出衬底，图不顶到卡片边，与详情页的留白比例对齐 */
-                Modifier.fillMaxSize().padding(if (wide) 0.dp else size * 0.09f)
-                    .graphicsLayer { alpha = appear },
-                cropAt = ICON_CROP_AT,
-            )
-        }
-    }
+    /* 按实际显示宽度解码（2026-12-18）：以前不管多大都按 480 宽解，「我的应用」里 92dp 宽的缩略图
+       也占 480 宽的位图。宽度取整到 160 / 240 / 320 / 480 四档，同一档的不同页面共用一份缓存 */
+    val px = with(LocalDensity.current) { w.toPx() }.toInt()
+    val bucket = when { px <= 160 -> 160; px <= 240 -> 240; px <= 320 -> 320; else -> 480 }
+    Cover(
+        app,
+        modifier.size(w, size).clip(tileShape(size)),
+        width = bucket,
+        source = url,
+        cropAt = ICON_CROP_AT,
+    )
 }
 
 /**
@@ -5144,29 +6655,49 @@ private fun meanColor(b: ImageBitmap): Color = runCatching {
     Color(px).copy(alpha = 1f)
 }.getOrDefault(Color(0xFF7C8391))
 
-/** 左右各取 1/22 宽的平均色，给 contain 之后的空白铺底 */
-private fun edgeColors(b: ImageBitmap): Pair<Color, Color> = runCatching {
-    val bm = b.asAndroidBitmap()
-    val w = bm.width
-    val h = bm.height
-    if (w < 8 || h < 8) return@runCatching C.BlurBase to C.BlurBase
-    val band = (w / 22).coerceAtLeast(1)
-    fun avg(x0: Int, x1: Int): Color {
-        var r = 0L; var g = 0L; var bl = 0L; var n = 0
-        var y = 0
-        while (y < h) {
-            var x = x0
-            while (x < x1) {
-                val p = bm.getPixel(x, y)
-                r += (p shr 16) and 0xFF; g += (p shr 8) and 0xFF; bl += p and 0xFF; n++
-                x += 3
+/**
+ * 取色缓存：同一张位图（同一个对象）只算一次。卡片滚出再滚回、主题切换重组都不会重算。
+ * 左右各取 1/22 宽的平均色，给 contain 之后的空白铺底。
+ */
+private val EDGE_CACHE = android.util.LruCache<Int, Pair<Color, Color>>(400)
+
+/**
+ * 横幅左右边缘的平均色（给 Fit 显示的图做衬底）。
+ * 2026-12-18 优化：以前在原图上 getPixel 逐点采样（一张 480 宽的横幅要读几千次），
+ * 一屏十几张同时算会掉帧。现在先缩成 24×8 的小图（GPU 一次 createScaledBitmap），
+ * 再在小图上取左右各 2 列，结果按位图身份缓存。
+ */
+private fun edgeColors(b: ImageBitmap): Pair<Color, Color> {
+    val key = System.identityHashCode(b)
+    EDGE_CACHE.get(key)?.let { return it }
+    val out = runCatching {
+        val bm = b.asAndroidBitmap()
+        if (bm.width < 8 || bm.height < 8) return@runCatching C.BlurBase to C.BlurBase
+        val small = android.graphics.Bitmap.createScaledBitmap(
+            if (bm.config == android.graphics.Bitmap.Config.HARDWARE) bm.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else bm,
+            24, 8, true,
+        )
+        fun avg(x0: Int, x1: Int): Color {
+            var r = 0L; var g = 0L; var bl = 0L; var n = 0
+            for (y in 0 until small.height) for (x in x0 until x1) {
+                val px = small.getPixel(x, y)
+                /* 图标常见透明底（PNG alpha=0）：透明像素的 RGB 分量要么是 0 要么未定义，
+                   混进平均值会把衬底拉成一片近黑 —— 这正是列表缩略图发黑、详情页却有颜色的原因
+                   （详情页走 MaskedArt，不依赖边缘像素采样）。只统计不透明的像素 */
+                val alpha = (px ushr 24) and 0xFF
+                if (alpha < 32) continue
+                r += (px shr 16) and 0xFF; g += (px shr 8) and 0xFF; bl += px and 0xFF; n++
             }
-            y += 3
+            /* 整条带都是透明（纯图标、四周留白）：退回中性底，而不是用 0 个不透明像素算出的黑 */
+            return if (n == 0) C.BlurBase else Color((r / n).toInt(), (g / n).toInt(), (bl / n).toInt())
         }
-        return if (n == 0) C.BlurBase else Color((r / n).toInt(), (g / n).toInt(), (bl / n).toInt())
-    }
-    avg(0, band) to avg(w - band, w)
-}.getOrDefault(C.BlurBase to C.BlurBase)
+        val res = avg(0, 2) to avg(22, 24)
+        if (small !== bm) small.recycle()
+        res
+    }.getOrDefault(C.BlurBase to C.BlurBase)
+    EDGE_CACHE.put(key, out)
+    return out
+}
 
 @Composable
 private fun wallTints(hero: List<App>): List<Color> {

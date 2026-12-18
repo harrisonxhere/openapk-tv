@@ -257,6 +257,71 @@ object DirectCheck {
         return null
     }
 
+    /** 更新说明缓存：repo@tag → 纯文本（"" = 这个版本没写说明）。进程内有效 */
+    private val notes = ConcurrentHashMap<String, String>()
+
+    /**
+     * 某个 Release 的更新说明（纯文本）。取 GitHub 的 `/releases/tag/{tag}` 网页，
+     * 截出 `markdown-body` 那一块再去掉标签：列表项变「• 」、标题 / 段落换行，图片和表格丢掉。
+     * 返回 null = 取不到（网络 / 镜像都失败）；"" = 页面在但没写说明。
+     */
+    suspend fun notesOf(repo: String, tag: String): String? {
+        val key = "$repo@$tag"
+        notes[key]?.let { return it }
+        val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val html = fetchHtml("$GITHUB/$repo/releases/tag/$tag") ?: return@runCatching null
+                htmlToText(markdownBody(html) ?: "")
+            }.getOrNull()
+        } ?: return null
+        notes[key] = text
+        return text
+    }
+
+    /** 从 `class="markdown-body` 起，按 div 深度找到它自己的结束标签 */
+    private fun markdownBody(html: String): String? {
+        val mark = html.indexOf("markdown-body")
+        if (mark < 0) return null
+        val start = html.lastIndexOf("<div", mark).takeIf { it >= 0 } ?: return null
+        val open = Regex("<div[\\s>]")
+        val close = "</div>"
+        var depth = 0
+        var i = start
+        while (i < html.length) {
+            val o = open.find(html, i)?.range?.first ?: Int.MAX_VALUE
+            val c = html.indexOf(close, i).let { if (it < 0) Int.MAX_VALUE else it }
+            if (o == Int.MAX_VALUE && c == Int.MAX_VALUE) return null
+            if (o < c) { depth++; i = o + 4 } else {
+                depth--; i = c + close.length
+                if (depth == 0) return html.substring(html.indexOf('>', start) + 1, c)
+            }
+        }
+        return null
+    }
+
+    private fun htmlToText(h: String): String {
+        var t = h
+        t = t.replace(Regex("(?is)<(table|picture|svg|video)[^>]*>.*?</\\1>"), "")
+        t = t.replace(Regex("(?i)<img[^>]*>"), "")
+        t = t.replace(Regex("(?i)<li[^>]*>"), "\n• ")
+        /* 标题打一个 \u0001 前缀标记（不可见控制字符，纯文本里不会自然出现）：
+           下游（Screens.kt 的 parseNotes）靠它把标题行和正文行区分开来，
+           在弹窗里标题可以加大加粗单独成行，而不是和正文一样一截截纯文本堆在一起 */
+        t = t.replace(Regex("(?i)<h[1-6][^>]*>"), "\n\n\u0001")
+        t = t.replace(Regex("(?i)</(p|h[1-6]|li|ul|ol|pre|blockquote)>"), "\n")
+        t = t.replace(Regex("(?i)<br\\s*/?>"), "\n")
+        t = t.replace(Regex("<[^>]+>"), "")
+        t = t.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", " ")
+        return t.lines().map { it.trim().let { s -> if (s.startsWith("\u0001")) "\u0001" + s.removePrefix("\u0001").trim() else s } }
+            .joinToString("\n")
+            .replace(Regex("\n{3,}"), "\n\n").trim()
+    }
+
+    /** 详情页「安装历史版本」用：取任意一个 tag 的 APK 列表（走镜像候选，IO 线程） */
+    suspend fun apksOf(repo: String, tag: String): List<Apk> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { releaseApks(repo, tag) }.getOrDefault(emptyList()) }
+
     /** 这个 Release 的 APK 资源。expanded_assets 是 GitHub 网页异步加载的几 KB 片段。 */
     private fun releaseApks(repo: String, tag: String): List<Apk> {
         val target = "$GITHUB/$repo/releases/expanded_assets/$tag"
