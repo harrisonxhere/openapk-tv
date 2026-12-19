@@ -544,19 +544,16 @@ def render_banner(paths, xml_path, fetch, out_path, scale=2):
     elif tag == "layer-list":
         img = _layer_list(root, res, scale)
     elif tag == "shape":
-        # 不少仓库的 tv_banner.xml 根节点直接就是 <shape>，没有 layer-list 包一层
-        size = root.find("size")
-        w = dp(av(size, "width"), scale, 0) if size is not None else 0
-        h = dp(av(size, "height"), scale, 0) if size is not None else 0
-        img = _shape_image(root, w or OUT_W, h or OUT_H, res, scale)
-        if img is None:
-            raise ValueError("empty shape banner")
+        # 根节点直接是 <shape>：这只是 Android 的纯色 / 渐变 / 圆角背景 drawable，里面没有
+        # 任何图标、文字或图形。渲出来只会是一块背景（Atv core 的 45° 绿色渐变就是这样被
+        # 当成官方横幅的），所以按「没有横幅」处理，让客户端用 NameCard 兜底。
+        raise ValueError("shape-only banner is a background placeholder, not a banner")
     elif tag == "inset":
         # <inset> 只负责把子 drawable 缩进，横幅场景忽略缩进量、按整幅渲染
         child = next(iter(root), None)
         ct = child.tag.split("}")[-1] if child is not None else ""
         if ct == "shape":
-            img = _shape_image(child, OUT_W, OUT_H, res, scale)
+            raise ValueError("inset shape banner is a background placeholder, not a banner")
         elif ct == "vector":
             img = _raster_of(ET.tostring(child), res, OUT_W, OUT_H)
         else:

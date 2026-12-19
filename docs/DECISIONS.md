@@ -4029,3 +4029,28 @@ MoonTechLab 出品的 Android TV 客户端，后端兼容 MoonTV / Helios；用�
 
 - 含 `skipUpdates` 更新误报修复、自建 relay 末尾兜底、调试包齿轮绿点修复。
 - 发版说明 `docs/releases/v1.1.15.md`；版本号 1.1.14 / 35 → 1.1.15 / 36。
+
+## 125. Atv core 只有一块绿色渐变背景：shape 占位横幅被当官方横幅（2026-12-19）
+
+用户现场报详情页左上 `Atv core` 没有图标也没有文字卡片，只有一个绿色渐变块。
+
+- 原因：上游 `corvofeng/atv-core` 没有位图横幅和 Android 图标；仓库里唯一叫
+  `banner.xml` 的是 `android-tv/app/src/main/res/drawable/banner.xml`，内容只是一个
+  `<shape>` 45° 渐变（`#121212 → #1B5E20`、圆角 12dp），**没有任何图形/文字**。
+  `fetch_art.py` 的矢量横幅栅格化把它渲成 640×360 渐变 PNG 写进 `art.banner`
+  （`art.openapktv.com/corvofeng-atv-core-banner.png`）；它亮度差远大于 `blankArt`
+  的 8，不会被当纯色占位，于是详情页 `bmp != null` 分支直接铺背景，`NameCard` 兜底不触发；
+  又因为 `art.icon` 为空，连图标都没有。
+- 修复：
+  - 删掉 `art.banner` 与 R2 对象 `corvofeng-atv-core-banner.png`、本地母本
+    `data/art/corvofeng-atv-core-banner.png`、`art-cache` 里对应 `patch.banner`；
+  - 图标取自同一仓库的 `crates/atv-cli/app_icon.ico`（256×256，遥控器图案），转成 PNG
+    存 `data/art/corvofeng-atv-core-icon.png` 并上传 R2，`art.icon` 指向
+    `https://art.openapktv.com/corvofeng-atv-core-icon.png`；无横幅后卡片/详情走
+    `NameCard`（图标 + 主色渐变），不再只有背景；
+  - `tools/vector_banner.py` 的 `render_banner()` 遇到根节点 `<shape>` 或
+    `<inset><shape>` 直接拒渲（`shape-only banner is a background placeholder`）：
+    Android `<shape>` 只是纯色/渐变/圆角背景 drawable，不含任何图形内容，不是横幅。
+    以后 `fetch_art.py --banner` 不会再生成这类占位横幅。
+- catalog 改动经热更新生效（无需发版）；网站数据 + D1 `app_media` 已同步，
+  旧 banner URL 线上 404、新 icon 200。
