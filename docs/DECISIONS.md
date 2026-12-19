@@ -4010,3 +4010,17 @@ MoonTechLab 出品的 Android TV 客户端，后端兼容 MoonTV / Helios；用�
   签名 `d49e8ea…` 未变，minSdk 22）；`releases` 顶部补 `v1.2.9`。
 - 验证：d8 调试包安装到模拟器后，我的应用页「13 款已安装 · 0 项可更新」、PandaTv 卡片无
   更新标记，详情页主按钮为「打开」。
+
+## 123. 自建 relay `/gh` 移到候选末尾固定兜底，成功也不前移（2026-12-19）
+
+用户定：我们自己的下载地址（`https://openapktv.com/gh/`）后移作为兜底 —— 其他公共镜像都
+不行了才用我们的；即使下载成功也不要按评分前移，**始终排最后**（省 Workers 免费额度）。
+
+- `Mirror.proxies` 静态顺序把 `RELAY` 从第一挪到最后；
+- `ordered()` 跳过 `RELAY` 的评分/冷却排序（`stats` 里有历史数据也不再前移），固定
+  `... + RELAY`；原链仍由 `candidates()` 追加在最后；
+- `autoImageCandidates()` 同样把 `RELAY` 固定拼在公共镜像（含冷却项）之后、不可直连时的
+  原链之前，不参与冷却重排；`SOURCE_MIRROR` 分支复用 `ordered()` 自然生效；
+- 注释与 `MEMORY.md`「镜像池」口径同步；调试包启动日志 `score order` 的 `noData` 只剩
+  4 个公共镜像，未见 RELAY。
+- 代码在 APK 内，需随下一版（v1.1.15）发布才生效；未发版。

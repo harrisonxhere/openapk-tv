@@ -49,7 +49,9 @@ object Mirror {
     private const val MEDIA = "https://media.githubusercontent.com/"
     /** 自建 GitHub 中转，挂在本项目网站域名下（web 项目 workers/relay.ts 的 /gh/ 前缀）。
      *  走 Cloudflare 自有域名，不依赖公共代理的运营状态；转发 Range / gzip 原样字节，
-     *  已实测 APK 206 分片与 catalog.json.gz 验签均正常。放在首位优先用。 */
+     *  已实测 APK 206 分片与 catalog.json.gz 验签均正常。
+     *  **2026-12-19 用户定：固定放候选末尾当兜底**——公共镜像都不行了才轮到我们，
+     *  哪怕下载成功也不按评分前移（自建 relay 有 Workers 免费额度，省着用）。 */
     private const val RELAY = "https://openapktv.com/gh/"
 
     /** 镜像站点。**顺序不再是死的**：每次下载后按实测速度×成功率重排（见 [score]），
@@ -65,7 +67,8 @@ object Mirror {
      *  | gh-proxy.com | 85 KB/s，常假 206 | 慢 | 最后兜底 |
      *
      *  2026-12-13 本机 8 路 Range 实测：自建 RELAY 1.36 MB/s > gh-proxy.org 0.85 MB/s。
-     *  **自建 relay 排第一**：自有域名比公共代理可控，挂了会自动降级（score 归零 + 冷却）。
+     *  **2026-12-19 起 RELAY 固定排最后兜底**：不参与 [score] 动态排序，成功也不前移
+     *  （见 [ordered]）；「自动」档的图片候选同样固定末尾（见 [autoImageCandidates]）。
      *
      *  其余 20 多个常见域名（ghfast.top / github.moeyy.xyz / hub.gitmirror.com /
      *  ghproxy.cc / gh.llkk.cc / ghps.cc / ghproxy.cn / 7ed.net …）当天全部超时或返回错误页，
@@ -79,11 +82,11 @@ object Mirror {
      *  但加之前先按上表那样实测「分片 + 整包」两项，只测小文件容易被缓存骗。
      *  动态排序会自己把快的顶上来，静态顺序只需保证冷启动第一枪别打太偏。 */
     private val proxies = listOf(
-        RELAY,
         "https://gh-proxy.org/",
         "https://gh.ddlc.top/",
         "https://ghproxy.imciel.com/",
         "https://gh-proxy.com/",
+        RELAY,
     )
 
     private fun githubHosted(url: String) = url.startsWith(GITHUB) || url.startsWith(RAW) || url.startsWith(MEDIA)
@@ -196,13 +199,15 @@ object Mirror {
     }
 
     /** 按 score 降序排；无数据（-1）保持静态顺序；冷却中的源提到最后但不清空。
-     *  原链永远兜底（[candidates] 里追加），所以冷却不意味着「这个源再也不试」。 */
+     *  **RELAY（我们自己的 /gh）永远固定最后兜底**：不参与评分排序、成功也不前移，
+     *  其他公共镜像全试完才轮到它。原链永远在它之后（[candidates] 里追加）。 */
     private fun ordered(): List<String> {
         val now = System.currentTimeMillis()
         val withData = mutableListOf<Pair<String, Double>>()
         val noData = mutableListOf<String>()
         val cooled = mutableListOf<String>()
         for (base in proxies) {
+            if (base == RELAY) continue          /* 固定末尾，见下方 out + RELAY */
             val s = stats[base]
             when {
                 s == null || s.ok + s.fail == 0 -> noData += base
@@ -210,7 +215,7 @@ object Mirror {
                 else -> withData += base to score(s.ok, s.sumBps, s.fail)
             }
         }
-        val out = withData.sortedByDescending { it.second }.map { it.first } + noData + cooled
+        val out = withData.sortedByDescending { it.second }.map { it.first } + noData + cooled + RELAY
         if (!loggedOrder) {
             loggedOrder = true
             android.util.Log.i(
@@ -350,8 +355,6 @@ object Mirror {
             if (base == RELAY) continue
             entries += (base + url) to KIND_MIRROR
         }
-        entries += (RELAY + url) to KIND_RELAY
-        if (!directOk) entries += url to KIND_DIRECT
         val now = System.currentTimeMillis()
         val cool = { kind: String ->
             val h = imgHealth[kind] ?: Health()
@@ -360,6 +363,9 @@ object Mirror {
         val out = LinkedHashSet<String>()
         entries.filter { !cool(it.second) }.forEach { out += it.first }
         entries.filter { cool(it.second) }.forEach { out += it.first }
+        /* 自建 relay 固定排在公共镜像之后当兜底（成功也不前移）；原链永远最后 */
+        out += RELAY + url
+        if (!directOk) out += url
         if (BuildConfig.DEBUG) {
             Log.i(TAG, "image order directOk=$directOk: " + out.joinToString(" | ") { it.take(72) })
         }
