@@ -4054,3 +4054,18 @@ MoonTechLab 出品的 Android TV 客户端，后端兼容 MoonTV / Helios；用�
     以后 `fetch_art.py --banner` 不会再生成这类占位横幅。
 - catalog 改动经热更新生效（无需发版）；网站数据 + D1 `app_media` 已同步，
   旧 banner URL 线上 404、新 icon 200。
+
+## 126. 修正 Atv core 简介：不是「面向电视的基础工具」（2026-12-19）
+
+用户指出 `corvofeng-atv-core` 的描述不对。核对仓库 README：它是 **Fake Apple TV（atv-core）**——
+让 iPhone / iPad 控制中心自带的 Apple TV 遥控器直接操控 Android TV / Google TV / Mac 的接收端，
+Android TV 端需开启网络 ADB（PIN 1111 配对），手机端无需装 App。原简介「面向电视的基础工具 /
+Core utility app for Android TV」完全没说到用途。
+
+- web `db/summaries.json`：该条 13 语全部重写，`src_hash` 随新 note 改为 `d8589a62f4be06ae`
+  （`model=editor-manual`），提交 `9280a41` 已推并由 CI 部署。
+- catalog `corvofeng-atv-core`：`note` 改为「用 iPhone 控制中心自带的 Apple TV 遥控器操控 Android TV，需开启网络 ADB」，
+  `desc` 补完整说明（接收端 + 配对 + 调试授权 + 无障碍兜底）；`data/catalog.json` 本地副本同改。
+  tv `f8b2b06` 已推，CI 重签 catalog 并重拉简介快照。
+- D1：`sync-d1.mjs --src ../openapk-tv` 更新 apps / 原文（changes 40,432）；随后 `gen-summary.mjs --sql`
+  + wrangler 写回 zh/en 简介（6,630 条）。线上 `/api/summaries-export` 已是新 13 语简介，详情页显示新描述。
