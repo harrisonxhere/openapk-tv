@@ -1437,9 +1437,21 @@ object Images {
             ok = file.exists()
             if (!ok) {
                 /* 预热用短超时：catalog 里总有取不到的图，别让一个坏 URL 把整条通道堵上十几秒 */
-                for (candidate in Mirror.candidates(url)) {
-                    if (!fetch(candidate, file, connectMs = 4_000, readMs = 8_000)) continue
-                    if (probe(file)) { ok = true; break }
+                for (candidate in Mirror.imageCandidates(url)) {
+                    val code = fetch(candidate, file, connectMs = 4_000, readMs = 8_000)
+                    if (urlMissing(code)) {
+                        if (candidate == url) break else continue
+                    }
+                    if (code !in 200..299) {
+                        Mirror.imageResult(candidate, false)
+                        continue
+                    }
+                    if (probe(file)) {
+                        Mirror.imageResult(candidate, true)
+                        ok = true
+                        break
+                    }
+                    Mirror.imageResult(candidate, false)
                     file.delete()
                 }
                 if (!ok) File(file.path + ".part").delete()
@@ -1449,29 +1461,54 @@ object Images {
     }
 
     /** Try each candidate until one yields an actual decodable image. */
-    private fun download(url: String, file: File, maxWidth: Int): ImageBitmap? {
-        for (candidate in Mirror.candidates(url)) {
-            if (!fetch(candidate, file)) continue
-            decode(file, maxWidth)?.let { return it }
+    private suspend fun download(url: String, file: File, maxWidth: Int): ImageBitmap? {
+        for (candidate in Mirror.imageCandidates(url)) {
+            val code = fetch(candidate, file)
+            /* 404/410 是这条 URL 本身不存在（坏图），不算通道失败；原链 404 直接放弃，别白试镜像 */
+            if (urlMissing(code)) {
+                if (candidate == url) break else continue
+            }
+            if (code !in 200..299) {
+                Mirror.imageResult(candidate, false)
+                continue
+            }
+            decode(file, maxWidth)?.let {
+                Mirror.imageResult(candidate, true)
+                return it
+            }
             /* 用 Git LFS 存图的仓库（如 zhashut/goread）：raw.githubusercontent.com 返回的是
                一段 130 字节的指针文本，不是图片。认出来后改到 media.githubusercontent.com 取真图 */
             if (isLfsPointer(file)) {
                 file.delete()
                 lfsUrl(url)?.let { media ->
-                    for (c in Mirror.candidates(media)) {
-                        if (!fetch(c, file)) continue
-                        decode(file, maxWidth)?.let { return it }
+                    for (c in Mirror.imageCandidates(media)) {
+                        val ccode = fetch(c, file)
+                        if (urlMissing(ccode)) {
+                            if (c == media) break else continue
+                        }
+                        if (ccode !in 200..299) {
+                            Mirror.imageResult(c, false)
+                            continue
+                        }
+                        decode(file, maxWidth)?.let {
+                            Mirror.imageResult(c, true)
+                            return it
+                        }
+                        Mirror.imageResult(c, false)
                         file.delete()
                     }
                 }
                 break
             }
             // 200 OK but not an image (proxy error page): discard and try the next source.
+            Mirror.imageResult(candidate, false)
             file.delete()
         }
         File(file.path + ".part").delete()
         return null
     }
+
+    private fun urlMissing(code: Int) = code == 404 || code == 410
 
     private fun isLfsPointer(file: File): Boolean = runCatching {
         file.length() in 1..1024 && file.readText().startsWith("version https://git-lfs.github.com/spec/")
@@ -1484,13 +1521,14 @@ object Images {
         return "https://media.githubusercontent.com/media/" + url.removePrefix(prefix)
     }
 
-    /** Returns false on any failure so the next candidate can take over. */
+    /** 返回 HTTP 状态码；网络异常/超时返回 -1。2xx 时把正文写到 file。失败交给下一个候选。
+     *  连接超时压到 4s（原来是 10s）：坏线路会直接黑掉 TCP，白等 10s 才能轮到下一个候选。 */
     private fun fetch(
         url: String,
         file: File,
-        connectMs: Int = 10_000,
-        readMs: Int = 20_000,
-    ): Boolean = runCatching {
+        connectMs: Int = 4_000,
+        readMs: Int = 15_000,
+    ): Int = runCatching {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
             connectTimeout = connectMs
@@ -1498,17 +1536,17 @@ object Images {
             setRequestProperty("User-Agent", "OpenAPK/${BuildConfig.VERSION_NAME} (Android TV)")
         }
         try {
-            if (conn.responseCode !in 200..299) {
-                false
-            } else {
+            val code = conn.responseCode
+            if (code in 200..299) {
                 val part = File(file.path + ".part")
                 conn.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
                 part.renameTo(file)
             }
+            code
         } finally {
             conn.disconnect()
         }
-    }.getOrDefault(false)
+    }.getOrDefault(-1)
 
     /** 只读图片头里的尺寸，用来判断「代理返回的 200 是不是一张真图」，不占内存 */
     private fun probe(file: File): Boolean {
