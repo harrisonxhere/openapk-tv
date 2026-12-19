@@ -354,7 +354,9 @@ fun OpenApkApp() {
             installedApps(ctx).count { (a, i) -> UpdateIndex.needsInstall(a, i) }
         }
     }
-    val selfNew = UpdateIndex.selfNewer() && Installer.jobs[Installer.SELF_ID] == null
+    /* debug 包与正式包包名不同，装不了正式版自更新：设置页的「检查更新」已按 !DEBUG 隐藏提示，
+       齿轮绿点也必须同一个口径，否则调试包会出现「有点但设置里没有更新」的矛盾。 */
+    val selfNew = !BuildConfig.DEBUG && UpdateIndex.selfNewer() && Installer.jobs[Installer.SELF_ID] == null
 
     fun openDetail(id: String) { detail = id; handoff.pending = true }
     fun closeDetail() { detail = null; handoff.pending = true }
