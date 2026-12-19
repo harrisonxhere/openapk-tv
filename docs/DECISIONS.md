@@ -3931,3 +3931,30 @@ MoonTechLab 出品的 Android TV 客户端，后端兼容 MoonTV / Helios；用�
   删已有新域对应行的旧行 39 条 + 旧 `kifranei-halcyon-banner.png` 1 条，终态旧域 0 / 新域 1007。
 - Worker `/art/*` 路由保留兼容旧客户端。线上 signed catalog 核验 `new_domain 1008 / old_domain 0`；
   web 已部署（worker `modified_on` 17:02Z）。
+
+## 120. 图片按网络实测自适应：直连 → jsDelivr → 公共镜像 → Worker（2026-12-19）
+
+用户提议「raw 图能否按用户网络判断：不能直连就镜像、镜像不行再走 Worker」，确定按此改造
+（APP 内生效，需发版）：
+
+- `Mirror.imageCandidates(url)`（suspend，只给图片用；`Mirror.candidates()` 给 APK 下载 / 更新索引 /
+  摘要，顺序与评分逻辑完全不动）。`Data.kt` Images 的 load / prefetch / warm 全部切过去。
+- 自动档（`Prefs.source == SOURCE_AUTO`）不再只看系统语言：
+  1. 单飞探测 `directReachable()`：HEAD `raw.githubusercontent.com/harrisonxhere/openapk-tv/main/README.md`，
+     connect 1.5s / read 3s；结果内存缓存 30 分钟，`netKey`（activeNetwork + VPN/WiFi/蜂窝/以太网）
+     变化立即失效。首屏并发几十张图只测一次。
+  2. 直连可达：原链 → jsDelivr → 4 个公共前缀镜像 → Worker `/gh`；
+     直连不可达：jsDelivr → 4 个公共镜像 → Worker `/gh` → 原链兜底。
+  3. jsDelivr 改写 `raw.githubusercontent.com/o/r/ref/path` → `cdn.jsdelivr.net/gh/o/r@ref/path`
+     （只对 raw；ref 含 `/` 会切错 → 当候选失败处理）。
+  4. 通道健康（内存态，kind=direct/jsdelivr/mirror/relay）：`imageResult()` 回传成功清 streak、失败 +1，
+     复用 `cooling()`（连败 ≥2 入冷却即排到队尾）；非 GitHub 图（art.openapktv.com）不参与统计。
+     **404/410 视为坏 URL 不计通道失败**；原链 404 直接放弃该图；200 但非图（代理错误页）计通道失败。
+     坑：最初把非 GitHub 图也记成 mirror，导致成功不断清空 mirror 连败、冷却失效，已修。
+  5. `Images.fetch` 改返回 HTTP 状态码（网络异常 -1），默认 connect 4s / read 15s（原 10s/20s）。
+- 实测（模拟器 tvhub_preview）：
+  - 本机无代理直连 raw 阻断（curl 0.2s 失败）：探针 false；首屏 23 次 jsDelivr 失败（冷却后队尾），
+    28 张 raw 图全部经 `gh-proxy.org` 成功，**Worker `/gh` 命中 0**；art.openapktv.com 仍直出。
+  - 全局代理 `10.0.2.2:10808` 模拟可直连：探针 true，原链首位，90 张直连成功；
+    个别失败依次降级 jsDelivr / 镜像 / relay。
+- 「直连」「国内镜像」两档保持原语义（不探测，钉死路径）。
