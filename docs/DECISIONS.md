@@ -4086,3 +4086,25 @@ TV 客户端用 `BitmapFactory` 解码，不支持 SVG，所以按「仓库里�
   web `sync-data.mjs` + `sync-d1.mjs --src ../openapk-tv` 同步，`source=catalog` 的 banner 行已是新地址。
 - 注：`pick_banner()` 跳过 <8KB 的文件，而官方 TV banner PNG 只有 1,390 B，所以自动流程当初没挑到它，
   才走了自渲染 R2 那条路；这次是人工按用户规矩纠正。
+
+## 128. R2 配图核对：36 条改回仓库官方位图 raw（2026-12-19）
+
+用户要求出「能改回 raw / 必须留 R2」两份清单，并把能改回的全部改回。
+对 catalog 里 971 条 R2（`art.openapktv.com`）引用逐条核对：排除 8 条人工补图（apps/ source/ 前缀，本就该留 R2），
+对 963 条自动渲染/转存的重拉仓库树（带 token + OPENAPK_RAW_PROXY，760 仓库），判定仓库里是否有可直接 raw 引用的真·位图原图。
+
+判据（NewPipe 判例 §127 + 用户 12-19 取图规矩）：
+- banner：仓库有 `tv_banner` / `res/mipmap|drawable` 下的 `banner.png` 位图（≥1KB），且宽高比 1.4~2.4（16:9 系）；
+  README 装饰图（social-preview/hero/featureGraphic/gh-banner）、方形 `ic_banner.png`、5:1 长条品牌图不算。
+- icon：仓库有 fastlane icon / `ic_launcher` / `app_icon` 位图；排除 adaptive 分层（foreground/background/monochrome）。
+- 只有矢量 XML/SVG 或无位图 → 必须留 R2（TV 用 BitmapFactory 解不了矢量）。
+
+结果：**36 条能改回 raw（逐条下载验证魔数+尺寸+比例全通过），927 条必须留 R2**。
+两份清单：`r2-可改回raw-2026-12-19.tsv`、`r2-必须保留-2026-12-19.tsv`（工作区根目录）。
+
+- 改 catalog 两份（app assets + data）的 `art.banner`/`art.icon` → 仓库 raw；
+  清 `data/art-cache.json` 31 条 patch（防 `--force` 写回）；删 36 个本地母本。
+- 删 R2 对象 36 个（wrangler r2 object delete，抽查 404）。
+- tv `53cfa15` 已推，CI `50459546179` 重签；线上 `catalog.json.gz` 36/36 生效。
+  web `sync-data.mjs` + `sync-d1.mjs --src ../openapk-tv` 同步，D1 媒体行已是新 raw 地址。
+- R2 引用总数：971 → 935（（其中 8 人工 + 927 必须留）。
