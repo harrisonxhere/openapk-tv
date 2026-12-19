@@ -4024,3 +4024,8 @@ MoonTechLab 出品的 Android TV 客户端，后端兼容 MoonTV / Helios；用�
 - 注释与 `MEMORY.md`「镜像池」口径同步；调试包启动日志 `score order` 的 `noData` 只剩
   4 个公共镜像，未见 RELAY。
 - 代码在 APK 内，需随下一版（v1.1.15）发布才生效；未发版。
+
+## 124. 发版 v1.1.15（versionCode 36，2026-12-19）
+
+- 含 `skipUpdates` 更新误报修复、自建 relay 末尾兜底、调试包齿轮绿点修复。
+- 发版说明 `docs/releases/v1.1.15.md`；版本号 1.1.14 / 35 → 1.1.15 / 36。
