@@ -2,18 +2,28 @@ package app.openapk
 
 import android.content.Context
 import android.content.res.Resources
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.util.Log
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * 下载链路的选择：封面图（raw.githubusercontent.com）与安装包（github.com/…/releases），
  * 以及应用自己的更新索引，三处都从这里取候选地址。
  *
  * 三种模式（设置 → 下载源，见 [Prefs.source]）：
- * - **自动**（默认）：系统语言是简体中文才走国内镜像，其它语言直连 GitHub；
+ * - **自动**（默认）：下载/索引按系统语言判断（简体中文走国内镜像，其它直连 GitHub）；
+ *   **图片另按当前网络实测直连**（[imageCandidates]）：能直连就原链优先、不通才镜像/Worker；
  * - **直连**：永远先试 GitHub 原链，哪怕超时；
  * - **国内镜像**：永远先试镜像，失败再回退原链。
  *
- * 「自动」的理由：中文电视盒子多半在国内网络里，直连 GitHub 经常超时或只有几十 KB/s；
+ * 「自动」下载的理由：中文电视盒子多半在国内网络里，直连 GitHub 经常超时或只有几十 KB/s；
  * 而英文系统多半在墙外，绕一层公共代理只会更慢。判断看**系统语言**（[systemLocale]），
  * 不看 App 内语言 —— 界面被设成中文不代表这台机器在国内。
  *
@@ -229,5 +239,130 @@ object Mirror {
         val streak = old.streak + 1
         stats = stats + (base to old.copy(fail = old.fail + 1, streak = streak, lastFail = System.currentTimeMillis()))
         saveStats()
+    }
+
+    /* ---------------- 图片专用：按网络环境自适应（2026-12-19） ---------------- */
+
+    private const val TAG = "Mirror"
+    private const val JSDELIVR = "https://cdn.jsdelivr.net/gh/"
+    /** 探测直连用的极小文件（仓库 README，几百字节） */
+    private const val PROBE_URL = "https://raw.githubusercontent.com/harrisonxhere/openapk-tv/main/README.md"
+    private const val PROBE_TTL_MS = 30 * 60 * 1000L
+
+    private const val KIND_DIRECT = "direct"
+    private const val KIND_JSDELIVR = "jsdelivr"
+    private const val KIND_MIRROR = "mirror"
+    private const val KIND_RELAY = "relay"
+
+    private data class Health(val streak: Int = 0, val lastFail: Long = 0L)
+    @Volatile private var imgHealth: Map<String, Health> = emptyMap()
+
+    private val probeLock = Mutex()
+    @Volatile private var probeOk: Boolean? = null
+    @Volatile private var probeAt: Long = 0L
+    @Volatile private var probeNet: String = ""
+
+    /** raw.githubusercontent.com/owner/repo/{ref}/path → cdn.jsdelivr.net/gh/owner/repo@ref/path。
+     *  ref 带 `/` 时会切错，但地址查不到自然会落到下一个候选；只对 raw 路径有意义。 */
+    internal fun jsdelivrUrl(url: String): String? {
+        if (!url.startsWith(RAW)) return null
+        val p = url.removePrefix(RAW).split("/", limit = 4)
+        if (p.size < 4 || p.any { it.isEmpty() }) return null
+        return "$JSDELIVR${p[0]}/${p[1]}@${p[2]}/${p[3]}"
+    }
+
+    private fun netKey(): String = runCatching {
+        val cm = appCtx?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return ""
+        val net = cm.activeNetwork ?: return "none"
+        val caps = cm.getNetworkCapabilities(net)
+        "${net.hashCode()}|${caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true}|" +
+            "${caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true}|" +
+            "${caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true}|" +
+            "${caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true}"
+    }.getOrDefault("")
+
+    /** 直连 raw 探测：单飞（首屏并发几十张图只测一次），结果缓存 30 分钟，换网络立即失效。 */
+    private suspend fun directReachable(): Boolean = withContext(Dispatchers.IO) {
+        val key = netKey()
+        val now = System.currentTimeMillis()
+        probeOk?.let { if (key == probeNet && now - probeAt < PROBE_TTL_MS) return@withContext it }
+        probeLock.withLock {
+            val t = System.currentTimeMillis()
+            probeOk?.let { if (key == probeNet && t - probeAt < PROBE_TTL_MS) return@withContext it }
+            val ok = runCatching {
+                val conn = (URL(PROBE_URL).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "HEAD"
+                    connectTimeout = 1_500
+                    readTimeout = 3_000
+                    setRequestProperty("User-Agent", "OpenAPK/${BuildConfig.VERSION_NAME} (Android TV)")
+                }
+                try { conn.responseCode in 200..299 } finally { conn.disconnect() }
+            }.getOrDefault(false)
+            probeOk = ok
+            probeAt = System.currentTimeMillis()
+            probeNet = key
+            Log.i(TAG, "image direct probe=$ok net=$key")
+            ok
+        }
+    }
+
+    private fun imageKind(candidate: String): String? = when {
+        candidate.startsWith(RELAY) -> KIND_RELAY
+        candidate.startsWith(JSDELIVR) -> KIND_JSDELIVR
+        candidate.startsWith(RAW) || candidate.startsWith(GITHUB) || candidate.startsWith(MEDIA) -> KIND_DIRECT
+        proxies.any { candidate.startsWith(it) } -> KIND_MIRROR
+        else -> null   // 非 GitHub 图（如 art.openapktv.com 直出）不参与通道健康统计
+    }
+
+    /** 图片候选结果回传：成功清连败；失败连败 +1，由 [cooling] 决定临时降级。仅存内存。 */
+    fun imageResult(candidate: String, ok: Boolean) {
+        val kind = imageKind(candidate) ?: return
+        val old = imgHealth[kind] ?: Health()
+        val next = if (ok) old.copy(streak = 0)
+        else Health(streak = old.streak + 1, lastFail = System.currentTimeMillis())
+        imgHealth = imgHealth + (kind to next)
+        if (BuildConfig.DEBUG && !ok) Log.d(TAG, "image fail $kind streak=${next.streak} ${candidate.take(76)}")
+    }
+
+    /**
+     * 图片专用候选（[candidates] 仍只给 APK 下载 / 更新索引，顺序不受影响）。
+     *
+     * 自动档不再只看系统语言，而是**实测当前网络能否直连 GitHub**（30 分钟缓存、换网失效）：
+     * - 能直连：原链 → jsDelivr → 公共镜像 → Worker；
+     * - 不能直连：jsDelivr → 公共镜像 → Worker → 原链兜底。
+     * 只有直连和公共镜像都不通时才落到自建 Worker `/gh`，把额度花在真正需要的用户上。
+     * 「直连」「国内镜像」两档保持原来的语义：钉死对应路径，不探测。
+     */
+    suspend fun imageCandidates(url: String): List<String> {
+        if (!githubHosted(url)) return listOf(url)
+        return when (Prefs.source) {
+            Prefs.SOURCE_GITHUB -> listOf(url)
+            Prefs.SOURCE_MIRROR -> ordered().map { it + url } + url
+            else -> autoImageCandidates(url, directReachable())
+        }
+    }
+
+    private fun autoImageCandidates(url: String, directOk: Boolean): List<String> {
+        val entries = ArrayList<Pair<String, String>>()   // 地址 to 通道
+        if (directOk) entries += url to KIND_DIRECT
+        jsdelivrUrl(url)?.let { entries += it to KIND_JSDELIVR }
+        for (base in proxies) {
+            if (base == RELAY) continue
+            entries += (base + url) to KIND_MIRROR
+        }
+        entries += (RELAY + url) to KIND_RELAY
+        if (!directOk) entries += url to KIND_DIRECT
+        val now = System.currentTimeMillis()
+        val cool = { kind: String ->
+            val h = imgHealth[kind] ?: Health()
+            cooling(h.streak, h.lastFail, now)
+        }
+        val out = LinkedHashSet<String>()
+        entries.filter { !cool(it.second) }.forEach { out += it.first }
+        entries.filter { cool(it.second) }.forEach { out += it.first }
+        if (BuildConfig.DEBUG) {
+            Log.i(TAG, "image order directOk=$directOk: " + out.joinToString(" | ") { it.take(72) })
+        }
+        return out.toList()
     }
 }
