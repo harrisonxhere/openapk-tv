@@ -4069,3 +4069,20 @@ Core utility app for Android TV」完全没说到用途。
   tv `f8b2b06` 已推，CI 重签 catalog 并重拉简介快照。
 - D1：`sync-d1.mjs --src ../openapk-tv` 更新 apps / 原文（changes 40,432）；随后 `gen-summary.mjs --sql`
   + wrangler 写回 zh/en 简介（6,630 条）。线上 `/api/summaries-export` 已是新 13 语简介，详情页显示新描述。
+
+## 127. NewPipe 横幅改用仓库官方 TV banner（2026-12-19）
+
+用户给出 `TeamNewPipe/NewPipe` 的 `assets/android-tv-banner.svg`，指出当前横幅不对。
+仓库里其实同时有这张 SVG 栅格化后的官方 PNG：`app/src/main/res/mipmap-xhdpi/newpipe_tv_banner.png`
+（320×180，正是 `AndroidManifest.xml` 里 `android:banner="@mipmap/newpipe_tv_banner"` 声明的资源）。
+TV 客户端用 `BitmapFactory` 解码，不支持 SVG，所以按「仓库里有的图直接引用仓库 raw」的规矩用 PNG 版：
+
+- catalog 的 `art.banner` / `art.feature` 由 R2 的 `teamnewpipe-newpipe-banner.png`（我方自渲染的 1280×720）
+  改为 `https://raw.githubusercontent.com/TeamNewPipe/NewPipe/dev/app/src/main/res/mipmap-xhdpi/newpipe_tv_banner.png`；
+  `art.icon` 保持仓库 fastlane 图标。
+- 删 R2 对象 `teamnewpipe-newpipe-banner.png`（线上 404）、本地母本 `data/art/teamnewpipe-newpipe-banner.png`，
+  清掉 `data/art-cache.json` 里该仓库的 `patch.banner` / `patch.feature`（否则下次 fetch_art 会把自托管图塞回去）。
+- tv `4341732` 已推；CI `50458025927` 重签，线上 `catalog.json.gz` 已是新 raw 地址。
+  web `sync-data.mjs` + `sync-d1.mjs --src ../openapk-tv` 同步，`source=catalog` 的 banner 行已是新地址。
+- 注：`pick_banner()` 跳过 <8KB 的文件，而官方 TV banner PNG 只有 1,390 B，所以自动流程当初没挑到它，
+  才走了自渲染 R2 那条路；这次是人工按用户规矩纠正。
