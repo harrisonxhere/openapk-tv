@@ -98,6 +98,9 @@ object DirectCheck {
         val r = withContext(Dispatchers.IO) {
             val now = System.currentTimeMillis()
             val todo = apps.mapNotNull { a ->
+                /* skipUpdates：服务端索引明确不跟踪（上游 tag 与 TV 包版本脱节，如 PandaTv
+                   tag v1.2.14 / TV 包 1.2.9），直查拿 tag 当版本会装完仍提示有更新 */
+                if (a.skipUpdates) return@mapNotNull null
                 val repo = a.repo.trim()
                 if (repo.isEmpty() || '/' !in repo) return@mapNotNull null
                 val c = cache[repo.lowercase()]

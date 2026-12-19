@@ -150,6 +150,12 @@ data class App(
      * other entries.
      */
     val apkFeed: String? = null,
+    /**
+     * 服务端更新索引不跟踪这条（上游 tag 与 TV 包版本脱节的跨平台仓库，`fetch_updates.py`
+     * 会跳过）：客户端直查同样必须跳过，否则拿 Release tag（如 PandaTv 的 v1.2.14）当应用
+     * 版本，实际 TV 包只有 1.2.9 —— 装完仍提示有更新、再点又装同一个包。
+     */
+    val skipUpdates: Boolean = false,
 ) {
     val runsHere: Boolean get() = (minSdk ?: 0) <= Build.VERSION.SDK_INT
 }
@@ -435,6 +441,7 @@ object Catalog {
         var topics: List<String> = emptyList()
         var tags: List<String> = emptyList()
         var apkFeed: String? = null
+        var skipUpdates = false
         var art = AppArt(null, null, null, emptyList())
         val apks = ArrayList<Apk>(4); val releases = ArrayList<Release>(4)
         r.beginObject()
@@ -455,6 +462,7 @@ object Catalog {
             "topics" -> topics = r.strings()
             "tags" -> tags = r.strings()
             "apkFeed" -> apkFeed = r.strOrNull()
+            "skipUpdates" -> skipUpdates = if (r.peek() == JsonToken.NULL) { r.nextNull(); false } else r.nextBoolean()
             "maker" -> maker = r.nextString()
             "stars" -> stars = r.nextInt()
             "licence" -> licence = r.strOrNull()
@@ -482,7 +490,7 @@ object Catalog {
             streams = STREAMS.containsMatchIn("$name $note $desc $repo $pkg ${topics.joinToString(" ")}"),
             version = version, date = date, certSha256 = cert, art = art, apks = apks, releases = releases,
             forkOf = forkOf, parentStars = parentStars,
-            tags = tags, apkFeed = apkFeed,
+            tags = tags, apkFeed = apkFeed, skipUpdates = skipUpdates,
         )
     }
 

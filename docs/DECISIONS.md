@@ -3984,3 +3984,29 @@ MoonTechLab 出品的 Android TV 客户端，后端兼容 MoonTV / Helios；用�
   6 个目录 10 个文件。`apply_overlay.py --check` 0 告警；36 个新 raw URL 全部 HEAD 200。
 - catalog 提交后 CI 自动重签 `updates`；web `data/catalog.json` 与 D1 `app_media` 同步更新，
   清理指向已删 R2 对象的旧 `source=human` 行。
+
+## 122. PandaTv「更新完还提示有更新」：客户端直查漏了 `skipUpdates`（2026-12-19）
+
+现象：模拟器已装 `app.panda.tv` 1.2.9（versionCode 30，2026-12-18 上游 v1.2.14 里的 TV 包），
+详情页仍显示「更新 1.2.9 → v1.2.14」，点更新装到的还是同一个 1.2.9 包，装完继续提示。
+
+原因：
+- `7788dev/PandaTv` 是跨平台仓库，Release tag（v1.2.14）是桌面/手机主包的版本，TV 包只有
+  1.2.9；服务端 `fetch_updates.py` 对该仓库标了 `skipUpdates: true`（目录已跳过），但
+  **Kotlin 侧从未读取 `skipUpdates`**，`DirectCheck` 仍对所有已装应用直查 `releases/latest`，
+  把 tag `v1.2.14` 当目标版本合并进 `UpdateIndex.latest`（`Effective/target` 用的是 tag）——
+  已装 1.2.9 永远「落后」于 1.2.14。直查出的候选里 TV 包 Pkg/ver 继承不到（文件名从
+  `Panda-TV-1.1.0.apk` 变 `Panda-TV-1.2.9.apk`），选中 14.8 MB 的 TV 包仍是 1.2.9。
+- 目录条目本身也停在 1.1.0 / 20 与 `.../v1.2.2/Panda-TV-1.1.0.apk`。
+
+修复（代码，待发版生效）：
+- `App` 数据类解析 `skipUpdates`；
+- `DirectCheck.run` 的待查列表跳过 `skipUpdates` 应用；
+- `UpdateIndex` 新增 `latestOf(a)`，`effective` / `pkgVersion` / `targetCode` 对 `skipUpdates`
+  返回 null（旧缓存/会话内已合并的假条目也不再生效）。
+- 目录数据（热更新）：`7788dev-pandatv` 更新为 `version v1.2.9` / `versionName 1.2.9` /
+  `versionCode 30` / `date 2026-12-18`，APK 换为
+  `.../releases/download/v1.2.14/Panda-TV-1.2.9.apk`（14,776,606 B，包名 app.panda.tv，
+  签名 `d49e8ea…` 未变，minSdk 22）；`releases` 顶部补 `v1.2.9`。
+- 验证：d8 调试包安装到模拟器后，我的应用页「13 款已安装 · 0 项可更新」、PandaTv 卡片无
+  更新标记，详情页主按钮为「打开」。

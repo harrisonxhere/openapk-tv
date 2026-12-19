@@ -246,8 +246,15 @@ object UpdateIndex {
      *   2. 带了包名但这条 Release 没有这个包 → null（上游下掉了这个变体，别提示更新）
      *   3. 带了包名且命中 → 用 APK 自己的 versionName
      */
+    /**
+     * 这条应用的最新索引条目；`skipUpdates` 应用一律当作没有 —— 上游 Release tag 与 TV 包
+     * 版本脱节（多产品线仓库），拿 tag 当版本会永远显示「可更新」。索引侧本就不收录，
+     * 这里再挡一层客户端直查（旧缓存 / 会话内已合并的条目）带来的假更新。
+     */
+    private fun latestOf(a: App): Latest? = if (a.skipUpdates) null else latest[a.id]
+
     private fun pkgVersion(a: App): String? {
-        val l = latest[a.id] ?: return null
+        val l = latestOf(a) ?: return null
         if (l.apks.none { it.pkg != null }) return l.tag.takeIf { newer(it, a.version) }
         val apk = apkFor(a, l.apks) ?: return null
         val v = apk.ver?.takeIf { it.isNotBlank() }
@@ -301,7 +308,7 @@ object UpdateIndex {
         from the index; fall back to the catalog snapshot value when there is no index entry or
         the APK carries no code (direct-check entries). */
     private fun targetCode(a: App): Long {
-        val l = latest[a.id] ?: return a.versionCode
+        val l = latestOf(a) ?: return a.versionCode
         val apk = apkFor(a, l.apks) ?: return a.versionCode
         return apk.code.takeIf { it > 0 } ?: a.versionCode
     }
@@ -345,7 +352,7 @@ object UpdateIndex {
 
     /** 把最新版本 / APK 列表叠到 App 上；没有更新时原样返回，调用方不用判空 */
     fun effective(a: App): App {
-        val l = latest[a.id] ?: return a
+        val l = latestOf(a) ?: return a
         /* 版本取「这个包」的，不是 Release tag：多包 Release 的 tag 只描述主包 */
         val v = pkgVersion(a) ?: return a
         val date = l.date.ifBlank { a.date }
