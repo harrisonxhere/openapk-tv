@@ -3958,3 +3958,29 @@ MoonTechLab 出品的 Android TV 客户端，后端兼容 MoonTV / Helios；用�
   - 全局代理 `10.0.2.2:10808` 模拟可直连：探针 true，原链首位，90 张直连成功；
     个别失败依次降级 jsDelivr / 镜像 / relay。
 - 「直连」「国内镜像」两档保持原语义（不探测，钉死路径）。
+
+## 121. 配图取图口径：仓库里有的图一律直用仓库原图，R2 只存「我们自己补的图」（2026-12-19）
+
+用户定规矩：
+- **应用自己仓库里已有横幅 / 图标 / 截图 → catalog 直接引用仓库 raw 地址，不再复制到 R2**。
+  R2（`openapktv.com/art/apps/<id>/`）只存放仓库里没有、由我们补的素材：用户发来的截图、
+  从 APK 提取或自己渲染的横幅 / 图标（用于完善项目信息）。
+- 按此口径清理既有 overlay（逐仓库比对压缩包，sha256 / 像素一致的才改；URL 统一 `/HEAD/`）：
+
+| 应用 | 改回仓库 raw 的字段 | 仓库路径 | 仍留 R2 |
+|---|---|---|---|
+| yashoncode-meetube-tv | banner、icon | `res/drawable-xhdpi/banner.png`、`.github/assets/meetube/icon.png` | —（shots 本就是 raw） |
+| 81199000-guoduo-tv | banner、icon、4 截图 | `res/drawable-xhdpi/tv_banner.png`、`res/drawable-nodpi/app_icon.png`、`docs/screenshots/guoduo/*` | — |
+| fennyshi-creator-verge-tv | banner、icon、4 截图 | `app/src/main/res/drawable-xhdpi/banner.png`、`mipmap-xxxhdpi/ic_launcher.png`、`img-show/*` | — |
+| justshivv-opentune | banner、icon、2 截图 | `tv/.../drawable-xhdpi/tv_banner.png`、`fastlane/.../icon.png`、`phoneScreenshots/1-2.jpg` | — |
+| lizi94-watch-tv | banner、icon | `app/src/leanback/res/mipmap-xhdpi/ic_banner.png`、`mipmap-xxxhdpi/ic_launcher.png` | — |
+| cyrilpeng-venera-next | icon | `assets/app_icon.png` | banner（仓库仅 vector `tv_banner.xml`） |
+| moontechlab-selene-tv | banner、5 截图 | `banner.png`、`screenshot/{01_home,02_movies,04_detail,06_player,05_live}.png` | icon（仓库无图标） |
+| yazan98-linkloomtv | icon | `tv/src/main/ic_launcher-playstore.png` | banner（仓库无应用横幅） |
+
+- 未动：chinasoul-bt（仓库无图）、kifranei-halcyon（图标/横幅仅 vector；截图人工补）、
+  spyou-zangetsu（仅 shots 为人工补，banner/icon 早已 raw）。
+- 已删本地 `art/apps/` 对应文件与 R2 对象 28 个（含 meetube-tv 2 个）；仍保持 overlay 的只剩
+  6 个目录 10 个文件。`apply_overlay.py --check` 0 告警；36 个新 raw URL 全部 HEAD 200。
+- catalog 提交后 CI 自动重签 `updates`；web `data/catalog.json` 与 D1 `app_media` 同步更新，
+  清理指向已删 R2 对象的旧 `source=human` 行。
