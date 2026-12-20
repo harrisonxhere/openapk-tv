@@ -343,6 +343,7 @@
     <string name="set_check_apps">检查已装应用更新</string>
     <string name="set_check_apps_sub">直接问 GitHub，补上服务端漏掉的版本</string>
     <string name="set_check_apps_result">已查 %1$d 款 · 发现 %2$d 个更新</string>
+    <string name="set_check_apps_failed">已查 %1$d 款 · 全部失败（网络不通）</string>
     <!-- 目录同步：数据来自 updates release，与 App 自身更新是两条独立的链路 -->
     <string name="set_catalog_off">远程目录未配置</string>
     <string name="set_catalog_never">尚未同步 · 按确认键检查</string>

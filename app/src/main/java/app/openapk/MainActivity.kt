@@ -40,6 +40,9 @@ class MainActivity : ComponentActivity() {
             /* 更新索引：先读缓存（立刻能显示「可更新」），首帧后 2.5s 再联网刷新。
                没有配置索引地址时这两个调用都是空操作，不会发任何请求。 */
             LaunchedEffect(Unit) { UpdateIndex.refresh(applicationContext) }
+            /* 镜像候选配置：同样先用本地缓存（Mirror.init 里已读），首帧后联网刷新一次。
+               没配置地址时是空操作。 */
+            LaunchedEffect(Unit) { Mirror.refreshConfig() }
             /* 多语言简介：同样是「先读缓存，首帧后联网」。两条链路互不依赖，
                简介拉不到不影响版本检测，也不会让详情页空着。 */
             LaunchedEffect(Unit) { Summaries.refresh() }

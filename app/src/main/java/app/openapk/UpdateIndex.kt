@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -42,6 +43,12 @@ object UpdateIndex {
     var self by mutableStateOf<SelfRelease?>(null)
         private set
 
+    /** 服务端索引的原始条目（不含直查合并）；[latest] = 它叠加 [direct] 的结果 */
+    private var serverLatest: Map<String, Latest> = emptyMap()
+
+    /** 直查补上的条目：服务端索引滞后时顶上来，落盘 direct.json，跨重启/索引刷新保留 */
+    private var direct: Map<String, Latest> = emptyMap()
+
     /** 每次同步成功 +1。UI 的 remember 以它为 key，索引到了自动重算「可更新」 */
     var epoch by mutableIntStateOf(0)
         private set
@@ -61,6 +68,7 @@ object UpdateIndex {
 
     fun init(ctx: Context) {
         dir = File(ctx.filesDir, "updates").apply { mkdirs() }
+        direct = runCatching { parseDirect(File(dir, "direct.json")) }.getOrDefault(emptyMap())
     }
 
     private val dataFile get() = File(dir, "updates.json")
@@ -80,9 +88,81 @@ object UpdateIndex {
     }
 
     private fun apply(p: Parsed) {
-        latest = p.apps
+        serverLatest = p.apps
+        latest = overlay(serverLatest)
         self = p.self
         epoch++
+    }
+
+    /** 把直查补上的条目叠到服务端索引上：同一 id 服务端已追平/更新则听服务端的（带 pkg/ver/code） */
+    private fun overlay(server: Map<String, Latest>): Map<String, Latest> {
+        if (direct.isEmpty()) return server
+        val out = HashMap(server)
+        for ((id, l) in direct) {
+            val s = server[id]
+            if (s != null && (s.tag == l.tag || newer(s.tag, l.tag))) continue
+            out[id] = l
+        }
+        return out
+    }
+
+    /** 读直查落盘条目；格式与服务端 apps 段相近，字段缺省按直查的粗元数据兜底 */
+    private fun parseDirect(f: File): Map<String, Latest> {
+        if (!f.isFile) return emptyMap()
+        val root = JSONObject(f.readText())
+        val out = HashMap<String, Latest>()
+        val keys = root.keys()
+        while (keys.hasNext()) {
+            val id = keys.next()
+            val o = root.optJSONObject(id) ?: continue
+            val tag = o.optString("tag").trim()
+            if (tag.isEmpty()) continue
+            val arr = o.optJSONArray("apks")
+            val apks = buildList {
+                if (arr != null) for (i in 0 until arr.length()) {
+                    val a = arr.optJSONObject(i) ?: continue
+                    val u = a.optString("url")
+                    if (u.isBlank()) continue
+                    add(
+                        Apk(
+                            name = a.optString("name"),
+                            abi = a.optString("abi"),
+                            url = u,
+                            size = a.optLong("size"),
+                            pkg = a.optString("pkg").takeIf { it.isNotBlank() },
+                            ver = a.optString("ver").takeIf { it.isNotBlank() },
+                            code = a.optLong("code"),
+                            sdk = a.optInt("sdk", 0),
+                            maxSdk = a.optInt("maxSdk", 0),
+                            sizeExact = a.optBoolean("sizeExact", false),
+                        )
+                    )
+                }
+            }
+            if (apks.isNotEmpty()) out[id] = Latest(tag, o.optString("date"), apks)
+        }
+        return out
+    }
+
+    @Synchronized
+    private fun saveDirect() {
+        runCatching {
+            val root = JSONObject()
+            for ((id, l) in direct) {
+                val arr = JSONArray()
+                for (a in l.apks) {
+                    val o = JSONObject()
+                        .put("name", a.name).put("abi", a.abi).put("url", a.url)
+                        .put("size", a.size).put("code", a.code)
+                        .put("sdk", a.sdk).put("maxSdk", a.maxSdk).put("sizeExact", a.sizeExact)
+                    a.pkg?.let { o.put("pkg", it) }
+                    a.ver?.let { o.put("ver", it) }
+                    arr.put(o)
+                }
+                root.put(id, JSONObject().put("tag", l.tag).put("date", l.date).put("apks", arr))
+            }
+            File(dir, "direct.json").writeText(root.toString())
+        }
     }
 
     /**
@@ -334,7 +414,10 @@ object UpdateIndex {
         if (tag.isBlank() || apks.isEmpty()) return false
         val cur = latest[id]
         if (cur != null && !newer(tag, cur.tag)) return false
-        latest = latest + (id to Latest(tag, date, apks))
+        val entry = Latest(tag, date, apks)
+        direct = direct + (id to entry)
+        saveDirect()
+        latest = latest + (id to entry)
         epoch++
         return true
     }

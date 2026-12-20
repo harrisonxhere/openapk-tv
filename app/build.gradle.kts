@@ -12,6 +12,10 @@ val keystore = rootProject.file("keystore.properties").takeIf { it.exists() }?.l
 /* 更新索引地址：gradle.properties 里配，留空表示不启用（App 不会发起任何请求）。
    放构建期而不是写死在代码里，是为了换 GitHub / Cloudflare 托管时只改一行配置。 */
 val updateIndexUrl = (project.findProperty("openapk.updateIndexUrl") as String?)?.trim().orEmpty()
+/* 镜像候选配置地址（mirrors.json）。留空＝功能关闭，Mirror.kt 只用内置硬编码候选表。
+   托管在本项目自己域名下（openapk-web 的 /mirrors.json），不走 GitHub —— 这份名单本来
+   就是给连不上 GitHub 时用的后备，配置本身不能依赖它要绕过的那条路。 */
+val mirrorsUrl = (project.findProperty("openapk.mirrorsUrl") as String?)?.trim().orEmpty()
 /* 多语言简介快照：与更新索引分开配置，留空就整体关闭（详情页退回 note/desc） */
 val summaryIndexUrl = (project.findProperty("openapk.summaryIndexUrl") as String?)?.trim().orEmpty()
 /* 远程目录（catalog.json.gz）。留空 = 关闭，App 只用 APK 内置目录。 */
@@ -43,9 +47,10 @@ android {
         /* 版本号：versionName 按 semver 走，versionCode 每次发版 +1。
            **versionCode 必须 ≥ 21**：12-02 那两版 `app.openapk` 用过 19 / 20，有设备装过，
            从 1 起算会被系统判成降级而装不上。versionCode 只增不减。 */
-        versionCode = 36
-        versionName = "1.1.15"
+        versionCode = 37
+        versionName = "1.1.16"
         buildConfigField("String", "UPDATE_INDEX_URL", "\"$updateIndexUrl\"")
+        buildConfigField("String", "MIRRORS_URL", "\"$mirrorsUrl\"")
         buildConfigField("String", "SUMMARY_INDEX_URL", "\"$summaryIndexUrl\"")
         buildConfigField("String", "CATALOG_INDEX_URL", "\"$catalogIndexUrl\"")
         buildConfigField("String", "CATALOG_PUBKEY", "\"$catalogPubKey\"")

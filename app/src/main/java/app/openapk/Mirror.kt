@@ -8,10 +8,19 @@ import android.util.Log
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * 下载链路的选择：封面图（raw.githubusercontent.com）与安装包（github.com/…/releases），
@@ -52,8 +61,11 @@ object Mirror {
      *  走 Cloudflare 自有域名，不依赖公共代理的运营状态；转发 Range / gzip 原样字节，
      *  已实测 APK 206 分片与 catalog.json.gz 验签均正常。
      *  **2026-12-19 用户定：固定放候选末尾当兜底**——公共镜像都不行了才轮到我们，
-     *  哪怕下载成功也不按评分前移（自建 relay 有 Workers 免费额度，省着用）。 */
-    private const val RELAY = "https://openapktv.com/gh/"
+     *  哪怕下载成功也不按评分前移（自建 relay 有 Workers 免费额度，省着用）。
+     *  **2026-12-20 用户定：可被远程配置覆盖**——见 [MirrorConfig]，万一这个域名将来要换
+     *  （被墙/被滥用封锁/迁移），不用发版就能切，默认值仍是这个硬编码地址。 */
+    private const val RELAY_DEFAULT = "https://openapktv.com/gh/"
+    private var RELAY = RELAY_DEFAULT
 
     /** 镜像站点。**顺序不再是死的**：每次下载后按实测速度×成功率重排（见 [score]），
      *  连续失败的源进冷却（见 [cooling]）。下面的静态顺序只是**冷启动无数据**时的初始排位。
@@ -81,16 +93,42 @@ object Mirror {
      *  但一旦看门狗判定假 Range，不能在同源退回单流（那会卡满 60 s）。所以
      *  `Installer.download` 在分片失败时**直接换下一个源**，不在同源重试单流。
      *
-     *  注意：公共反代没有 SLA，今天的排序下周可能就反了。新增站点追加在末尾即可，
-     *  但加之前先按上表那样实测「分片 + 整包」两项，只测小文件容易被缓存骗。
+     *  2026-12-20 第二轮批量实测（68 个候选先筛 raw+64KB Range，存活者再测 2MB 处 4×512KB
+     *  Range 两轮 + raw/前 64KB SHA-256 交叉核对；直连 KB/s）：
+     *  | 源 | 4 路两轮 | | 源 | 4 路两轮 |
+     *  | gh.inkchills.cn | 270 / 372 | | xsadwsd.kdns.fr | 269 / 255 |
+     *  | git.669966.xyz | 245 / 335 | | jiashu.1win.eu.org | 260 / 283 |
+     *  | gh.catmak.name | 240 / 365 | | cdn.gh-proxy.org | 229 / 240 |
+     *  | gh.3w.pm | 245 / 313 | | cdn.akaere.online | 274 / 301（HEAD 无 Content-Length）|
+     *  | gh-proxy.org（原有） | 159 / 165 |
+     *  raw 图标与 jsDelivr 参考字节一致；新的 7 个全部收进下表，静态顺序按实测从快到慢。
+     *  当天不可用/过慢未收：ghfast.top（DNS 失败/502）、ghfile.geekertao.top、cors.isteed.cc、
+     *  gh.felicity.ac.cn、down.mxw.xx.kg、gitproxy.mrhjx.cn、gh.idayer.com（429）、
+     *  ghproxy.net、gh.llkk.cc、raw.githack.com、ghproxy.com（超时）、gh.monlor.com（复测断流）、
+     *  github.tbap.top（94 KB/s 且不完整）、gh.dpik.top（142–153 KB/s）、tvv.tw（73–85 KB/s）。
+     *  另 gh.ddlc.top（429）与 ghproxy.imciel.com（APK 403）这两天已不可用，降到最后保留观察。
+     *
+     *  注意：公共反代没有 SLA，今天的排序下周可能就反了。新增站点加之前先按上表那样
+     *  实测「分片 + 整包 + 哈希」三项，只测小文件容易被缓存骗。
      *  动态排序会自己把快的顶上来，静态顺序只需保证冷启动第一枪别打太偏。 */
-    private val proxies = listOf(
+    /** **2026-12-20 用户定：可被远程配置覆盖**——见 [MirrorConfig.apply]。远程拉取失败或
+     *  未联网时，这份硬编码列表就是唯一来源，所以永远保留、永远不清空。 */
+    private val defaultProxies = listOf(
+        "https://gh.inkchills.cn/",
+        "https://git.669966.xyz/",
+        "https://gh.catmak.name/",
+        "https://xsadwsd.kdns.fr/",
+        "https://jiashu.1win.eu.org/",
+        "https://gh.3w.pm/",
+        "https://cdn.gh-proxy.org/",
         "https://gh-proxy.org/",
+        "https://cdn.akaere.online/",
+        "https://gh-proxy.com/",
         "https://gh.ddlc.top/",
         "https://ghproxy.imciel.com/",
-        "https://gh-proxy.com/",
-        RELAY,
+        RELAY_DEFAULT,
     )
+    private var proxies = defaultProxies
 
     private fun githubHosted(url: String) = url.startsWith(GITHUB) || url.startsWith(RAW) || url.startsWith(MEDIA)
 
@@ -110,11 +148,15 @@ object Mirror {
 
     fun systemIsSimplifiedChinese(): Boolean = isSimplifiedChinese(systemLocale())
 
-    /** 当前是否真的在走镜像。自动档要看系统语言，另外两档就是用户钉死的结果 */
+    /**
+     * 当前是否真的在走镜像。手动两档是用户钉死的结果；自动档 2026-12-20 起不再按系统语言猜，
+     * 而是复用图片的直连探测结果（[probeFresh]）：DNS/TCP 到 raw 通就是直连，不通才走镜像。
+     * 探测还没跑完时（冷启动头几秒）按语言兜底一次，探测落地后自动切到实测口径。
+     */
     fun usingMirror(): Boolean = when (Prefs.source) {
         Prefs.SOURCE_GITHUB -> false
         Prefs.SOURCE_MIRROR -> true
-        else -> systemIsSimplifiedChinese()
+        else -> probeFresh()?.not() ?: systemIsSimplifiedChinese()
     }
 
     /** 候选顺序：mirrors first (when in use), original URL last.
@@ -122,10 +164,40 @@ object Mirror {
      *  顺序按 [score] 动态排：实测速度 × 成功率。公共反代的速度今天和下周能差一个数量级，
      *  每次都从静态第一名重试等于让用户白等一轮超时。每次下载结束把速度/成败写进统计，
      *  下次直接把快的源顶到前面 —— 不需要人工干预，也不用发版改静态顺序。
-     *  连续失败的源进 [cooling] 冷却，避免死磕已经挂掉的镜像。 */
-    fun candidates(url: String): List<String> =
-        if (!githubHosted(url) || !usingMirror()) listOf(url)
-        else ordered().map { it + url } + url
+     *  连续失败的源进 [cooling] 冷却，避免死磕已经挂掉的镜像。
+     *
+     *  2026-12-20：自动档改按实测直连（[usingMirror]），不再按系统语言猜网络位置。
+     *  **2026-12-20 修正**：自动档直连不通时必须能回退镜像 —— 探测端点只是
+     *  `raw.githubusercontent.com`（图片），而 APK 走 `github.com/.../releases`；
+     *  常见「raw 通、github.com 被墙/超时」的网络里，只给原链一个候选会让下载
+     *  在 8 s 连接超时后直接失败（模拟器实测 Animeko：`candidates=1 first=github.com`）。
+     *  现在自动档顺序 = 原链 → ordered() 全部镜像 → RELAY → 原链最后（实际已试过，
+     *  只为保持结构一致）；「直连」档仍钉死只给原链（用户明确选的）。 */
+    fun candidates(url: String): List<String> {
+        if (!githubHosted(url)) return listOf(url)
+        val mirror = usingMirror()
+        val out = when {
+            mirror -> ordered().map { it + url } + url
+            Prefs.source == Prefs.SOURCE_GITHUB -> listOf(url)
+            else -> listOf(url) + ordered().map { it + url }
+        }
+        if (BuildConfig.DEBUG && githubHosted(url)) {
+            Log.i(TAG, "download route mirror=$mirror probe=${probeFresh()} lang=${systemIsSimplifiedChinese()} " +
+                "candidates=${out.size} first=${out.first().take(60)}")
+        }
+        return out
+    }
+
+    /**
+     * 直查（[DirectCheck] 的网页端点）专用候选：当前档位/探测只决定**优先顺序**，失败后仍回退
+     * 全部镜像（含自建 RELAY）再到原链。直查只发几 KB 请求，失败可承受；
+     * 常见「raw HEAD 探测通、github.com 网页端点却不稳/被拦」的网络需要这层回退。
+     * （2026-12-20 起自动档下载也带回退，直连档仍只给原链；直接复用 [candidates] 的结果即可。）
+     */
+    fun candidatesWithFallback(url: String): List<String> {
+        if (!githubHosted(url)) return listOf(url)
+        return (candidates(url) + ordered().map { it + url } + url).distinct()
+    }
 
     /* ---------------- 线路统计 / 评分 / 冷却 ---------------- */
 
@@ -180,11 +252,18 @@ object Mirror {
     @Volatile private var appCtx: Context? = null
     @Volatile private var stats: Map<String, Stat> = emptyMap()
     @Volatile private var loggedOrder = false
+    private val probeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** 在 Application/Activity 启动时调一次，之后 [candidates] 就能读到统计值 */
     fun init(ctx: Context) {
         val c = ctx.applicationContext
         appCtx = c
+        /* 远程镜像配置：先读本地缓存（离线也能用上次拉到的列表），联网刷新见 [refresh]。
+           必须在下面解析 stats 之前调用，stats 的 key 校验要用当前 proxies 列表。 */
+        MirrorConfig.loadCache(c)
+        /* 2026-12-20：下载也按实测直连判线路，启动时预热一次探测，
+           免得冷启动头几秒下载只能按语言兜底。图片首屏本来也会单飞探测，这里有缓存不会重复打。 */
+        probeScope.launch { directReachable() }
         val raw = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_STATS, "") ?: ""
         stats = raw.split(SEP).mapNotNull { line ->
             val cut = line.indexOf('=')
@@ -200,6 +279,175 @@ object Mirror {
         appCtx?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             ?.edit()?.putString(KEY_STATS, raw)?.apply()
     }
+
+    /**
+     * 远程镜像候选配置：候选域名表从硬编码改为可远程更新的 `mirrors.json`，换一批代理站
+     * 不用再发版。托管在本项目自己的域名下（见 [openapk-web] 的 `workers/app.ts`
+     * `/mirrors.json` 路由），**不托管在 GitHub 上** —— 这份名单本来就是给「GitHub 连不上
+     * 时」用的后备候选，若配置本身也要经 GitHub 才能拉到，就成了鸡生蛋蛋生鸡。
+     *
+     * 请求方式完全照搬 [UpdateIndex] 的节流模型：ETag 条件请求 + 本地文件缓存 + 启动延迟
+     * 联网。区别是这里**不经过 [Mirror.candidates]**（target 本身不是 GitHub 域名，直连
+     * `openapktv.com`，走正常 CDN 路径，不需要走镜像选择）。
+     *
+     * 远程彻底失败或未配置地址时，[proxies]/[RELAY] 保持硬编码默认值，不会变得比没有
+     * 这个功能更差。
+     */
+    private object MirrorConfig {
+        /** 构建期配置的远程地址；留空＝功能关闭，不发任何请求（和 [UpdateIndex] 同款开关）。 */
+        private val url: String get() = BuildConfig.MIRRORS_URL.trim()
+        private val enabled: Boolean get() = url.isNotEmpty()
+
+        /** 候选数量上限：防止被污染的配置塞进几百个域名，让每次下载都要走一轮超时。 */
+        private const val MAX_PROXIES = 24
+
+        private lateinit var file: java.io.File
+        private lateinit var etagFile: java.io.File
+        private val lock = Mutex()
+
+        private fun initFiles(ctx: Context) {
+            val dir = java.io.File(ctx.filesDir, "mirror-config").apply { mkdirs() }
+            file = java.io.File(dir, "mirrors.json")
+            etagFile = java.io.File(dir, "etag")
+        }
+
+        /** 冷启动读本地缓存，不联网。格式校验不通过（被污染/损坏）就当没有缓存，保持默认值。 */
+        fun loadCache(ctx: Context) {
+            initFiles(ctx)
+            if (!file.isFile) return
+            runCatching { apply(file.readText()) }
+        }
+
+        /** 首帧之后联网拉取一次；失败静默，下次启动再试（和 [UpdateIndex.refresh] 同一节奏）。 */
+        suspend fun refresh(delayMs: Long = 4_000) {
+            if (!enabled) return
+            delay(delayMs)
+            withContext(Dispatchers.IO) { runCatching { sync() }.onFailure { } }
+        }
+
+        private suspend fun sync() = lock.withLock {
+            val etag = runCatching { etagFile.readText().trim() }.getOrNull().orEmpty()
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 12_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "OpenAPK/${BuildConfig.VERSION_NAME} (Android TV)")
+                if (etag.isNotEmpty()) setRequestProperty("If-None-Match", etag)
+            }
+            try {
+                if (conn.responseCode == HttpURLConnection.HTTP_NOT_MODIFIED) return@withLock
+                if (conn.responseCode !in 200..299) return@withLock
+                val text = conn.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }
+                apply(text)
+                file.writeText(text)
+                conn.getHeaderField("ETag")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?.let { etagFile.writeText(it) }
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+        /** 校验 + 落地：域名格式必须是 `https://` 开头、`/` 结尾（和 [proxies] 里手填的格式一致），
+         *  数量超限截断，空列表视为无效（不能让一次坏响应把候选表清空）。
+         *  RELAY 字段可选；缺省时保留当前值（默认是硬编码地址），不因为远程配置没带这个字段就清空。 */
+        private fun apply(text: String) {
+            val root = JSONObject(text)
+            val arr = root.optJSONArray("proxies") ?: JSONArray()
+            val list = buildList {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.startsWith("https://") && v.endsWith("/")) add(v)
+                    if (size >= MAX_PROXIES) break
+                }
+            }
+            val relay = root.optString("relay").trim().takeIf { it.startsWith("https://") && it.endsWith("/") }
+            if (list.isEmpty()) return   // 格式不对/空名单：不采用，保留原值
+            relay?.let { RELAY = it }
+            // relay 必须在候选表里兜底；远程没单独给 relay 字段时沿用当前 RELAY（可能还是默认值）
+            proxies = if (list.contains(RELAY)) list else list + RELAY
+        }
+    }
+
+    /** 供 [MainActivity] 在首帧之后调用：联网刷新镜像候选配置。 */
+    suspend fun refreshConfig() = MirrorConfig.refresh()
+
+    /* ---------------- 下载前并行探测（TTFB 选路）---------------- */
+
+    /** 只探前 N 个候选：候选池可能有十几个，全探一遍的开销会超过它要节省的时间；
+     *  前面几名已经是历史评分 / 静态顺序排过一轮的，真正值得「现在哪个更快」这个问题的
+     *  也就是这几个。 */
+    private const val PROBE_REORDER_TOP_N = 6
+
+    /** 单个探针的连接超时：比正式下载的 8 s 短很多——这只是比大小，不是真的要连上去
+     *  传数据，很慢的源早点判负即可，别让一个烂源拖累整体探测耗时。 */
+    private const val PROBE_REORDER_TIMEOUT_MS = 3_000
+
+    /** 整轮探测的硬上限：所有探针都挂了/都很慢时，不能让「选路」本身比「不选路」还慢。
+     *  并行发出，等的是最慢那个探针，而不是总和，所以这个值略大于单探针超时即可。 */
+    private const val PROBE_REORDER_BUDGET_MS = 3_500L
+
+    /**
+     * 下载前对候选池做一次并行 TTFB（首字节时间）探测，按「现在谁握手最快」重排前
+     * [PROBE_REORDER_TOP_N] 名，其余候选顺序不变地接在后面。
+     *
+     * 和 [ordered] 的历史评分是两层不同的信号，互不冲突：评分回答的是「这个源通常表现
+     * 如何」（分钟到天级别的统计），这里回答的是「这一刻它握手快不快」（当次连接的实况）。
+     * 评分决定进入探测范围的候选是谁，探测只决定这几个候选**这一次**的先后。
+     *
+     * 探测失败是正常情况（候选本来就有一堆会超时的公共代理），只影响排序质量，不影响
+     * 正确性——即使全部探测失败，也原样返回输入顺序，后面 `fetchApk` 的候选轮询逻辑
+     * 完全不知道、也不需要知道这一步发生过。
+     *
+     * 只用一个原链（githubHosted 判断为真的 URL）就不探测，直接原样返回——没有「选」
+     * 的必要。
+     *
+     * 注意：[probeTtfbMs] 内部是同步阻塞的 `HttpURLConnection` 调用，`withTimeout` 到期后
+     * 只会让这个函数本身提前返回、不再等那些慢探针——被取消的探针协程背后的线程仍会
+     * 阻塞到自己的 connect/read 超时（最多 [PROBE_REORDER_TIMEOUT_MS]）才真正释放，
+     * 不会内存泄漏或无限挂起，只是会在后台再占用线程池几百毫秒，属于可接受的代价。
+     */
+    suspend fun probeReorder(candidates: List<String>): List<String> {
+        if (candidates.size <= 1) return candidates
+        val head = candidates.take(PROBE_REORDER_TOP_N)
+        val tail = candidates.drop(PROBE_REORDER_TOP_N)
+        val ranked = withContext(Dispatchers.IO) {
+            runCatching {
+                withTimeout(PROBE_REORDER_BUDGET_MS) {
+                    head.map { c -> async { c to probeTtfbMs(c) } }.awaitAll()
+                }
+            }.getOrNull()
+        } ?: return candidates   // 整轮超预算或其他异常：别折腾，原样返回
+        // null（探测失败/超时）排最后，但保持原有相对顺序——不能让「测不出来」等价于「最快」
+        val reordered = ranked
+            .sortedBy { it.second ?: Long.MAX_VALUE }
+            .map { it.first }
+        if (BuildConfig.DEBUG) Log.i(
+            TAG, "probe reorder: " + ranked.joinToString(" | ") {
+                "${hostOfQuiet(it.first)}=${it.second?.let { ms -> "${ms}ms" } ?: "x"}"
+            },
+        )
+        return reordered + tail
+    }
+
+    private fun hostOfQuiet(url: String): String = runCatching { java.net.URI(url).host ?: url }.getOrDefault(url)
+
+    /** 单个候选的 TTFB：HEAD 请求，只测连接到收到响应头的耗时，不读响应体、不关心内容。
+     *  失败/超时统一返回 null，调用方把 null 排到最后，不抛异常打断其他探针。 */
+    private fun probeTtfbMs(url: String): Long? = runCatching {
+        val t0 = System.currentTimeMillis()
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "HEAD"
+            connectTimeout = PROBE_REORDER_TIMEOUT_MS
+            readTimeout = PROBE_REORDER_TIMEOUT_MS
+            setRequestProperty("User-Agent", "OpenAPK/${BuildConfig.VERSION_NAME} (Android TV)")
+        }
+        try {
+            val code = conn.responseCode   // 触发实际请求；到这里响应头已经收到
+            if (code in 200..299 || code == 206) System.currentTimeMillis() - t0 else null
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
 
     /** 按 score 降序排；无数据（-1）保持静态顺序；冷却中的源提到最后但不清空。
      *  **RELAY（我们自己的 /gh）永远固定最后兜底**：不参与评分排序、成功也不前移，
@@ -289,6 +537,16 @@ object Mirror {
             "${caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true}"
     }.getOrDefault("")
 
+    /**
+     * 同步读取直连探测结果，供 [usingMirror] 在同步上下文里用。
+     * 探测没跑完 / 缓存过期 / 换了网络都返回 null，调用方按语言兜底。
+     */
+    private fun probeFresh(): Boolean? {
+        val ok = probeOk ?: return null
+        val now = System.currentTimeMillis()
+        return if (netKey() == probeNet && now - probeAt < PROBE_TTL_MS) ok else null
+    }
+
     /** 直连 raw 探测：单飞（首屏并发几十张图只测一次），结果缓存 30 分钟，换网络立即失效。 */
     private suspend fun directReachable(): Boolean = withContext(Dispatchers.IO) {
         val key = netKey()
@@ -309,7 +567,7 @@ object Mirror {
             probeOk = ok
             probeAt = System.currentTimeMillis()
             probeNet = key
-            Log.i(TAG, "image direct probe=$ok net=$key")
+            Log.i(TAG, "direct probe=$ok net=$key (images + downloads)")
             ok
         }
     }

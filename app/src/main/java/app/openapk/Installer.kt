@@ -406,6 +406,12 @@ object Installer {
             val part = File(file.path + ".part")
             val meta = File(part.path + ".meta")
             var lastFailure: String? = null
+            /* 体积是近似值（HEAD 全失败才会到这里）：不能拿残留 .part 的长度当续传偏移
+               （分片残留是预分配到全长的），清掉上次断点从头下，避免误拼/416。 */
+            if (!exact) {
+                part.delete()
+                meta.delete()
+            }
             /* 有没有候选是「分片走不通」的。全部试完后要拿一个源做纯单流兜底 ——
                如果整个网络环境都不认 Range（某些代理会把 206 改成 200），
                分片这条路一条也走不通，但不能因此让用户下不了包。 */
@@ -414,14 +420,20 @@ object Installer {
             // never be handed to the next candidate (or to PackageInstaller) —
             // but a half-downloaded .part is kept across candidates/retries so a
             // flaky TV network can resume instead of starting over every time.
-            val candidates = Mirror.candidates(apk.url)
+            // 2026-12-20：历史评分排出的顺序是「平均经验」，不是「此刻路况」。真正开始分片
+            // 分片下载前，并行探一圈候选池前几名的 TTFB（首字节时间），谁现在握手快就排谁
+            // 在前面——比挨个顺序试、超时了才知道换源快得多。探测失败不影响正确性，只影响顺序。
+            val candidates = Mirror.probeReorder(Mirror.candidates(apk.url))
             if (BuildConfig.DEBUG) Log.i(
                 TAG, "candidates=${candidates.size} first=${hostOf(candidates.first())} " +
                     "all=" + candidates.joinToString(" → ", transform = ::hostOf),
             )
             /* 已经下到多少字节。**不能用 .part 的长度**：分片下载会把文件预分配到全长，
-               长度从第一秒起就等于总大小。只能记进度回调里的值。 */
+               长度从第一秒起就等于总大小。只能记进度回调里的值。
+               有上次失败留下的断点时从这里接着算：否则已下字节会被算进第一个候选的速度评分，
+               「快下完同源重试」的 70% 判定也会按 0 起算。 */
             val got = java.util.concurrent.atomic.AtomicLong(0)
+            if (exact) Plan.read(meta, size)?.let { got.set(it.totalDone()) }
             for ((i, candidate) in candidates.withIndex()) {
                 token.check()
                 val next = candidates.getOrNull(i + 1)
@@ -459,12 +471,20 @@ object Installer {
                         /* 这个源的分片走不通。**不在同源退回单流**：gh.ddlc.top / ghproxy.imciel.com
                           这类源分片能跑 3–5 MB/s、普通 GET 却会卡满 60 s（2026-12-03 实测），
                           硬退单流等于把 6 秒的看门狗换成 60 秒的读超时。直接换下一个候选：
-                          快源留给分片，全场景源（gh-proxy.org）留给单流。 */
+                          快源留给分片，全场景源（gh-proxy.org）留给单流。
+                          **不清 .part/.meta**：断点是上一个源已经下到的字节，换一个支持 Range
+                          的源可以从断点接着下，不必从头再来（见 DECISIONS §140）。 */
                         token.check()   /* 断连后的异常别被当成「这个源不行」再换源 */
                         sawRangeUnsupported = true
                         Mirror.recordFail(candidate)
-                        part.delete()
-                        meta.delete()
+                        lastFailure = e.message
+                        if (next != null) toastSwitch(candidate, next)
+                        break
+                    } catch (e: SourceHttpError) {
+                        /* 429 / 403 / 5xx：这个源此刻不可用。不是用户取消，也不说明「Range
+                           走不通」（不置 sawRangeUnsupported）；同样保留断点换下一个源。 */
+                        token.check()
+                        Mirror.recordFail(candidate)
                         lastFailure = e.message
                         if (next != null) toastSwitch(candidate, next)
                         break
@@ -475,8 +495,7 @@ object Installer {
                         token.check()
                         lastFailure = e.message
                         /* 快下完时别急着换源：公共镜像经常在最后几片断流，而 .part/.meta
-                           都还在，重试同一个源是从断点接着下；换源则要从头再来一遍
-                           （不同镜像的 Range 可能不认，还得清空重下）。 */
+                           都还在，重试同一个源是从断点接着下；换源也接着下（§140）。 */
                         val ratio = if (size > 0) got.get().toDouble() / size else 0.0
                         if (ratio >= RESUME_RETRY_RATIO && attempt < RESUME_RETRIES) {
                             attempt++
@@ -491,12 +510,17 @@ object Installer {
                     }
                 }
             }
-            /* 所有候选都撑不起分片：拿首选源走一次纯单流（不带 Range，不会再触发看门狗）。
-               这条路慢，但能保证「网络再怪也能装上一个包」。 */
-            if (sawRangeUnsupported && candidates.isNotEmpty()) {
+            /* 所有候选都撑不起分片、而且**一个字节都没下到**：拿首选源走一次纯单流
+               （不带 Range，不会再触发看门狗）。路的初衷是「整个网络都不认 Range」，
+               这种情况分片进度必然是 0。已有分片断点时绝不能走单流：fetchSingle 会把预分配的
+               .part 删掉重写，断点就白留了 —— 保留断点让下次点击续传（§144）。 */
+            if (sawRangeUnsupported && candidates.isNotEmpty() && got.get() <= 0) {
                 token.check()
                 try {
-                    fetchSingle(candidates.first(), part, size, token, progress)
+                    fetchSingle(candidates.first(), part, size, token) { d, t ->
+                        got.set(d)
+                        progress(d, t)
+                    }
                     token.check()
                     if (part.renameTo(file)) {
                         /* 单流兜底成功：速度记 0（单流本就慢，不该靠它把 score 顶高），
@@ -512,8 +536,13 @@ object Installer {
                     lastFailure = e.message
                 }
             }
-            part.delete()
-            meta.delete()
+            /* 全部候选都试完仍失败：**保留 .part/.meta 断点**，用户再点安装/更新时从断点续下
+               （见 DECISIONS §144）。完全零进展时没有可续的东西，空文件/全零计划反而白占缓存，
+               才清掉。用户想主动丢弃断点可在设置里「清理缓存」。 */
+            if (got.get() <= 0) {
+                part.delete()
+                meta.delete()
+            }
             throw IOException(lastFailure ?: str(R.string.err_download_all))
         }
     }
@@ -649,6 +678,10 @@ object Installer {
     /** 镜像不认 Range（回了 200 而不是 206）。内部信号，不展示给用户。 */
     private class RangeUnsupported : IOException("range not supported")
 
+    /** 镜像返回非 2xx/非 206（403 / 429 / 5xx 等）：这个源此刻不可用。
+     *  与 [RangeUnsupported] 分开，避免把 HTTP 错误当成「整条分片路不通」触发单流兜底。 */
+    private class SourceHttpError(message: String) : IOException(message)
+
     private fun open(url: String, range: String?): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
@@ -685,15 +718,10 @@ object Installer {
                 /* 取消也是半截文件：留着 .part/.meta，下次点安装还能接着下。
                    但不要在这里写 Plan —— 上面 runParallel 的 finally 已写过实时进度。 */
                 throw e
-            } catch (e: RangeUnsupported) {
-                /* 这个源的分片走不通。`.part` 已经被预分配到完整大小，单流那条路不能
-                   再按文件长度续传（会以为已经下完），只能清掉。
-                   **抛给外层换源**，不在同源硬退单流 —— 详见 [download] 里的说明。 */
-                part.delete()
-                meta.delete()
-                throw e
             } catch (e: Exception) {
-                /* 只下了一半：把每片进度写进 meta，下一个候选 / 下一次点击接着下 */
+                /* 只下了一半（含这个源不认 Range / 返回 429）：把每片进度写进 meta，
+                   下一个候选 / 下一次点击接着下。**不删 .part/.meta** —— 断点是已下到的
+                   字节，换源只换传输路径（见 DECISIONS §140）。 */
                 Plan.write(meta, plan)
                 throw e
             }
@@ -757,6 +785,9 @@ object Installer {
     private const val BOOST_MIN_REMAIN = 8L * 1024 * 1024
     /** 单片连续重握这么多次仍零进展，才当作源坏了冒泡换源 */
     private const val RECONNECT_MAX = 20
+    /** 单片单条连接读流超时 / 被 reset / 对端提前关流时：同片重连后仍连续零进展这么多次，
+     *  才放弃这个源；只要有一次前进就清零，不因偶发断流把整个源判死。 */
+    private const val STALL_MAX = 2
 
     /** 分片下载：预分配整文件，[laneCount] 条连接从同一个片队列里抢活干。
      *  任何一条看到非 206 就抛 [RangeUnsupported]，由 [fetchApk] 退回单流。 */
@@ -944,15 +975,24 @@ object Installer {
     /** 一条连接：反复从队列取下一片，取不到就退出。[mine] 记这条连接搬了多少字节。
      *  [conns] 登记在途连接，供看门狗在「假 Range」自愈时强制断开。
      *
-     *  **单片可从断点自愈重连**：healer 发 kick/boost 信号后主动断开连接，
-     *  这里吞掉这一类「计划内断连」，从当前 pos 重新发 Range 接着读，**不冒泡换源**
-     *  ——重启提速的本意就是同一地址重新握手落到更快的节点，换线路反而会把池子搅乱。
-     *  真实网络错误仍照旧冒泡，交给 [fetchApk] 既有的同源重试。 */
+     *  **单片可从断点自愈重连**：三条路都只断这一条连接、从当前 pos 重新发 Range，不清断点：
+     *   - healer 的 kick/boost 信号（提速重握，见 [runParallel]）；
+     *   - 读流超时 / 被 reset / 对端提前关流：单条连接或单个 CDN 节点的事，同片重连即可，
+     *     连续零进展 [STALL_MAX] 次才判源坏；
+     *   - 还没拿到响应头就失败（建连失败 / 等响应超时）：直接判源不可用，快速换下一个源。
+     *  镜像主动回 4xx/5xx 或忽略 Range 回 200 时判源不可用（先断开其余在途连接，别让它们
+     *  各自卡满 30 s 读超时）。 */
     private suspend fun worker(
         lane: Int, url: String, part: File, plan: Plan, queue: AtomicInteger, done: AtomicLong,
         mine: AtomicLong, conns: MutableSet<HttpURLConnection>, token: CancelToken,
         kick: AtomicBoolean, boostGen: AtomicInteger,
     ) = withContext(Dispatchers.IO) {
+        /* 本 lane 判定这个源不可用：先断开同一任务的全部在途连接（别的 lane 的 read 会立刻
+           抛 SocketException），再抛异常让 coroutineScope 收尾。 */
+        fun abort(e: Throwable): Nothing {
+            conns.forEach { runCatching { it.disconnect() } }
+            throw e
+        }
         while (true) {
             token.check()
             val i = queue.getAndIncrement()
@@ -962,16 +1002,26 @@ object Installer {
             if (pos > end) continue
             /* 单片自愈预算：防止信号异常时无限重连；用完才当源坏了冒泡 */
             var selfHealed = 0
+            /* 本片连续零进展的可恢复失败次数（读流超时 / 提前关流）：有前进就清零 */
+            var stalls = 0
             while (pos <= end) {
                 token.check()
-                if (selfHealed >= RECONNECT_MAX) throw IOException(str(R.string.err_download_cut))
+                if (selfHealed >= RECONNECT_MAX) abort(IOException(str(R.string.err_download_cut)))
                 val myGen = boostGen.get()
+                val posBefore = pos
                 var clean = false       // 这一轮把本片剩余部分读完了
-                var selfHeal = false    // 这一轮是被自愈信号打断的（计划内）
+                var selfHeal = false    // 这一轮是被 healer 信号打断的（计划内）
+                var retryable = false   // 这一轮是读流中断 / 对端提前关流，可从 pos 重连
+                var connected = false   // 是否已拿到 206 响应头
                 val conn = open(url, "bytes=$pos-$end")
                 conns.add(conn)
                 try {
-                    if (conn.responseCode != HttpURLConnection.HTTP_PARTIAL) throw RangeUnsupported()
+                    val code = conn.responseCode
+                    if (code == HttpURLConnection.HTTP_OK) throw RangeUnsupported()
+                    if (code != HttpURLConnection.HTTP_PARTIAL) {
+                        throw SourceHttpError(str(R.string.err_download_http, code))
+                    }
+                    connected = true
                     RandomAccessFile(part, "rw").use { raf ->
                         raf.seek(pos)
                         conn.inputStream.use { input ->
@@ -996,18 +1046,29 @@ object Installer {
                         }
                     }
                     clean = pos > end
+                    /* 对端提前关流（没读满本片）：不判死整个源，从 pos 重连接着读 */
+                    if (!clean) retryable = true
                 } catch (e: Cancelled) {
                     throw e
                 } catch (e: RangeUnsupported) {
-                    throw e
+                    abort(e)
+                } catch (e: SourceHttpError) {
+                    abort(e)
                 } catch (e: IOException) {
-                    /* healer 主动 disconnect 会让 read 抛 SocketException。只有代际
-                       确实变了才算自愈，避免把真实网络错误当提速信号吞掉。 */
-                    if (boostGen.get() != myGen) selfHeal = true else throw e
+                    if (boostGen.get() != myGen) {
+                        /* healer 主动 disconnect 的提速信号：吞掉，从断点重连 */
+                        selfHeal = true
+                    } else if (connected) {
+                        /* 已收到 206、读流时超时/被 reset：单条连接的事，同片重连即可 */
+                        retryable = true
+                    } else {
+                        /* 还没拿到响应头（建连失败 / 等响应超时）：这个源不可用，快速换 */
+                        abort(e)
+                    }
                 } finally {
                     conns.remove(conn)
                     /* 读完放回池子复用（省 1 s 握手）；中断/出错才 disconnect。 */
-                    if (!clean) conn.disconnect()
+                    if (!clean) runCatching { conn.disconnect() }
                 }
                 if (clean) break                       // 本片完成，回外层抢下一片
                 if (selfHeal) {
@@ -1015,7 +1076,14 @@ object Installer {
                     delay(150)                         // 缓一下再重握，避免立刻落回同一节点
                     continue                           // 从 pos 断点重连，不冒泡
                 }
-                /* read 返回 0 且非自愈：连接提前结束但没读满 → 真截断，冒泡 */
+                if (retryable) {
+                    if (pos > posBefore) stalls = 0 else stalls++
+                    if (stalls >= STALL_MAX) abort(IOException(str(R.string.err_download_cut)))
+                    selfHealed++
+                    delay(200L * stalls)               // 缓一下再重连，避免立刻打回同一坏节点
+                    continue
+                }
+                /* 既没读完也不是自愈/重试：真截断，冒泡 */
                 throw IOException(str(R.string.err_download_cut))
             }
         }
@@ -1027,6 +1095,10 @@ object Installer {
         token: CancelToken, progress: (Long, Long) -> Unit,
     ) {
         token.check()
+        /* 单流写入会覆盖 .part 开头，和分片计划的 done[] 不再对应：清掉 meta，
+           否则下次会把旧分片进度当成已完成，拼出坏包（Range 预分配的 .part 仍由下面的
+           resumeFrom 判断兜住，长度==expectedSize 时不续传而是从头写）。 */
+        File(part.path + ".meta").delete()
         val resumeFrom = if (part.exists() && part.length() in 1 until expectedSize) part.length() else 0L
         if (resumeFrom == 0L) part.delete()
         val conn = open(url, if (resumeFrom > 0) "bytes=$resumeFrom-" else null)

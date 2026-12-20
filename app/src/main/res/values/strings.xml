@@ -344,6 +344,7 @@ A Bluetooth keyboard works too.</string>
     <string name="set_check_apps">Check installed apps</string>
     <string name="set_check_apps_sub">Ask GitHub directly · catches missed updates</string>
     <string name="set_check_apps_result">Checked %1$d apps · %2$d updates found</string>
+    <string name="set_check_apps_failed">Checked %1$d apps · all failed (network unreachable)</string>
     <!-- 目录同步：数据来自 updates release，与 App 自身更新是两条独立的链路 -->
     <string name="set_catalog_off">Remote catalog not configured</string>
     <string name="set_catalog_never">Not synced yet · Press OK to check</string>

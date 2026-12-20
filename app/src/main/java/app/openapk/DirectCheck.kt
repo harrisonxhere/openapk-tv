@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -61,6 +63,9 @@ object DirectCheck {
     private lateinit var dir: File
     private val cache = ConcurrentHashMap<String, Entry>()
 
+    /** 串行化：自动轮与手动轮不并发；手动点击撞上自动轮时等它结束 */
+    private val gate = Mutex()
+
     fun init(ctx: Context) {
         dir = File(ctx.filesDir, "direct-check").apply { mkdirs() }
         runCatching {
@@ -93,50 +98,61 @@ object DirectCheck {
      * @param force true = 手动点「检查」，忽略 6 小时节流；false = 回前台/进页面的自动轮
      */
     suspend fun run(ctx: Context, apps: List<App>, force: Boolean = false): Result {
-        if (checking) return lastResult ?: Result(0, 0, 0)
-        checking = true
-        val r = withContext(Dispatchers.IO) {
-            val now = System.currentTimeMillis()
-            val todo = apps.mapNotNull { a ->
-                /* skipUpdates：服务端索引明确不跟踪（上游 tag 与 TV 包版本脱节，如 PandaTv
-                   tag v1.2.14 / TV 包 1.2.9），直查拿 tag 当版本会装完仍提示有更新 */
-                if (a.skipUpdates) return@mapNotNull null
-                val repo = a.repo.trim()
-                if (repo.isEmpty() || '/' !in repo) return@mapNotNull null
-                val c = cache[repo.lowercase()]
-                if (!force && c != null && now - c.at < TTL) return@mapNotNull null
-                a to repo
-            }
-                /* 最久没查的先查，保证自动轮每次推进不同的一批，不会永远卡在目录前几项 */
-                .sortedBy { cache[it.second.lowercase()]?.at ?: 0L }
-                .take(MAX_PER_RUN)
-
-            if (todo.isEmpty()) {
-                Result(0, 0, 0)
-            } else {
-                /* 两阶段：并发阶段只做网络读，不碰共享状态；串行阶段统一写缓存和索引。
-                   UpdateIndex.latest 是 mutableStateOf Map，并发写会丢更新；epoch++ 也不是原子。 */
-                val byRepo = todo.associate { (a, repo) -> repo to a }
-                val probes = todo.chunked(CONCURRENCY).flatMap { chunk ->
-                    chunk.map { (a, repo) -> async { probe(a, repo) } }.awaitAll()
-                }
-                var found = 0
-                var failed = 0
-                for (p in probes) {
-                    /* tag 为空 = 网络失败 / 仓库没发过 Release。后者也写缓存，
-                       别每次唤醒都白跑一趟 —— 这两种情况外层都算 failed，UI 不细分。 */
-                    if (p.tag == null) { failed++; continue }
-                    cache[p.repo.lowercase()] = p.tag.let { Entry(now, it) }
-                    val a = byRepo[p.repo] ?: continue
-                    if (p.newApks != null && UpdateIndex.mergeDirect(a.id, p.tag.orEmpty(), p.date, p.newApks)) found++
-                }
-                saveCache()
-                Result(probes.size, found, failed)
-            }
+        /* 串行化：自动轮（进页面 / 回前台）和手动点「应用目录」可能撞上。
+           手动点击时若自动轮还在跑，等它结束后直接用那轮结果 —— 不并发再打一轮，
+           也不把旧结果当新结果返回。 */
+        if (!gate.tryLock()) {
+            gate.withLock { }
+            return lastResult ?: Result(0, 0, 0)
         }
-        lastResult = r
-        checking = false
-        return r
+        checking = true
+        try {
+            val r = withContext(Dispatchers.IO) {
+                val now = System.currentTimeMillis()
+                val eligible = apps.mapNotNull { a ->
+                    /* skipUpdates：服务端索引明确不跟踪（上游 tag 与 TV 包版本脱节，如 PandaTv
+                       tag v1.2.14 / TV 包 1.2.9），直查拿 tag 当版本会装完仍提示有更新 */
+                    if (a.skipUpdates) return@mapNotNull null
+                    val repo = a.repo.trim()
+                    if (repo.isEmpty() || '/' !in repo) return@mapNotNull null
+                    val c = cache[repo.lowercase()]
+                    if (!force && c != null && now - c.at < TTL) return@mapNotNull null
+                    a to repo
+                }
+                    /* 最久没查的先查，保证自动轮每次推进不同的一批，不会永远卡在目录前几项 */
+                    .sortedBy { cache[it.second.lowercase()]?.at ?: 0L }
+                /* 自动轮每批最多 20 个（省请求）；手动同步要覆盖全部已装应用 */
+                val todo = if (force) eligible else eligible.take(MAX_PER_RUN)
+
+                if (todo.isEmpty()) {
+                    Result(0, 0, 0)
+                } else {
+                    /* 两阶段：并发阶段只做网络读，不碰共享状态；串行阶段统一写缓存和索引。
+                       UpdateIndex.latest 是 mutableStateOf Map，并发写会丢更新；epoch++ 也不是原子。 */
+                    val byRepo = todo.associate { (a, repo) -> repo to a }
+                    val probes = todo.chunked(CONCURRENCY).flatMap { chunk ->
+                        chunk.map { (a, repo) -> async { probe(a, repo) } }.awaitAll()
+                    }
+                    var found = 0
+                    var failed = 0
+                    for (p in probes) {
+                        /* tag 为空 = 网络失败 / 仓库没发过 Release。后者也写缓存，
+                           别每次唤醒都白跑一趟 —— 这两种情况外层都算 failed，UI 按网络失败提示。 */
+                        if (p.tag == null) { failed++; continue }
+                        cache[p.repo.lowercase()] = p.tag.let { Entry(now, it) }
+                        val a = byRepo[p.repo] ?: continue
+                        if (p.newApks != null && UpdateIndex.mergeDirect(a.id, p.tag.orEmpty(), p.date, p.newApks)) found++
+                    }
+                    saveCache()
+                    Result(probes.size, found, failed)
+                }
+            }
+            lastResult = r
+            return r
+        } finally {
+            checking = false
+            gate.unlock()
+        }
     }
 
     /**
@@ -238,7 +254,7 @@ object DirectCheck {
     /** GET /releases/latest 的 302 Location，拆出末尾 tag。不走 API，不吃 60 次/小时额度。 */
     private fun latestTag(repo: String): String? {
         val target = "$GITHUB/$repo/releases/latest"
-        for (candidate in Mirror.candidates(target)) {
+        for (candidate in Mirror.candidatesWithFallback(target)) {
             val conn = (URL(candidate).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8_000
                 readTimeout = 12_000
@@ -424,7 +440,7 @@ object DirectCheck {
 
     /** 走镜像候选取一段 HTML；全部失败返回 null */
     private fun fetchHtml(target: String): String? {
-        for (candidate in Mirror.candidates(target)) {
+        for (candidate in Mirror.candidatesWithFallback(target)) {
             val conn = (URL(candidate).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8_000
                 readTimeout = 12_000

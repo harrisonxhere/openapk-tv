@@ -62,7 +62,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
@@ -332,6 +335,52 @@ fun T(
 ) {
     BasicText(
         text, modifier,
+        style = TextStyle(
+            fontFamily = Geist, fontSize = size, color = color, fontWeight = weight,
+            letterSpacing = if (tight) (-0.025).em else 0.em, lineHeight = size * line,
+            textAlign = align,
+        ),
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/**
+ * 应用标题：项目名为主，实际应用名用括号括注并缩小、降低不透明度。
+ * 例：`Puretone（MELUNE 弥音）`、`Watch TV（看电视）`；没有实际名或同名时等同普通 [T]。
+ */
+@Composable
+fun AppTitle(
+    app: App,
+    size: TextUnit,
+    modifier: Modifier = Modifier,
+    color: Color = C.Fg,
+    weight: FontWeight = FontWeight.Normal,
+    maxLines: Int = Int.MAX_VALUE,
+    tight: Boolean = false,
+    align: TextAlign = TextAlign.Unspecified,
+    line: Float = 1.3f,
+) {
+    val alt = app.altName
+    if (alt.isEmpty()) {
+        T(app.name, size, modifier, color, weight, maxLines, tight, align, line)
+        return
+    }
+    BasicText(
+        buildAnnotatedString {
+            append(app.name)
+            withStyle(
+                SpanStyle(
+                    fontSize = size * 0.82f,
+                    color = color.copy(alpha = color.alpha * 0.66f),
+                    fontWeight = FontWeight.Normal,
+                ),
+            ) {
+                append("（")
+                append(alt)
+                append("）")
+            }
+        },
+        modifier,
         style = TextStyle(
             fontFamily = Geist, fontSize = size, color = color, fontWeight = weight,
             letterSpacing = if (tight) (-0.025).em else 0.em, lineHeight = size * line,

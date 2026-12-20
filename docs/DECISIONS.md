@@ -4136,3 +4136,316 @@ TV 客户端用 `BitmapFactory` 解码，不支持 SVG，所以按「仓库里�
   `jsDelivr → gh-proxy.org → gh.ddlc.top → ghproxy.imciel.com → gh-proxy.com → raw 原链`，**无 `/gh`**，
   `score order` 下载日志正常。纯函数边界验证 directOk 两档均不含 RELAY。
 - tv `84d1b8d` 已推。**需发版生效**（逻辑打进 APK）；发版说明待用户确认。
+
+---
+
+## 131. 从 openshelf 第四批：自补 15 个电视向候选（2026-12-20）
+
+同一口径（`DECISIONS.md §92`）：上游只取 `repo`，元数据全部自测，不得与库内重复。
+线上 `catalog.json` 停在 `generated=2026-12-14`（每周一 04:00 UTC 重建，下次 12-21），
+用 `added` 字段筛最近上架：12-14 新增 119、12-12 新增 211，两批合计 330 个，已收录 16 个。
+按 stars≥10 + 明确电视向 + 有可用 APK 四维去重，选定 15 个。
+
+**收录**：M3UAndroid TV / OpenD2K / reG2 / PiuLink Community / MELUNE 弥音 / Red Three /
+Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / Devuz / LeanTube / Nuvio Bridge。
+
+**去重与命名**：`oxyroid/M3UAndroid` 的 `name` 撞库内 `m3ue/m3u-tv`（M3U TV），改名 `M3UAndroid TV`；
+其余 14 条 id/repo/package/name 四维无碰撞（库内既有的 4 组 package、9 组 name 重复为历史遗留，本次未参与）。
+
+**实测差异与特例**（全部 16 个 APK 经 aapt + apksigner 实测，零块扫描/gz 校验通过）：
+- `oxyroid/M3UAndroid`：上游只给手机包 `com.m3u.smartphone`（latest v1.15.0），TV 包在独立 tag
+  `tv-1.0.0`（`com.m3u.tv`，code 1，minSdk 26，6.2 MB）→ 条目按 TV 包收，设 `skipUpdates: true`。
+- `ATIpiu/PiuLink-Community`：仓库 latest 是 `windows-0.2.329`，Android 包在 `android-0.3.393`
+  （通用 + arm64 双包，同包名 `labs.atipiu.piulink` / code 413）→ 设 `skipUpdates: true`。
+- `HaydenXue/puretone`：latest 是 `v2.8.6-beta.1`，最新正式版 `v2.8.3`（单一通用 APK 自动适配
+  手机/车机/TV，是 15 条里唯一无 Leanback 入口的，靠 README 声明支持 TV）→ 设 `skipUpdates: true`。
+- `jiaguoliang2022/guoapp`：上游快照 2.5.53 的 TV 包 URL 已 404，仓库更新到 `app-v2.6.5-299`
+  （`com.jiaguoliang.candy`，arm64 + armeabi-v7a 双包，同包名同签名）→ 按最新收录。
+- 另外 7 个仓库的 latest 已比上游快照新（opend2k v0.0.7 / torrent-player v2.8.1 / Su-Tube v1.26 /
+  fliwheel v1.3.0 / AlphaLemuroid 1.1.8 / Devuz 1.0.16 / LeanTube v0.19.0），全部追最新正式版重下重测。
+- `OpenD2K` v0.0.7 扫出 2 个 64KB 全零块，但 sha256 与 GitHub 资产 digest 完全一致 → 合法对齐填充，非损坏。
+- 12 条非 skip 条目 `compare(latest, version)=0`，3 条 skip 不参与，更新判定无误报。
+- **坑**：sync-d1 的 `apps.room_id` 外键指向 `rooms`，而分类 `Video` 已在 12-12 影视组重划时删除
+  （迁到 `Video players` / `Media servers`）。本批 4 条（Torrent Player / Su-Tube / Devuz / LeanTube）
+  初填 `Video` 导致 D1 `FOREIGN KEY constraint failed` → 统一改为 `Video players`（group 仍 `video`），
+  本地用 `sqlite3.complete_statement` 逐条验证 47,756 条 SQL 外键全通过后才重跑线上同步。
+
+**配图**（`fetch_art.py`：先 `--art --vector-icon` 补图标，再 `--art --readme --banner-from-feature`
+补横幅截图；本批首装了 `resvg-py` 解决矢量渲染）：
+- 矢量横幅 3 条 `--detect-banner --write` 栅格化自托管：Devuz / LeanTube / nuvio-bridge；
+  矢量图标 2 条自托管：Su-Tube / nuvio-bridge。5 张已上传 R2。
+- 人工补漏（仓库有现成图但自动检测漏掉）：Su-Tube `drawable-xhdpi/tv_banner.png`（640×360）、
+  AlphaLemuroid `fastlane/.../tvBanner.png`（320×180），并把 AlphaLemuroid 的竖版手机截图换成
+  唯一横版 `docs/screenshots/landscape_main.jpg`（2400×1080）；改动写入 `art-cache.json` 的 patch。
+- 结果：15/15 有 icon，13/15 有 banner，10 条有截图；red_three / fliwheel 仓库无横幅素材，留空
+  （同库内既有 recomp 条目口径）。28 个 banner/icon URL 全部 HEAD 200 可达。
+
+**摘要**：15 条 × 13 语写入三处；web summaries 3,737 → 3,752，TV 快照 3,737 → 3,752
+（`revision 81b3c2f568ed`，gz mtime=0），`assets/summaries-zh.json` → 3,012（`revision bab2c2aa5984`）。
+
+**校验**：catalog（assets）3,772 → 3,787 条，`data/catalog.json` 3,768 → 3,783 条（两份历史差 4 条），
+新 15 条置顶（`added: "2026-12-20"`），三处 catalog 的 15 条 deep-equal，
+三处简介 15×13 语全对齐；网站 D1 已同步（`--src ../openapk-tv`，40,669 处变更），线上抽查 15 条齐全。
+
+**待办**：TV 目录打进 APK，**15 条要发版才在电视端可见**；按用户规矩未主动发版，发版说明待确认。
+自托管配图已推 R2，raw URL 即时可用；catalog 改动 push 后由 CI 重签 `updates` release。
+
+---
+
+## 132. 应用显示名去中文化：`name` 用项目/仓库原名（2026-12-20 用户定）
+
+- 规矩：catalog 的 `name`（App 里显示的名字）**尽量不用中文或被翻译过的名称**，用项目/仓库原名（英文/拉丁字母）；中文解释留在 `note`/`desc` 里。例：`lizi94/watch-tv` 的「看电视」→ `Watch TV`。
+- 一次扫全库：73 条非 ASCII `name` 里，56 条中文/被意译的改成英文名（三处 catalog 同步 + 网站 D1 同步）。
+  规则：按 repo basename / 项目原名规范大小写（`糖果TV`→`GuoApp TV`、`家悦K歌`→`JiayueKTV Go`、`看电视`→`Watch TV`、`MELUNE 弥音`→`Puretone`、`果多TV`→`GuoDuo TV`、`i短剧`→`iDuanJu`、`易影视`→`EasyTV`、`觅影 OmniPlay`→`OmniPlay`、`极光音乐`→`PrismAura`、`BiliTV 安装助手`→`BiliTV Helper`〔撞库内 `BiliTV`，加 Helper 区分〕 等）。
+- 保留 17 条拉丁字母原文品牌名（Pokédex、ÇivitTV、Frigo Rosé TV、TV Fácil、Kanálik、NØTUNE 等），只带变音符号不算中文/翻译名。
+- 改名后 CJK 名称 0 条；56 个新名字与库内已有名称无碰撞（`BiliTV Helper` 为唯一避撞调整）。
+
+---
+
+## 133. 非英语别称 `nativeName`：英文名后拼接显示（2026-12-20 用户定）
+
+- 新增 catalog 字段 `nativeName`（字符串，可选）：只在项目有**非英语**单独名称时填写（中文/俄语/希伯来语/阿拉伯语等，46 条）；拉丁字母品牌名（Pokédex/ÇivitTV 等）不填。
+- 界面显示 `name + " " + nativeName`（如 `Watch TV 看电视`、`Puretone 弥音`、`GuoApp TV 糖果TV`）；目录里仍是 `name` 英文名 + `nativeName` 两个字段。
+- 剔除纯描述性旧名（如「系统优化」「客厅应用」「Aerial 主页接管」「FAnt 后端 Demo」「TCL BonDriver セットアップ」「ColaNasOs 客户端」等）不设别称。
+- TV 端：`App.nativeName`（默认 `""`）+ `App.displayName` getter；`readApp` 解析 `nativeName`；二进制缓存 `BinCache.FORMAT` 8 → 9 并写入/读出该字段；`Screens.kt` 所有名称显示点改用 `displayName`（首页卡/列表/详情/搜索等）；`searchRank`/`matches` 同时匹配 `nativeName`。实测离线内置目录搜 `puretone` 显示「Puretone 弥音」。
+- 网站端：`types.ts` 加 `nativeName?`；`catalog.server.ts` 的 `merge()` 把 `name` 拼成展示名（全站组件零改动复用），`EDGE_KEY` 升 v3；`npx tsc -b` 通过。
+- 注意：TV 端的 catalog 改动同样要 **push 触发 CI 重签 catalog** 才能在联网设备生效（内置 assets 仅断网/首帧兜底）；网站线上同理。
+
+---
+
+## 134. 项目名 + 实际名双名展示：`nativeName` 迁移为 `appName`（2026-12-20 用户定）
+
+- 背景：去中文化时把 `name` 按项目/仓库名改，很多项目的项目名与应用实际名不同（APK launcher label：`Puretone`→`MELUNE`、`PiuLink Community`→`PiuLink`、`Veil Launcher`→`Veil`、`Playbridge`→`PlayBridge TV` 等）。用户要求两者都显示：**默认展示项目名，有实际名时显示「项目名（实际名）」**，实际名缩小、弱化；反过来不采用。
+- 字段：`nativeName` 统一改名为 `appName`（实际应用名，APK 桌面显示名/应用自称，可含非英语）；数据字段只留 `appName`。TV `readApp` 兼容读旧快照的 `nativeName` 键（`appName` 优先）。
+- 展示：`App.altName`（去空白、忽略大小写与 `name` 相同则视为空）→ `displayName = name（altName）`；新增 `AppTitle(app, size, …)`（Ui.kt）用 `AnnotatedString` 把括注部分设为 **0.82× 字号、0.66× 不透明度、Normal 字重**。Screens.kt 全部 13 处标题点改用 `AppTitle`；`old_body` 弹窗等纯文本用 `displayName`。`BinCache.FORMAT` 9 → 10。
+- 网站：`types.ts` `nativeName?` → `appName?`；`merge()` 不再改 `name`（保留项目名），`EDGE_KEY` v3 → v4；新增 `AppName` 组件（`name` + `span 0.82em opacity-65`）和 `fullName()` 纯文本助手；AppCard / WideCard / FeaturedHero / TopicShelf / Scene / detail / updates / categories / home / topics 路由透传 `appName` 并渲染。
+- 搜索：TV `matches()` 含 `a.appName`，`searchRank` 同时以 `name`/`altName` 开头或包含排序；网站 `search()` 的 hay 加 `a.appName`，低星精确匹配也认 `appName`，`searchRank` 同改。
+- 数据：三处 catalog 同步（`tv/assets`、`tv/data`、`web/data`，同一 sha256），55 条带 `appName`：原 46 条 `nativeName` 全迁移，另按 APK label 补 11 条（AniLiberty、Onix Launcher、Euthopiar、Minimalistic Wallpaper、PlayBridge TV、Veil、Video Wallpaper for Projectivy Launcher、Nuvio Recommendation Opener、PiuLink、家悦K歌mini、Puretone→`MELUNE 弥音`）。label 为泛词（`M3UAndroid TV` 的 `tv`）不采用。
+- 验证：`./gradlew :app:assembleDebug -Popenapk.catalogIndexUrl=` 通过，模拟器搜 `melune` → 1 款 `Puretone（MELUNE 弥音）`，详情页同款；网站 `npx tsc -b`、`npm run build` 通过，本地 dev 搜 `?q=melune` 返回 Puretone 且括注为小字 span。
+- 线上生效仍需 push catalog 重签/网站部署；本轮未提交、未 push、未发版。
+
+---
+
+## 135. 看电视 v6.8.0 漏检两处：调度间隔空档 + apkmeta 缓存键同名同大小撞车（2026-12-20）
+
+- 现象：lizi94/watch-tv 12-19 发 `v6.8.0-leanback`（标准电视版），TV 端未提示更新。
+- 原因 1（调度时机）：`lizi94-watch-tv` 上次检查 `l=2026-12-18T22:17:56Z`、`iv=1` 天、`h=false`；12-19 的几轮（09:06 / 12:38 / 19:16 / 21:35 UTC）距上次都不满 24h（最后一轮差 ~40 分钟），本轮没被挑中。12-20 03:17 UTC 的 due 轮被 GitHub schedule 延迟，05:29Z 那轮是 `hot` tier（只查 h=true）不含它，`is_stale` 要 `(iv+1)` 天也没触发。索引（`updates` release）里没有这条。
+- 原因 2（缓存键撞车，修复后才暴露）：索引强制补跑后条目写成了 `tag=v6.8.0-leanback` 但 `apks[].ver=6.7.8 / code=678`。根因 `annotate_apks` 的 apkmeta 缓存键只有 `name@size`，而 v6.8.0 与 v6.7.8 的 leanback APK 字节数完全相同（arm64 94196524、armv7 81138784；sha256 不同）。TV 端 `UpdateIndex.target()` 优先取 `apk.ver` → 比已装 6.7.8 永远「已是最新」。
+- 修复（已 push main `fbc046c`）：`pick_apks` 保留资产 `digest`（REST 的 sha256）；新增 `meta_key(a)` = `name@size` + 有摘要时拼 `#sha256前12位`；`annotate_apks` 三处取缓存改用 `meta_key`；GraphQL / apkFeed / 无摘要退回 `name@size` 兼容。回归测试 `test_apkmeta_key_includes_digest_when_size_unchanged`（tools 测试 12 条全过）。索引条目带 `digest` 字段（客户端忽略）。
+- 补跑：`--tier all --ids lizi94-watch-tv` 重生成条目（ver 6.8.0 / code 680 / pkg com.watchtv.tv / sdk 24），push `tools/fetch_updates.py` 触发 CI due 轮并发布 `updates` release（`fbc046c` → bot `559cd01`）。因 push 轮是因为改 `fetch_updates.py` 本身，已把漏检原因记在 docstring 末尾。
+- 验证：线上 `updates.json.gz` 条目 tag `v6.8.0-leanback`、两 APK `ver 6.8.0 / code 680`；模拟器 debug 包（内置目录 catalog）搜索 `watch` 结果卡出现绿色「更新」角标，详情页显示「更新 6.7.8 → 6.8.0」、更新脉络最新 `v6.8.0 12月19日`。
+- 遗留：`--tier all --ids` 本轮生成的 `updates.json` 里 `stats.total=1`（单条修复轮，非全量统计）；正式全量统计由后续轮次覆盖。
+
+
+---
+
+## 136. 点「应用目录」同步本机已装应用更新：结果准确化 + 直查落盘（2026-12-20）
+
+- 现象/问题：点设置「应用目录」确实会先拉目录再 `DirectCheck.run(force=true)`，但上一版有三处让用户以为「没查本机已装应用」：
+  1. toast 第二项报 `found`（本次直查**新合并**条数）。服务端索引已经收录的更新直查不会再 merge，会显示「已查 15 款 · 发现 0 个更新」，而「我的应用」明明有 2~3 个可更新；
+  2. 直查结果只在内存且会被下一次 `UpdateIndex.sync`/`apply()` 用服务端索引整体覆盖，同时 `direct-check/cache.json` 已记 6h 节流，自动轮不再重查 → 漏检更新可能闪一下又消失；
+  3. 手动轮也被 `MAX_PER_RUN=20` 截断；自动轮在途时 `!DirectCheck.checking` 把整行点击（连目录同步）吞掉；全失败时仍报「发现 0 个更新」。
+- 修改：
+  - `Screens.kt` 抄「应用目录」：仅 `catState != CHECKING` 拦截；直查后 toast 第二项改为当前本机可更新总数（`installedApps` + `UpdateIndex.needsInstall`）；`r.asked>0 && r.failed==r.asked` 时报新文案 `set_check_apps_failed`（已查 N 款 · 全部失败（网络不通））。
+  - `DirectCheck.kt`：`run` 用 `Mutex` 串行化，手动点击撞上自动轮时等它结束再用结果（不并发双打、不返回旧值）；`force=true` 不再 `take(20)`，覆盖全部已装应用。
+  - `UpdateIndex.kt`：直查结果落盘 `files/updates/direct.json`（含 `sizeExact=false`），`init` 读入，`apply()` 用 `overlay(serverLatest, direct)` 叠加（同 id 服务端追平/更新时以含 pkg/ver/code 的服务端为准），`mergeDirect` 写盘并更新内存。
+  - 字符串 `set_check_apps_failed` 加到 values / zh-rCN / zh-rTW。
+- 实测（模拟器 `emulator-5556`，debug 包，`-Popenapk.catalogIndexUrl=`）：点应用目录 15 款跑完 6 成功 9 网络失败；直查抓到 PlainApp v4.0.11（服务端索引仍是 v4.0.10），toast「已查 15 款 · 发现 3 个更新」，生成 `direct.json`；force-stop 重启后「我的应用 3 项可更新」仍在（Watch TV 6.8.0 / MyMusic 1.1.175 / PlainApp v4.0.11），验证落盘叠加生效。
+- 注意：debug 包清空目录地址所以第一条 toast 仍是「目录拉取失败 · 继续用内置」；正式包「应用目录」走签名快照。公共 GitHub 镜像波动时直查可能部分失败（缓存只记成功项），全失败会明确提示。改动未提交、未发版。
+
+
+---
+
+## 137. 直查失败后回退镜像候选（2026-12-20 用户定）
+
+- 背景：`DirectCheck` 走 `Mirror.candidates(target)`；自动档按 raw HEAD 探测决定 `usingMirror()`，
+  探测通时只返回 `[原链]`，没有镜像兜底。常见「raw 探测通但 github.com 网页端点被拦/抖动」时，
+  直查整批失败（9/15）无法回退。
+- 改动：`Mirror.candidatesWithFallback(url)` = 当前档位/探测给出的优先候选（`candidates(url)`）
+  + 全部镜像（`ordered()`，含自建 RELAY 末位）+ 原链去重；`DirectCheck.latestTag()` 与
+  `fetchHtml()` 改用它。下载仍走 `candidates()`（直连档保持钉死，不回退）；图片仍走 `imageCandidates()`。
+- 实测：模拟器自动档 probe=false，候选仍为 6 条（4 公共镜像 + RELAY + 原链），行为不变；
+  仅 probe=true/非镜像档时多出镜像回退。改动未提交、未发版。
+
+
+---
+
+## 138. 焦点两处修正：全部更新后留在我的应用；点搜索落输入框（2026-12-20 用户定）
+
+- 问题 1：「我的应用」点「全部更新」后焦点跳到顶部导航「发现」。
+  原因：`UpdateStatCard` 的 `Focusable` 用 `focusProperties { canFocus = enabled && !locked }`；
+  点击后 `running>0` → `enabled=false`，正在聚焦的按钮被移出焦点树，Compose 把焦点丢回
+  页面首个可聚焦项（导航「发现」）；更新完成 `count=0` 时也会再掉一次。
+  修改：`canFocus = !locked`（仅操作卡弹窗打开时禁焦），点击仍由 `if (enabled) onUpdateAll()` 拦截。
+  模拟器实测：点「全部更新」后焦点环留在按钮（「正在更新 0/1」），不再跳「发现」。
+- 问题 2：点顶栏搜索图标进 `SearchScreen` 后焦点落在键盘第一个键「a」，用户要求落输入框。
+  修改：输入框 `Focusable` 加 `requester = handoff.target`；键盘首个 KbKey 不再挂 `handoff.target`。
+  实测点搜索图标后焦点环在输入框（不再在 a 键）。
+- 改动仅 `Screens.kt`，编译 debug 通过；未提交、未发版。
+
+
+---
+
+## 139. PlainApp 图标/横幅修正：改色后的真实图标 + 16:9 不裁切横幅（2026-12-20）
+
+- 问题 1（图标颜色不对）：`art.icon` 用的仓库 `fastlane/.../icon.png` 是旧的亮蓝 #1A73E8 商店图；
+  上游 2026-09-15 提交 `8b765c93 "style: recolor app logo to theme indigo"` 已把 App 图标改为
+  白底 + #4F5F9E 靛蓝（adaptive `app_icon`、iOS、web icons 同轮改，只有 fastlane icon.png 没跟着改）。
+  之前按 APK 倒推时只核对了白底圆角形状、漏了颜色差异。
+- 问题 2（卡片上的 P 图标被切一半）：`featureGraphic.png` 是 1024×500（2.05:1），
+  16:9 卡位/行缩略图按高度撑满居中裁左右各 ~67px，左缘 P 图标正好被切掉一半。
+- 修改：
+  - 从已装 APK（v4.0.10，`com.ismartcoding.plain`）自适应图标倒推渲染 512×512 白底圆角靛蓝 P
+    → `data/art/plainhub-plain-app-icon.png`（R2 `https://art.openapktv.com/plainhub-plain-app-icon.png`）。
+  - 把 featureGraphic 上下各补 38px（取首/末行颜色延伸）成 1024×576 标准 16:9，保留完整 P 图标与字标
+    → `data/art/plainhub-plain-app-banner.png`（R2 `https://art.openapktv.com/plainhub-plain-app-banner.png`）。
+  - 三处 catalog 同步：`art.icon` 指新图标；`art.banner` 与 `art.feature` 都指 16:9 横幅
+    （网站详情页优先 feature，若不换仍会裁切）。
+- 两张图已上传 R2，catalog 改动未提交、未发版。
+
+---
+
+## 140. 下载中途失败换源不再从零重下：保留断点 + 单路超时自愈（2026-12-20）
+
+- 现象：下载到一半读超时/断流，自动换线路后进度回到 0 重新下。
+- 根因（`Installer.kt`）：
+  1. `worker` 把**任何非 206 响应**都当 `RangeUnsupported`（包括 429/403/5xx），
+     `fetchApk` 与 `download` 的 `RangeUnsupported` 分支都执行 `part.delete(); meta.delete()`，
+     把已下到的分片进度（`.part` + `.meta`）整个清掉；换到下一个源只能从 0 开始。
+  2. 看门狗 6 s 零进展也抛 `RangeUnsupported`，走同一条清空路径——续传时新源起步慢
+     同样会清掉旧进度。
+  3. 单条 lane 读超时（`readTimeout=30s`）或对端提前关流直接冒泡，整源被判失败，
+     哪怕只是一条连接/一个 CDN 节点的问题、其它 lane 还在正常下。
+- 修改：
+  - 新增 `SourceHttpError`：非 2xx/206 单独判定，不置 `sawRangeUnsupported`（不误触发单流兜底）。
+  - `RangeUnsupported` / `SourceHttpError` 换源时**保留 `.part` + `.meta`**；`fetchApk`
+    失败时只写进度快照（`Plan.write`），不删文件。下一个支持 Range 的源直接按片断点续下。
+  - `worker`：已收到 206 后的读超时 / reset / 提前关流，同片从当前 `pos` 重连
+    （`retryable`），连续零进展 `STALL_MAX=2` 次才判源坏；有前进则清零。
+    建连失败或等响应头失败（还没 206）仍快速判源不可用。判源不可用时 `abort()` 断开
+    全部在途连接，避免其它 lane 各自卡满 30 s 读超时。
+  - 最终「所有候选都失败」仍清理 `.part/.meta`；全源都不认 Range 的单流兜底路径不变。
+- 仅改 `Installer.kt`，`:app:compileDebugKotlin` 通过；未上机实测、未提交、未发版。
+
+---
+
+## 141. 扩充公共镜像候选：批量实测 68 个，新增 7 个可用源（2026-12-20）
+
+- 过程：从 myMusic 镜像清单、github.akams.cn 导航、Gitee TV-updates `github_proxies.json`、
+  12-12 实测文章等收集 68 个候选；先测 raw 图标 + APK 前 64KB Range 初筛，存活者再测
+  2MB 处 4×512KB Range 两轮，并核对 raw 与 APK 前 64KB 的 SHA-256 与参考源一致。
+- 新收（`Mirror.kt` 的 `proxies`，静态顺序按实测快慢）：
+  `gh.inkchills.cn`、`git.669966.xyz`、`gh.catmak.name`、`xsadwsd.kdns.fr`、
+  `jiashu.1win.eu.org`、`cdn.gh-proxy.org`、`cdn.akaere.online`（HEAD 无 Content-Length）。
+  加上原有 `gh.3w.pm`、`gh-proxy.org` 等，`RELAY` 仍固定最后兜底。
+- 实测 4 路两轮：新源 229–372 KB/s（对比自建 `/gh` 252/322、`gh-proxy.org` 159/165）。
+- 未收：429/超时的 `ghfast.top`、`ghfile.geekertao.top`、`cors.isteed.cc`、`ghproxy.net` 等；
+  不稳定的 `gh.monlor.com`；偏慢的 `github.tbap.top`、`gh.dpik.top`、`tvv.tw`。
+  `gh.ddlc.top`、`ghproxy.imciel.com` 降到最后保留观察。
+
+---
+
+## 142. 自动档下载：直连失败必须回退镜像（2026-12-20）
+
+- 现象：模拟器自动档装 Animeko（34.9 MB），弹窗 `failed to connect to github.com/20.205.243.166
+  (port 443) ... after 8000ms`，无重试无换源。
+- 根因：自动档 `usingMirror()` 只看 `raw.githubusercontent.com` 的直连探测（通），
+  于是 `Mirror.candidates()` 只返回原链 1 个候选（日志 `candidates=1 first=github.com`）。
+  但 APK 实际走 `github.com/.../releases`，该网络下 github.com 8 s 连接超时 → 失败即终止。
+  探测端点（raw，图片用）与下载端点（github.com）不是同一台，不能互相代表。
+- 修改（`Mirror.kt`）：
+  - 自动档 `candidates()` 改为 原链 → `ordered()` 全部镜像（含冷却/无数据）→ RELAY；
+    直连优先不变，原链失败后自动逐个回退镜像（8 s 连接超时后换源）。
+  - 「直连」档仍只给原链一条（用户明确钉死）；「国内镜像」档不变（镜像在前、原链最后）。
+  - `candidatesWithFallback()` 文档同步：自动档下载现在也带回退，直查逻辑不变。
+- 实测（模拟器 debug 包，自动档）：
+  - 启动日志 `direct probe=true`；点安装后 `candidates=14 first=github.com`，
+    `all=github.com → gh-proxy.org → gh.inkchills.cn → gh.ddlc.top → … → openapktv.com`。
+  - 直连下到 87% 卡死 → `retry same mirror at 87% (try 1): github.com` →
+    `watchdog: 6s 零进展` → `switch mirror: github.com → gh-proxy.org`，从 87% 断点续下 →
+    `download ok source=gh-proxy.org avg=68KB/s`，缓存生成完整 APK（34,918,543 B），
+    进入系统安装确认弹窗。**同时验证了 §140 的断点保留 + 换源续传。**
+- 未提交、未发版。
+
+---
+
+## 143. 下载故障注入实测：中途断网 15 s → 换源 + 断点续传 + 摘要一致（2026-12-20）
+
+- 目的：单独验证下载链路（不只靠正常路径顺带）。脚本 `.tmp/test_download_interrupt.py`：
+  轮询 `.part.meta` 各片进度求和；到 15% 时用模拟器控制台 `emu network delay 60000`
+  注入等效断网 15 s，再 `emu network delay none` 恢复。
+- 实测（自动档，Animeko `ani-tv-6.4.1-x86_64.apk` 34,918,543 B，清空缓存重下）：
+  - 15.1%（5.04 MB）注入故障：15 s 内进度冻结在 5.10 MB，`.part/.meta` 均保留；
+  - 恢复后从 5.225 MB 继续：`parallel ... resumed=5225KB took=40.6s avg=710KB/s`；
+  - 期间日志：`switch mirror: github.com → gh-proxy.org` →
+    `watchdog: 6s 零进展 → 判定假 Range` → `switch mirror: gh-proxy.org → gh.inkchills.cn`；
+  - 最终 `download ok source=gh.inkchills.cn avg=710KB/s`，进入系统安装确认框；
+  - 缓存 APK SHA-256 `93f0fee09dd7…6dcd7460` 与 GitHub Release `ani-tv-6.4.1-x86_64.apk`
+    的 `digest` 完全一致。
+- 结论：中途断流/换源不清进度、从断点续下；多源回退状态机按预期工作。
+  **仍保留的边界**：若故障持续到所有候选都失败（约 14×8 s），现有代码在最终失败时删除
+  `.part/.meta`，下次点击从 0 开始（未改，待定是否保留残留断点）。
+
+---
+
+## 144. 全候选失败后保留断点，下次点击继续下载（2026-12-20）
+
+- 需求：§143 遗留边界——所有候选都失败后仍删除 `.part/.meta`，下次点击从 0 开始；改为保留断点、下次续下。
+- 修改（`Installer.kt`）：
+  - `download()` 末尾全候选失败：不再无条件 `part.delete(); meta.delete()`；仅 `got <= 0`（完全没下到字节）时清理空文件/全零计划，有进度就保留 `.part/.meta`。
+  - `got` 初值从 `Plan.read(meta, size).totalDone()` 恢复：首个候选的速度评分不会把上次已下字节算进去，
+    「快下完（≥70%）同源重试」判定也基于真实进度；单流兜底回调同样写入 `got`。
+  - 已有分片断点（`got > 0`）时**不再走单流兜底**：单流 `fetchSingle` 会删掉预分配的 `.part` 重写，
+    把断点作废；该兜底本就只服务「全网不认 Range」（此时进度必然为 0）。
+  - `fetchSingle` 开头删除 `.meta`：单流覆盖 `.part` 开头后和分片 `done[]` 不再对应，避免下次拼坏包。
+  - `!exact`（HEAD 全失败、体积近似）时开头清残留 `.part/.meta`，不拿预分配全长文件当续传偏移。
+- 实测（模拟器 debug 包，自动档，Animeko 34.9 MB）：
+  - 下到 16.3%（5.44 MB）用 `adb shell cmd connectivity set-chain3-enabled true` +
+    `set-package-networking-enabled false app.openapk.debug` 整包断网：13 次换源全部失败（约 21 s），
+    弹「安装失败」，检查缓存 `.part`（34,918,543 B 预分配）+ `.meta`（5.54 MB，16.6%）仍在；
+  - 恢复应用网络（`set-package-networking-enabled true`），关闭弹窗再点安装：
+    `parallel ... resumed=5673KB took=40.6s avg=700KB/s` → `download ok source=cdn.akaere.online`，
+    最终 APK SHA-256 `93f0fee09dd720d1d614d6d4193eb89c086781ea3c8b56badd98dab36dcd7460`
+    与 GitHub Release `ani-tv-6.4.1-x86_64.apk` digest 一致，进入系统安装确认框（已取消）。
+  - 用户主动清理残留可走设置里「清理缓存」（`Device.clearCache` 删目录下全部文件，含 `.part/.meta`）。
+- 附带发现：`cmd connectivity set-package-networking-enabled false <pkg>` 可让模拟器中该应用整包断网
+  （不 root、针对 uid 生效），比 `emu network delay` 稳定，后续断网类测试优先用它；测完恢复 true。
+- 未提交、未发版。
+
+---
+
+## 145. openshelf 第五批收录 12 款（2026-12-20）
+
+- 上游快照仍是 `generated=2026-12-14`（下次重建 12-21）。`upstream_diff.py --recent-days 14 --min-stars 10`
+  给出 25 个 TV 向新增候选；按「明确 Android TV / Leanback / 遥控器」与 aapt 实测 `leanback-launchable-activity`
+  收 12 条，置顶 `added=2026-12-20`，三处 catalog 3799 条深比较一致。
+- 收录：Apk Analyzer(TV 包)、TV Town Launcher、Tsuzuku(TV 版)、Oryn(TV 客户端)、MCRF(2 ABI)、
+  AMTV、ABU Launcher(2 ABI)、Özgürce İzle、Archive TV、WatchMyMedia、PairUX(firetv)、Horizon(Horizon Play)。
+  15 个 APK 全部 `aapt` + `apksigner` 实测，sha256 与 GitHub asset digest 一致、zip 完好、无全零块；
+  14/15 有 Leanback 入口。
+- `skipUpdates: true` 6 条：Tsuzuku（`tv-v4.4.5` vs 手机 `v7.4.0`）、Oryn / Özgürce İzle /
+  WatchMyMedia（latest tag 挂 0 个 APK，锁到最近有包的 tag）、MCRF（`android-*` 产品线）、
+  PairUX（`firetv-v1.0.0` vs `v0.27.0`）。其余 6 条 `compare(tag, version)==0`。
+- 剔除并报告：`hafizhlf/lintas-vpn` 实测 `lb=N` 且 README 未提 TV（纯手机 WARP 客户端，文案留 .tmp 待判断）；
+  另 10 个 `emulator` 命中的 3DS/N64/PSP 模拟器与游戏移植不是 TV 向应用；`moonubhunter/portal-tv-webcam`
+  与 `hiroaki0923/bdzbridge` 是 PC/iOS 配套工具，TV 只是名字里带 tv；36 条 `collisions` 按四维去重全部跳过。
+- 配图：两轮 `fetch_art.py` + `--detect-banner --write`，67 个 art URL HEAD 全 200；
+  ABU Launcher 与 AMTV 的矢量横幅栅格化成 640×360 放 R2（`mashiro000-abu-launcher-banner.png` /
+  `megarohas-apple-music-android-tv-banner.png`），图标 `mashiro000-abu-launcher-icon.png` 同在 R2；
+  两者均已写回 catalog 的 `art` 与 `art-cache.json` 的 `patch`。13 语简介 12×13 写入 web db、
+  TV 快照(.gz 等值)、内置中文；`sync-data.mjs` 与 `sync-d1.mjs --src` 成功（48031 条语句，无 `Video` 房间）。
+- 工具侧改动（用户级 skill `~/.workbuddy/skills/openapk-add-data/scripts/collect_apps.py`）：
+  ① `meta_for` 的 releases 改 15→5→3→1 分页降级，修「单 Release 挂上百资产时响应过大被静默吞成 0 条」；
+  ② `download()` 原链全失败后按实测公共镜像前缀兜底，自建 `/gh` 固定最后。
+  另新增项目内 `.tmp/mirror_fetch.py`：多镜像 + 多路 Range 分片把 APK 预下到 collect 缓存路径
+  （15 包约 300MB，6 分钟，峰值 ~1MB/s；单镜像单流只有 ~15KB/s），再由 `collect_apps.py --download`
+  检测缓存跳过下载做实测。仅工具与 `.tmp` 脚本，不进发版物。
+- 未提交、未 push、不发版；web 视觉 WIP 未动。
+
+## 145. 发版 v1.1.16（versionCode 37，2026-12-20）
+
+- 含下载断点续传+全候选失败保留进度（§140/§144）、下载源扩充与自动回退（§141/§142/§137）、
+  更新检测更准（§135/§136）、双名展示（§132-134）、首页轮播人工精选、「同房间」改「同分类」、警告清零。
+- 镜像名单改走远程配置（`mirrors.json`，openapktv.com/），graceful 回退内置；随本次发版上线。
+- 发版说明 `docs/releases/v1.1.16.md`（用户定稿：只保留下载优化/下载源扩充/更新检测更准三条）。
+- 版本号 1.1.15 / 36 → 1.1.16 / 37；`BinCache.FORMAT` 8 → 10（双名 fields 变动）。

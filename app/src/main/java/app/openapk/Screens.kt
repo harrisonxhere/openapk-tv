@@ -1181,8 +1181,8 @@ private fun IconCard(
                 if (state != 0) InstallBadge(state == 2, Modifier.align(Alignment.TopStart).padding(6.dp))
             }
             Spacer(Modifier.height(6.dp))
-            T(
-                a.name, 12.sp,
+            AppTitle(
+                a, 12.sp,
                 color = if (f) C.Fg else C.Fg2,
                 weight = FontWeight.SemiBold, maxLines = 1,
             )
@@ -1646,8 +1646,8 @@ private fun TopicAppCard(
                         weight = FontWeight.Bold, maxLines = 1,
                     )
                     Spacer(Modifier.width(8.dp))
-                    T(
-                        a.name, 15.sp, Modifier.weight(1f, fill = false), color = C.Fg,
+                    AppTitle(
+                        a, 15.sp, Modifier.weight(1f, fill = false), color = C.Fg,
                         weight = FontWeight.SemiBold, maxLines = 1,
                     )
                     Spacer(Modifier.width(8.dp))
@@ -1731,8 +1731,8 @@ private fun HotRow(a: App, modifier: Modifier = Modifier, onFocus: () -> Unit = 
                副标只放分类，版本号不要 —— 「5.5.4」「v0.7」长短不一，排在一起参差，
                而且「每日发现」是让人认识新应用，不是看版本。上游没分类（待分类）时只留空 */
             Column(Modifier.weight(1f)) {
-                T(
-                    a.name, 15.sp, color = if (f) C.HiFg else C.Fg,
+                AppTitle(
+                    a, 15.sp, color = if (f) C.HiFg else C.Fg,
                     weight = FontWeight.SemiBold, maxLines = 1,
                 )
                 val cat = roomName(a.room).takeUnless { it == str(R.string.room_unclassified) }
@@ -1876,8 +1876,8 @@ private fun WideCard(
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                T(
-                    a.name, 12.5.sp, Modifier.weight(1f, fill = false),
+                AppTitle(
+                    a, 12.5.sp, Modifier.weight(1f, fill = false),
                     color = if (f) C.Fg else C.Fg2,
                     weight = FontWeight.SemiBold, maxLines = 1,
                 )
@@ -2081,7 +2081,7 @@ private fun BoxScope.HeroText(a: App, dotsCount: Int, dotsActive: Int, focused: 
     ) {
         /* 横幅多数自带字标（Lemuroid / Aerial），下面再写一遍 36sp 的名字是重复。
            名字降到 26sp 作为确认信息，把视觉重心还给横幅本身 */
-        T(a.name, 26.sp, weight = FontWeight.Bold, color = Color.White, tight = true, maxLines = 1)
+        AppTitle(a, 26.sp, weight = FontWeight.Bold, color = Color.White, tight = true, maxLines = 1)
         if (dotsCount > 1) {
             Spacer(Modifier.height(7.dp))
             HeroDotsInline(dotsCount, dotsActive)
@@ -2209,8 +2209,8 @@ private fun PosterCard(
                「· 分类 · 体积」只在聚焦时补出来，静息态保持和首页一样的简洁 */
             /* 卡宽 218，名称 + 聚焦时的「· 分类 · 体积」放一行会被截断：名称一行，
                聚焦时附加信息另起一行淡入，静息态卡片仍只有名字 */
-            T(
-                a.name, 12.sp, Modifier.padding(top = 6.dp, start = 1.dp, end = 1.dp),
+            AppTitle(
+                a, 12.sp, Modifier.padding(top = 6.dp, start = 1.dp, end = 1.dp),
                 color = if (f) C.Fg else C.Fg2,
                 weight = FontWeight.SemiBold, maxLines = 1,
             )
@@ -3304,7 +3304,7 @@ private fun BoxScope.AppPop(
     ) {
         AppIcon(app, 96.dp)
         Spacer(Modifier.height(18.dp))
-        T(app.name, 24.sp, weight = FontWeight.Bold, tight = true, maxLines = 1)
+        AppTitle(app, 24.sp, weight = FontWeight.Bold, tight = true, maxLines = 1)
         Spacer(Modifier.height(8.dp))
         T(ver + " · " + Fmt.mb(pickApk(app).size) + " · " + roomName(app.room), 13.sp, color = C.Fg3, maxLines = 1)
         /* 状态行：下载中 = 进度；安装中 = 文字；可更新 = 绿点 + 新版本；都不是就不占这一行 */
@@ -3438,7 +3438,10 @@ private fun UpdateStatCard(
             }
             val busy = running > 0
             val enabled = count > 0 && !busy
-            Focusable({ if (enabled) onUpdateAll() }, Modifier.focusProperties { canFocus = enabled && !locked }, requester = requester) { f ->
+            /* 全部更新后 running>0 / 更新完 count=0 都会让 enabled 变 false；若据此把 canFocus 关掉，
+               当前焦点的按钮被移出焦点树，焦点会掉回左上导航「发现」。这里只在弹窗打开时禁焦，
+               按钮常驻焦点；不可点时靠 onClick 的 enabled 拦截。 */
+            Focusable({ if (enabled) onUpdateAll() }, Modifier.focusProperties { canFocus = !locked }, requester = requester) { f ->
                 Row(
                     Modifier.height(44.dp).ring(f, 14.dp, 1.05f).clip(RoundedCornerShape(14.dp))
                         .background(
@@ -3561,7 +3564,7 @@ private fun MineCard(
                 AppIcon(a, 52.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    T(a.name, 14.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
+                    AppTitle(a, 14.sp, color = if (f) C.HiFg else C.Fg, weight = FontWeight.SemiBold, maxLines = 1)
                     Spacer(Modifier.height(3.dp))
                     T(
                         shortVer(ver) + " · " + Fmt.mb(pickApk(a).size), 11.5.sp,
@@ -3653,9 +3656,11 @@ private fun BoxScope.SearchScreen(
 
     /* ---------------- 左：输入框 + 键盘 ---------------- */
     val kbW = 404
+    /* 点顶栏搜索进来时焦点落在输入框（handoff.target 挂这里），不再落到键盘第一个键 'a' */
     Focusable(
         onClick = { onTyping(true) },
         modifier = Modifier.at(0, 60).width(kbW.dp).height(50.dp),
+        requester = handoff.target,
     ) { f ->
         Row(
             Modifier.fillMaxSize().ring(f || typing, 14.dp, 1.006f)
@@ -3680,13 +3685,10 @@ private fun BoxScope.SearchScreen(
 
     val rows = listOf("abcdef", "ghijkl", "mnopqr", "stuvwx", "yz1234", "567890")
     Column(Modifier.at(0, 126).width(kbW.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        rows.forEachIndexed { ri, line ->
+        rows.forEach { line ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                line.forEachIndexed { ci, ch ->
-                    KbKey(
-                        ch.toString(), Modifier.weight(1f),
-                        requester = if (ri == 0 && ci == 0) handoff.target else null,
-                    ) { onQuery(query + ch) }
+                line.forEach { ch ->
+                    KbKey(ch.toString(), Modifier.weight(1f)) { onQuery(query + ch) }
                 }
             }
         }
@@ -3862,9 +3864,10 @@ private fun searchRank(list: List<App>, q: String): List<App> {
     val first = q.lowercase().split(' ').firstOrNull { it.isNotEmpty() } ?: return list
     return list.sortedWith(compareBy<App>({
         val n = it.name.lowercase()
+        val alt = it.altName.lowercase()
         when {
-            n.startsWith(first) -> 0
-            first in n -> 1
+            n.startsWith(first) || (alt.isNotEmpty() && alt.startsWith(first)) -> 0
+            first in n || (alt.isNotEmpty() && first in alt) -> 1
             else -> 2
         }
     }, { -it.stars }))
@@ -3883,7 +3886,7 @@ private fun matches(a: App, q: String): Boolean {
     val words = q.lowercase().split(' ').filter { it.isNotEmpty() }
     if (words.isEmpty()) return false
     /* 标签也参与匹配：搜「B 站」「短剧」能直接搜到打了这个标签的应用 */
-    val hay = (listOf(a.name, a.repo, a.maker, roomName(a.room), Summaries.text(a).orEmpty(), a.note, a.desc) +
+    val hay = (listOf(a.name, a.appName, a.repo, a.maker, roomName(a.room), Summaries.text(a).orEmpty(), a.note, a.desc) +
         a.tags.map { tagName(it) } + a.tags)
         .joinToString(" ").lowercase()
     return words.all { it in hay }
@@ -3965,7 +3968,7 @@ private fun BoxScope.DetailScreen(
         Spacer(Modifier.width(20.dp))
         T(roomName(app.room), 12.5.sp, color = C.Fg2, weight = FontWeight.Medium, maxLines = 1)
         Box(Modifier.padding(horizontal = 10.dp).size(3.dp).background(C.Fg3, CircleShape))
-        T(app.name, 12.5.sp, color = C.Fg3, maxLines = 1)
+        AppTitle(app, 12.5.sp, color = C.Fg3, maxLines = 1)
     }
 
     Row(Modifier.at(0, 70).width(1152.dp).height(584.dp)) {
@@ -3991,7 +3994,7 @@ private fun BoxScope.DetailScreen(
                 }
                 Spacer(Modifier.width(18.dp))
                 Column(Modifier.weight(1f)) {
-                    T(app.name, 36.sp, weight = FontWeight.Bold, tight = true, maxLines = 1)
+                    AppTitle(app, 36.sp, weight = FontWeight.Bold, tight = true, maxLines = 1)
                     Row(Modifier.padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                         T(
                             app.maker + " / " + app.repo.substringAfter('/'), 12.5.sp,
@@ -4167,7 +4170,7 @@ private fun BoxScope.DetailScreen(
                 val downgrade = installed != null
                 JobDialog(
                     title = str(R.string.old_title, shortVer(r.tag)),
-                    body = str(R.string.old_body, app.name, shortVer(r.tag), Fmt.date(r.date)),
+                    body = str(R.string.old_body, app.displayName, shortVer(r.tag), Fmt.date(r.date)),
                     note = str(if (downgrade) R.string.old_note_downgrade else R.string.old_note),
                     primary = str(if (downgrade) R.string.old_go_reinstall else R.string.old_go),
                     onPrimary = {
@@ -4629,8 +4632,8 @@ private fun ReleaseNotesSheet(
                                 }
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
-                                    T(
-                                        app.name, 17.sp, weight = FontWeight.Bold, tight = true, maxLines = 1,
+                                    AppTitle(
+                                        app, 17.sp, weight = FontWeight.Bold, tight = true, maxLines = 1,
                                         color = Color.White,
                                     )
                                     Spacer(Modifier.height(3.dp))
@@ -4801,8 +4804,8 @@ private fun MoreRow(a: App, onOpen: () -> Unit) {
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    T(
-                        a.name, 13.sp, color = if (f) C.HiFg else C.Fg,
+                    AppTitle(
+                        a, 13.sp, color = if (f) C.HiFg else C.Fg,
                         weight = FontWeight.SemiBold, maxLines = 1,
                     )
                     T(
@@ -5140,7 +5143,9 @@ private fun BoxScope.SettingsScreen(
                 else Chev()
             },
             onClick = {
-                if (catState != CatalogIndex.State.CHECKING && !DirectCheck.checking) scope.launch {
+                /* 目录同步只被目录自身在途挡住；直查在途时也允许点 —— DirectCheck.run 会串行等待，
+                   不能像以前那样整行点击吞掉（自动轮一跑十几秒，用户以为按钮坏了）。 */
+                if (catState != CatalogIndex.State.CHECKING) scope.launch {
                     CatalogIndex.refresh(0)
                     toast(
                         when (CatalogIndex.state) {
@@ -5149,9 +5154,16 @@ private fun BoxScope.SettingsScreen(
                             else -> str(R.string.toast_catalog_fail)
                         }
                     )
-                    val r = DirectCheck.run(ctx, installedApps(ctx).map { it.first }, force = true)
-                    if (r.asked == 0) toast(str(R.string.set_check_apps_sub))
-                    else toast(str(R.string.set_check_apps_result, r.asked, r.found))
+                    val apps = installedApps(ctx)
+                    val r = DirectCheck.run(ctx, apps.map { it.first }, force = true)
+                    /* 第二项报「这台机器当前可更新的总数」，不是本次才新合并的条数：
+                       服务端索引已经收录了的更新，直查不会再 merge 一遍，报新合并数会显示 0。 */
+                    if (r.asked > 0 && r.failed == r.asked) {
+                        toast(str(R.string.set_check_apps_failed, r.asked))
+                    } else {
+                        val updatable = apps.count { (a, i) -> UpdateIndex.needsInstall(a, i) }
+                        toast(str(R.string.set_check_apps_result, r.asked, updatable))
+                    }
                 }
             },
         )
@@ -6401,9 +6413,9 @@ private fun NameCard(app: App) {
                 /* 确实没有图标：直接把应用名当主视觉排进去。
                    字号按可用宽高与名字长度算出来，小缩略图和大海报卡都不会缩小成一点 */
                 val lines = if (maxHeight < 48.dp) 2 else 3
-                T(
-                    app.name,
-                    nameFontSize(app.name, maxWidth.value, maxHeight.value, lines).sp,
+                AppTitle(
+                    app,
+                    nameFontSize(app.displayName, maxWidth.value, maxHeight.value, lines).sp,
                     modifier = Modifier.fillMaxWidth(0.86f),
                     color = if (dark) Color.White.copy(alpha = 0.94f) else C.Fg,
                     weight = FontWeight.Bold,

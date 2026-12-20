@@ -156,7 +156,17 @@ data class App(
      * 版本，实际 TV 包只有 1.2.9 —— 装完仍提示有更新、再点又装同一个包。
      */
     val skipUpdates: Boolean = false,
+    /**
+     * 实际应用名（APK 桌面显示名 / 应用自称名），可为英文或非英语。
+     * 界面显示用 [displayName] / AppTitle：项目名为主，实际名放在括号里缩小展示，
+     * 如 `Watch TV（看电视）`、`Puretone（MELUNE 弥音）`。
+     */
+    val appName: String = "",
 ) {
+    /** 实际名与项目名实质不同时才展示（去空白、忽略大小写相同则视为同名） */
+    val altName: String
+        get() = appName.trim().let { if (it.isEmpty() || it.equals(name.trim(), ignoreCase = true)) "" else it }
+    val displayName: String get() = if (altName.isEmpty()) name else "$name（$altName）"
     val runsHere: Boolean get() = (minSdk ?: 0) <= Build.VERSION.SDK_INT
 }
 
@@ -433,7 +443,7 @@ object Catalog {
     }
 
     private fun readApp(r: JsonReader): App {
-        var id = ""; var repo = ""; var name = ""; var pkg = ""; var aliases: List<String> = emptyList()
+        var id = ""; var repo = ""; var name = ""; var appName = ""; var pkg = ""; var aliases: List<String> = emptyList()
         var vc = 0L; var vn: String? = null
         var minSdk: Int? = null; var room = ""; var group = ""; var sub = ""; var note = ""; var desc = ""
         var maker = ""; var stars = 0; var licence: String? = null; var archived = false
@@ -449,6 +459,9 @@ object Catalog {
             "id" -> id = r.nextString()
             "repo" -> repo = r.nextString()
             "name" -> name = r.nextString()
+            "appName" -> appName = r.strOrNull().orEmpty()
+            /* 旧快照兼容：v1.1.15 及更早字段叫 nativeName */
+            "nativeName" -> { val v = r.strOrNull().orEmpty(); if (appName.isEmpty()) appName = v }
             "package" -> pkg = r.nextString()
             "pkgAliases" -> aliases = r.strings()
             "versionCode" -> vc = r.nextLong()
@@ -491,6 +504,7 @@ object Catalog {
             version = version, date = date, certSha256 = cert, art = art, apks = apks, releases = releases,
             forkOf = forkOf, parentStars = parentStars,
             tags = tags, apkFeed = apkFeed, skipUpdates = skipUpdates,
+            appName = appName,
         )
     }
 
@@ -761,7 +775,7 @@ object Catalog {
  * 改了 App / AppArt / Apk / Release / Topic 的字段 → 必须把 FORMAT +1。
  */
 private object BinCache {
-    const val FORMAT = 8
+    const val FORMAT = 10
     private const val MAGIC = 0x54564842 // "TVHB"
     private fun file(ctx: Context) = File(ctx.filesDir, "catalog.bin")
 
@@ -836,7 +850,7 @@ private object BinCache {
         s(a.art.banner); s(a.art.feature); s(a.art.icon); ss(a.art.shots)
         writeInt(a.apks.size); a.apks.forEach { s(it.name); s(it.abi); s(it.url); writeLong(it.size); s(it.pkg); s(it.ver); writeLong(it.code); writeInt(it.sdk); writeInt(it.maxSdk) }
         writeInt(a.releases.size); a.releases.forEach { s(it.tag); s(it.date) }
-        s(a.forkOf); writeInt(a.parentStars); ss(a.tags); s(a.apkFeed)
+        s(a.forkOf); writeInt(a.parentStars); ss(a.tags); s(a.apkFeed); s(a.appName)
     }
 
     private fun DataInputStream.app(): App {
@@ -849,9 +863,10 @@ private object BinCache {
         val art = AppArt(s(), s(), s(), ss())
         val apks = List(readInt()) { Apk(s()!!, s()!!, s()!!, readLong(), s(), s(), readLong(), readInt(), readInt()) }
         val rels = List(readInt()) { Release(s()!!, s()!!) }
-        val forkOf = s(); val ps = readInt(); val tags = ss(); val apkFeed = s()
+        val forkOf = s(); val ps = readInt(); val tags = ss(); val apkFeed = s(); val appName = s().orEmpty()
         return App(id, repo, name, pkg, aliases, vc, vn, min, room, group, sub, note, desc, maker, stars, licence,
-            archived, streams, version, date, cert, art, apks, rels, forkOf, ps, tags, apkFeed)
+            archived, streams, version, date, cert, art, apks, rels, forkOf, ps, tags, apkFeed,
+            appName = appName)
     }
 }
 
