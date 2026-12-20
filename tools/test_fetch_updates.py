@@ -117,6 +117,40 @@ class PickApksTest(unittest.TestCase):
         kept = fu.pick_apks(assets, "v1.0")
         self.assertEqual({a["name"] for a in kept}, set(names))
 
+    def test_apkmeta_key_includes_digest_when_size_unchanged(self):
+        """同名同大小的连续两版（看电视 v6.7.8 → v6.8.0）不能命中上一版的元信息缓存。
+
+        两版 leanback-arm64_v8a.apk 都是 94196524 字节：旧缓存按 name@size 存了
+        v6.7.8/678，v6.8.0 的索引就会写出 tag=v6.8.0、ver=6.7.8，电视端比已装的
+        6.7.8 永远判「已是最新」。摘要变了必须各用各的缓存。
+        """
+        old = [
+            {"name": "leanback-arm64_v8a.apk", "abi": "arm64-v8a", "url": "u1", "size": 94196524,
+             "digest": "sha256:" + "a" * 64},
+            {"name": "leanback-armeabi_v7a.apk", "abi": "armeabi-v7a", "url": "u2", "size": 81138784,
+             "digest": "sha256:" + "b" * 64},
+        ]
+        new = [
+            {"name": "leanback-arm64_v8a.apk", "abi": "arm64-v8a", "url": "u3", "size": 94196524,
+             "digest": "sha256:" + "c" * 64},
+            {"name": "leanback-armeabi_v7a.apk", "abi": "armeabi-v7a", "url": "u4", "size": 81138784,
+             "digest": "sha256:" + "d" * 64},
+        ]
+        # 旧缓存按 name@size 存了 v6.7.8（历史遗留键）；新包按 digest 查不到，不能用它
+        for a in old:
+            fu.META["%s@%s" % (a["name"], a["size"])] = {
+                "pkg": "com.watchtv.tv", "ver": "6.7.8", "code": 678, "sdk": 24
+            }
+        for a in new:
+            fu.META[fu.meta_key(a)] = {
+                "pkg": "com.watchtv.tv", "ver": "6.8.0", "code": 680, "sdk": 24
+            }
+        got = fu.annotate_apks([dict(a) for a in new])
+        self.assertEqual([a["ver"] for a in got], ["6.8.0", "6.8.0"])
+        self.assertEqual([a["code"] for a in got], [680, 680])
+        # 没有 digest（GraphQL / apkFeed / 老调用）时仍退回 name@size
+        self.assertEqual(fu.meta_key({"name": "x.apk", "size": 5}), "x.apk@5")
+
 
 class CompareTest(unittest.TestCase):
     def test_revision_switch_new_tag_is_newer(self):

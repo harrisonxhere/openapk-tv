@@ -35,8 +35,6 @@
 （12-19 01:21 那轮撞上 60c2fa3 README 提交，改本行重新触发）；v1.1.14 第七次复现
 （12-19 10:30 那轮撞上 9a07f32 README 提交，改本行重新触发）；v1.1.15 第八次复现
 （12-19 12:19 那轮撞上 133e2c4 README 提交，改本行重新触发）。
-（12-20 看电视 v6.8.0-leanback 未检出：12-19 各轮都在它的 24h 间隔内且不在热层，
-12-20 03:17 due 轮又被 GitHub 延迟；改本行重新触发 due 轮补跑。）
 
 但分层有个前提：due 轮得真的每天跑成一次。GitHub 的 schedule 在整点最容易被丢弃，
     所以 hot 轮还兼一道补漏 —— 逾期超过「自身间隔 + 1 天」的应用顺手查掉（见 is_stale）。
@@ -289,6 +287,9 @@ def pick_apks(assets, tag):
                 "abi": abi_of(name),
                 "url": a.get("downloadUrl") or a.get("browser_download_url"),
                 "size": a.get("size") or 0,
+                # 资产摘要（REST 的 digest，形如 sha256:...）：只用于 apkmeta 缓存键，
+                # 防同名同大小的连续两版撞缓存（看电视 v6.7.8 / v6.8.0 实测）
+                "digest": a.get("digest") or "",
             }
         )
     tv = [a for a in apks if is_tv_variant(a["name"])]
@@ -354,6 +355,23 @@ def dedupe_same_pkg(apks, tag):
     return [a for a in apks if id(a) not in drop]
 
 
+def meta_key(a):
+    """APK 元信息缓存键：`name@size`，有资产摘要时再拼 `#摘要前 12 位`。
+
+    只看 name@size 会撞车：同一个项目连续两版包体字节数完全一样时（看电视 v6.7.8
+    → v6.8.0 的 leanback-arm64_v8a.apk 都是 94196524 字节、armeabi 都是 81138784），
+    新包会命中旧包的 ver/code（6.7.8/678），索引写出 `tag=v6.8.0, ver=6.7.8`，
+    电视端 `target()` 取 apk.ver 比已装 6.7.8 → 永远判「已是最新」。
+    摘要变了就是新包；没有摘要（GraphQL / apkFeed / 老缓存）时退回 name@size。"""
+    key = "%s@%s" % (a["name"], a.get("size") or 0)
+    d = str(a.get("digest") or "").strip().lower()
+    if d:
+        if d.startswith("sha256:"):
+            d = d[7:]
+        key += "#" + d[:12]
+    return key
+
+
 def annotate_apks(apks, force=False):
     """给多包 Release 里的每个 APK 补上包名 / 版本号。
 
@@ -371,7 +389,7 @@ def annotate_apks(apks, force=False):
     # 缺缓存的先并发补（Range 只读 manifest），别在一个多包 Release 里串行等 4 档架构
     missing = {}
     for a in apks:
-        key = "%s@%s" % (a["name"], a.get("size") or 0)
+        key = meta_key(a)
         if key not in META and key not in missing:
             missing[key] = (a.get("url"), a.get("size") or 0)
     if missing:
@@ -386,7 +404,7 @@ def annotate_apks(apks, force=False):
                     META[futs[f]] = m
     ok = fail = 0
     for a in apks:
-        key = "%s@%s" % (a["name"], a.get("size") or 0)
+        key = meta_key(a)
         meta = META.get(key)
         if not meta or not meta.get("pkg"):
             fail += 1
