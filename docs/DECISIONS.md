@@ -4108,3 +4108,17 @@ TV 客户端用 `BitmapFactory` 解码，不支持 SVG，所以按「仓库里�
 - tv `53cfa15` 已推，CI `50459546179` 重签；线上 `catalog.json.gz` 36/36 生效。
   web `sync-data.mjs` + `sync-d1.mjs --src ../openapk-tv` 同步，D1 媒体行已是新 raw 地址。
 - R2 引用总数：971 → 935（（其中 8 人工 + 927 必须留）。
+
+## 129. 移除网站 /img 的冗余手写 Cache API（2026-12-20）
+
+用户问 Worker 用量优化。核对后确认 `/img` 的 504/204 是 Cache API 内部 subrequest
+（GET miss→504、PUT→204），不占 Workers 计费，但每条都在 analytics 里算一次请求、且边缘缓存
+命中依然要进 Worker 执行 `cache.match`，纯属多余。前端 `Img.tsx` 已让同源 R2 图
+（art.openapktv.com）绕过 `/img`，`/img` 只处理 GitHub 图、每张卡一次是下限，无进一步压缩空间。
+
+- `app/routes/img.tsx`：删除 `caches.default` 的 `cache.match` / `cache.put`，
+  缓存完全交给 `fetch` 的 `cf.cacheTtl` + 响应的 `Cache-Control: immutable`（Cloudflare 边缘缓存）。
+- web 干净 worktree 基于 origin/main 改（本地 51 个视觉 WIP 一字未动），提交 `2e47701` 已推；
+  deploy.yml 自动部署，Worker `openapk-tv-web` modified_on `2026-12-20T04:11:53Z`。
+- 验证：12-19 全天 `/img` 有 5,987×504 + 5,640×204 伪请求；部署后 04:12Z–05:00Z 仅 17 次 GET 200，
+  504/204 归零。**不省计费额度**（66,660 那数看 workersInvocationsAdaptive），省的是统计干净 + 少一次 await。
