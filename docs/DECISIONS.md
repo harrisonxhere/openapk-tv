@@ -4122,3 +4122,17 @@ TV 客户端用 `BitmapFactory` 解码，不支持 SVG，所以按「仓库里�
   deploy.yml 自动部署，Worker `openapk-tv-web` modified_on `2026-12-20T04:11:53Z`。
 - 验证：12-19 全天 `/img` 有 5,987×504 + 5,640×204 伪请求；部署后 04:12Z–05:00Z 仅 17 次 GET 200，
   504/204 归零。**不省计费额度**（66,660 那数看 workersInvocationsAdaptive），省的是统计干净 + 少一次 await。
+
+## 130. 图片候选去掉自建 /gh 兜底（2026-12-20）
+
+用户要求「应用配图直接用 GitHub 地址，中国大陆走镜像站」，确认只改 TV 端、大陆用公共镜像站，
+具体改动点是**去掉图片候选里的自建 `/gh`**（把 Workers 额度全留给下载）。
+
+- `Mirror.imageCandidates()` 三档全部不含 RELAY：
+  - 自动档 `autoImageCandidates()` 删掉 `out += RELAY + url`，公网全挂只剩原链兜底；
+  - 「国内镜像」手动档 `ordered().filter { it != RELAY }`。
+- **下载链路 `candidates()` / `ordered()` / `score` / `cooling` 完全不动**，RELAY 仍在下载候选末尾兜底。
+- 编译 `:app:assembleDebug` 通过；模拟器 tvhub_preview（无代理、probe=false）实测每张图候选为
+  `jsDelivr → gh-proxy.org → gh.ddlc.top → ghproxy.imciel.com → gh-proxy.com → raw 原链`，**无 `/gh`**，
+  `score order` 下载日志正常。纯函数边界验证 directOk 两档均不含 RELAY。
+- tv `84d1b8d` 已推。**需发版生效**（逻辑打进 APK）；发版说明待用户确认。
