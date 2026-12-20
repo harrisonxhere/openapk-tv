@@ -19,7 +19,8 @@ import kotlinx.coroutines.withContext
  *
  * 三种模式（设置 → 下载源，见 [Prefs.source]）：
  * - **自动**（默认）：下载/索引按系统语言判断（简体中文走国内镜像，其它直连 GitHub）；
- *   **图片另按当前网络实测直连**（[imageCandidates]）：能直连就原链优先、不通才镜像/Worker；
+ *   **图片另按当前网络实测直连**（[imageCandidates]）：能直连就原链优先、不通才走公共镜像；
+ *   图片候选始终不含自建 `/gh`（2026-12-20 用户定，省 Workers 额度）；
  * - **直连**：永远先试 GitHub 原链，哪怕超时；
  * - **国内镜像**：永远先试镜像，失败再回退原链。
  *
@@ -68,7 +69,9 @@ object Mirror {
      *
      *  2026-12-13 本机 8 路 Range 实测：自建 RELAY 1.36 MB/s > gh-proxy.org 0.85 MB/s。
      *  **2026-12-19 起 RELAY 固定排最后兜底**：不参与 [score] 动态排序，成功也不前移
-     *  （见 [ordered]）；「自动」档的图片候选同样固定末尾（见 [autoImageCandidates]）。
+     *  （见 [ordered]，仅 APK 下载用）。
+     *  **2026-12-20 起图片候选彻底不含 RELAY**：图片只用公共镜像，公网全挂则原链兜底，
+     *  把自建中转的 Workers 额度全留给下载（见 [imageCandidates]）。
      *
      *  其余 20 多个常见域名（ghfast.top / github.moeyy.xyz / hub.gitmirror.com /
      *  ghproxy.cc / gh.llkk.cc / ghps.cc / ghproxy.cn / 7ed.net …）当天全部超时或返回错误页，
@@ -331,18 +334,20 @@ object Mirror {
 
     /**
      * 图片专用候选（[candidates] 仍只给 APK 下载 / 更新索引，顺序不受影响）。
+     * **任何档位都不含自建 `/gh`**（2026-12-20 用户定）：图片只用 GitHub 原链 + 公共镜像，
+     * 自建中转的 Workers 额度全留给下载。
      *
      * 自动档不再只看系统语言，而是**实测当前网络能否直连 GitHub**（30 分钟缓存、换网失效）：
-     * - 能直连：原链 → jsDelivr → 公共镜像 → Worker；
-     * - 不能直连：jsDelivr → 公共镜像 → Worker → 原链兜底。
-     * 只有直连和公共镜像都不通时才落到自建 Worker `/gh`，把额度花在真正需要的用户上。
-     * 「直连」「国内镜像」两档保持原来的语义：钉死对应路径，不探测。
+     * - 能直连：原链 → jsDelivr → 公共镜像；
+     * - 不能直连：jsDelivr → 公共镜像 → 原链兜底。
+     * 「直连」「国内镜像」两档保持原来的语义：钉死对应路径，不探测；
+     * 「国内镜像」档同样过滤掉 RELAY（[ordered] 末尾那一项）。
      */
     suspend fun imageCandidates(url: String): List<String> {
         if (!githubHosted(url)) return listOf(url)
         return when (Prefs.source) {
             Prefs.SOURCE_GITHUB -> listOf(url)
-            Prefs.SOURCE_MIRROR -> ordered().map { it + url } + url
+            Prefs.SOURCE_MIRROR -> ordered().filter { it != RELAY }.map { it + url } + url
             else -> autoImageCandidates(url, directReachable())
         }
     }
@@ -363,8 +368,7 @@ object Mirror {
         val out = LinkedHashSet<String>()
         entries.filter { !cool(it.second) }.forEach { out += it.first }
         entries.filter { cool(it.second) }.forEach { out += it.first }
-        /* 自建 relay 固定排在公共镜像之后当兜底（成功也不前移）；原链永远最后 */
-        out += RELAY + url
+        /* 2026-12-20：图片不再用自建 relay；公网全不通时只有原链兜底 */
         if (!directOk) out += url
         if (BuildConfig.DEBUG) {
             Log.i(TAG, "image order directOk=$directOk: " + out.joinToString(" | ") { it.take(72) })
