@@ -12,6 +12,9 @@ on:
   push:
     tags:
       - "v[0-9]*"
+  # tag push 偶尔不产生 run（v1.1.17 遇到过两次：tag 正常、workflow active、服务正常，
+  # 但 Actions 没建 run）。留一个手动入口，用 ref=<tag> 补发，产物仍从该 tag checkout。
+  workflow_dispatch:
 
 permissions:
   contents: write
