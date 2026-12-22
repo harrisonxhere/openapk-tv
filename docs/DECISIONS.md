@@ -4449,3 +4449,104 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
 - 镜像名单改走远程配置（`mirrors.json`，openapktv.com/），graceful 回退内置；随本次发版上线。
 - 发版说明 `docs/releases/v1.1.16.md`（用户定稿：只保留下载优化/下载源扩充/更新检测更准三条）。
 - 版本号 1.1.15 / 36 → 1.1.16 / 37；`BinCache.FORMAT` 8 → 10（双名 fields 变动）。
+
+## 146. openshelf 第六批收录 12 款（2026-12-21）
+
+- 上游快照仍 `generated=2026-12-14`（12-21 04:00 UTC 才重建），近 14 天窗口已榨干：重跑 `--recent-days 14`
+  只剩上一批明确剔除的 13 条。本轮改用 `--recent-days 0 --min-stars 10 --all` 取全量差集
+  （114 个未收且无字段撞库，其中 21 条 TV 信号命中），再按 APK 名/描述里的 TV 信号二次筛，
+  选出 17 个候选实测（含 11 月新增但被 14 天窗口挡住的 8 条，以及 `QuiverLauncher` 这种
+  note/topics 不写 tv、README 才有 TV mode 的）。
+- 收录 12 款，置顶 `added=2026-12-21`，三处 catalog 3811 条深比较一致：
+  Quiver Launcher(v4.3.0)、Lumora(v8.5)、Bansify Browser(v1.0.432)、Simple TV Launcher(v2.1)、
+  30nama(v2.0.0)、MicBridge(v1.7.0)、LastWave TV(5.5.0)、MixMusic TV(v0.5.14)、Boxlore TV(v0.0.36)、
+  QuarkBox TV(v2.2.0)、Veil Music(v3.0.7)、TVsrael(v3.0.0)。所选 tag 都是仓库 latest，
+  `compare(tag, version)==0`，本轮无需 `skipUpdates`。
+- 17 个 APK（约 680MB）全部 `aapt` + `apksigner` 实测：sha256 与 GitHub asset digest 一致、
+  zip 完好、`certSha256` 齐全，16/17 有 Leanback 入口；`releases` 历史列表由 probe 补齐
+  （`--tag` 直取只能拿到单个 release）。
+- 剔除 5 个并报告：`JzeroM/himi-syncwatch` 有 TV 专用包但实测 `lb=N`（Leanback 桌面不显示，
+  且有 1 个 64KB 全零块）；`dragon-manner/StreamVault`（README 宣扬盗版的影视站客户端）、
+  `muyuewang/4K-Zhuiju`（24 片源 + 2676 频道的盗版聚合）、`tgarrpro/tgarr`（Telegram/Usenet 索引桥，
+  TV 端仅 22KB stub）、`djnice/vlc-fel-android`（特定 Amlogic 播放器的实验 PoC，需装内核模块）。
+  36 条 collisions 与其余无 TV 信号候选照旧跳过。
+- 配图：两轮 `fetch_art.py` + `--detect-banner --write`（19s）；3 个矢量横幅栅格化 640×360 上传 R2
+  （30nama / LastWave / QuarkBox），2 个矢量图标自托管（Boxlore / Lumora），
+  MicBridge 从 APK 提取 192×192 图标与 320×180 横幅补上。57 个 art URL HEAD 全 200，
+  12 条全有 icon、10 条有 banner、35 张截图（竖版条目恰好 2 张，横屏 ≤5）。
+- 13 语简介 12×13 写入 web db（含 `mode/model/src_hash` 元数据）、TV 快照（`.gz` 等值）、内置中文；
+  `sync-data.mjs` + `sync-d1.mjs --src` 成功（48253 条语句，D1 41044 changes，SQL 无 `Video` 房间）。
+- 工具侧：① `collect_apps.py` 的 `meta_for(..., tag)` 在指定 `--tag` 时优先直取
+  `/repos/<repo>/releases/tags/<tag>`，避免百资产仓库分页降级后目标 tag 不在第一页；
+  ② `.tmp/mirror_fetch.py` 的 API 请求改用 `git credential fill` 的 token 并支持 tag 直取——
+  无 token 只有 60 次/小时，本轮 probe 17×2 + 选包 17 次就撞 403，带 token 为 5000 次/小时。
+  ③ 本机网络再变：10808 又在监听、env 代理换成 `50444`、raw 直连可用（上一轮的 62745 已失效），
+  17 包 680MB 用多镜像 + 24 路 Range 分片 9 分钟下完。仅工具与 `.tmp` 脚本，不进发版物。
+- 未提交、未 push、不发版；web 视觉 WIP 未动。
+
+### §147 iptvnator 装完一直提示更新 → 加 skipUpdates（2026-12-21）
+- 现象：`4gray/iptvnator` 装完 v0.26.0 后详情页仍显示「更新」，反复下载安装。
+- 根因：Release tag（v0.25.0→v0.26.0）是**主项目**版本，TV shell 包的 `versionName` 写死 `0.1.0`，
+  真正递增的是 `versionCode`（catalog 29902215 / 实装 29948558）。索引里该 apk 条目只有
+  `name/abi/url/size`，无 `pkg/ver/code`，`pkgVersion()` 退回用 tag → `target="v0.26.0"`；
+  `compareVersion("v0.26.0","0.1.0")` 比数字段 `[0,26,0] > [0,1,0]` → 判有更新。装完新包
+  `versionName` 仍 `0.1.0`，再比还是 true → 死循环。`versionCode` 兜底救不回：compareVersion
+  先返回 true 直接短路；且真走到时目标 code 回退 catalog 的 29902215 < 实装 29948558，反而判无需更新。
+- 修复：三处 catalog 给该条目加 `skipUpdates=true`（与 tsuzuku/oryn/mcrf/Kodi 等 17 个同类脱节应用一致）。
+  加后 `latestOf()` 返回 null → `target()` 退回 `a.versionName="0.1.0"`，与实装相等 → 不提示；
+  versionCode 兜底 29902215<29948558 也不提示。代价：上游真出 v0.27.0 不再自动提示，需手动更新目录。
+- 三处 catalog 3811 条一致；`sync-data.mjs` + `sync-d1.mjs --src` 成功（48253 语句、D1 41014 changes）。
+- 未提交、未 push、不发版；web 视觉 WIP 未动。
+
+### §148 根治「装完还提示更新」：索引端注解脱节应用 + 去掉整包兜底（2026-12-21）
+- §147 只是给单个应用打地鼠；全目录 **438 个应用（约 11%）** tag 与 APK `versionName` 数字段不一致。
+  机制漏洞：`annotate_apks()` 为省流量对单 APK Release 默认不注解，
+  `push()` 只在 `rev_only(tag)`（老式修订号写法）时 `force=True`，正常 tag 一律跳过 →
+  客户端 `pkgVersion()` 退回拿 tag 比写死的 versionName → 死循环。
+- 改动（仅 `tools/fetch_updates.py`，不进 APK、不发版）：
+  ① 新增 `tag_version_detached(tag, version_name)`：`_ver_num()` 取数字段，tag 与 versionName
+     不等即判脱节（iptvnator `(0,26,0)` vs `(0,1,0)`）。
+  ② `push()` 的单包注解触发条件扩展为 `rev_only(tag) or rev_only(version) or tag_version_detached(tag, versionName)`；
+     脱节 Release 强制注解，条目带 `pkg/ver/code/sdk`，客户端走真实版本分支。
+  ③ `_download_meta()` 去掉整包下载兜底：Range 失败只打一行日志
+     `! 远程读 manifest 失败 …（不兜底下载，条目不带版本注解）` 并返回 None；
+     条目缺注解时客户端退回 tag 比较。同步删掉不再使用的 `tempfile` 导入。
+- 去掉兜底的依据（`.tmp/regen_updates.log` 全量重建实测）：注解 1502 成功 / 125 失败，
+  其中 Range 读失败 18 次（18/1627 ≈ 1.1%），全部是 `gproxy-linux-*-musl.apk`、
+  `ghostlane_*_aarch64_cortex-a53.apk` 这类 OpenWrt/Alpine `.apk`（同扩展名、非 ZIP），
+  整包下载也读不出 pkg；真正的 Android APK Range 成功率 100%。兜底只有流量收益为零。
+- 验证：`py_compile` 通过；脱节判据 6 例单测通过；直接调 `push()` 模拟 iptvnator v0.26.0
+  生成条目含 `pkg=org.tvshell.iptvnator / ver=0.1.0 / code=29948558 / sdk=25`；
+  404 URL 测失败路径日志正确且无整包下载。
+- **配套已执行**：`main()` 里 `apps = [a for a in apps if not a.get("skipUpdates")]` 会跳过 skip 条目，
+  所以 §147 加的 `skipUpdates` 必须撤销才能吃到新机制。已撤销三处 catalog 的该标志（3811 条一致），
+  再 `fetch_updates.py --ids 4gray-iptvnator --tier all` 定向重建：注解 1 成功、沿用 1357 条、
+  索引 1358 条，深比较确认**只有 iptvnator 一条变化**。新索引 apk 带
+  `pkg=org.tvshell.iptvnator / ver=0.1.0 / code=29948558 / sdk=25`；老客户端 `pkgVersion()`
+  走 apk.ver → 与实装 0.1.0 相等 → 不再提示。撤销前老索引无 ver/code 会回到死循环，顺序不能反。
+- 网站 `sync-data.mjs` + `sync-d1.mjs --src` 成功（48253 语句、D1 41022 changes）。
+- 客户端侧 code 优先判定（改动 2，Kotlin）仍未做，需发版；本次未动 TV 端代码。
+- 未提交、未 push、不发版；web 视觉 WIP 未动。
+
+### §149 收录口径改为「只要仓库还在就收录」（2026-12-22）
+- 用户质疑此前巡检把候选分组剔除的做法，明确要求**不要剔除，只要仓库还在**。
+- 旧剔除口径都是我方人工门槛，不是上游规则：TV 信号命中、"合规/服务端/纯手机/Leanback 入口"判断、
+  `stars >= 10`、`--recent-days 14` 时间窗、以及每批实测后的多包/内容取舍。
+  12-22 盘点里 47 个 TV 命中被分成 16 个「上批已剔除」+ 14 个「合规/服务端剔除」+ 17 个待实测，
+  就是这套门槛的产物；165 个候选经 GitHub API 核验 **162 alive + 3 moved（改名），无一个 404**，
+  说明被剔的 30 个仓库全都还在。
+- 新判据（唯一三条）：上游有该条目 + GitHub 仓库还在（API 200，改名/转移跟随新 `full_name`）+ 四维不撞库。
+  `tv_hits` / `stars` / `apk_count` / `archived` 降级为**标注与排序**字段，不得据此把候选移出池子；
+  仓库 404 才跳过，`unknown` 要重跑确认。撞 `id/repo/package/name` 属重复数据，不算剔除，照旧单独报告。
+- 数量级变化：以 `generated=2026-12-21` 上游快照、本地 3811 条为准，旧口径（`--all --recent-days 0 --min-stars 10`）
+  得 165 个候选；新口径（`--all --recent-days 0 --min-stars 0`）得 **1315 个候选**，另 43 个撞库、1462 个已有条目字段变化。
+  即不是补 30 条，而是把池子从百级放大到千级，需按 stars 降序分批（每批 10–20 条）长期推进。
+- 落地：技能 `openapk-add-data` 的 `SKILL.md` 铁律 / 标准流程、`references/pipeline.md` §1、
+  `scripts/upstream_diff.py` 默认值改为 `--all --recent-days 0 --min-stars 0`（新增可选收窄 `--tv-only`，
+  排序改为 stars 降序）；`.tmp/check_repos_alive.py` 做仓库存活核验并输出 `alive/moved/gone/unknown`。
+- **交给 AI 工具执行**：`.workbuddy/auto-add/AGENT_GUIDE.md`（执行手册，可直接放进其他工具上下文）、
+  `.workbuddy/auto-add/RULES.md`（唯一口径契约）、`skills/openapk-add-data/scripts/next_batch.py`
+  （队列 CLI：`init/next/done/fail/requeue/status`）。`queue.json` 已初始化 1315 条全 pending，
+  排序 stars 降序 → added 降序 → repo 字典序；状态机 pending→in_progress→done，failed 回队尾最多 3 次后 blocked。
+  状态机在临时目录跑过领批/拒重复领批/fail 回队/done 全流程。
+- 本轮只改口径与候选池，**未新增任何目录条目、未提交、未 push、未发版**；web 视觉 WIP 未动。

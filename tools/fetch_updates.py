@@ -59,7 +59,6 @@ import json
 import os
 import re
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -306,6 +305,17 @@ def _ver_num(s):
     return tuple(int(x) for x in re.findall(r"\d+", str(s or ""))[:4])
 
 
+def tag_version_detached(tag, version_name):
+    """tag 数字段与 APK versionName 数字段对不上 → 客户端拿 tag 比会死循环。
+
+    iptvnator：tag `v0.26.0` → (0,26,0)，TV shell 包 versionName 写死 `0.1.0` → (0,1,0)。
+    客户端按 tag 比已装版本永远判「有更新」，装完 versionName 还是 0.1.0，再比还是 true。
+    这类条目必须注解，让客户端走 apk.ver / apk.code 分支而不是 tag。
+    """
+    t, v = _ver_num(tag), _ver_num(version_name)
+    return bool(t) and bool(v) and t != v
+
+
 def dedupe_same_pkg(apks, tag):
     """同一个「包名 + ABI」只留一个 APK。
 
@@ -380,9 +390,11 @@ def annotate_apks(apks, force=False):
     三个包全是 `abi: any`，`pickApk` 永远取第一个，给 lite 用户装 guard 包必然报
     `INSTALL_FAILED_INVALID_APK: specified package`，用户看到的就是「装完还提示可更新」。
 
-    单 APK 的条目不用补：客户端按 tag 比版本已经够用，多下几百 MB 没有意义。
-    force=True：版本号换了写法（修订号 → 版本号 + 修订号）时也要补 —— 老客户端
-    按 tag 比不出新旧，但带 `ver` 的条目会直接按 APK 的 versionName 走（见 push）。
+    单 APK 的条目默认不补（省流量），但 push() 现在会在两种情况下 force=True：
+      ① 版本号换了写法（修订号 → 版本号 + 修订号），老客户端按 tag 比不出新旧；
+      ② tag 与 APK 真实 versionName 数字段脱节（tag_version_detached），
+         客户端拿 tag 比写死的 versionName 会「装完还提示更新」死循环。
+    带 `ver/code` 的条目会让客户端直接按 APK 的真实版本走，不再拿 tag 猜。
     """
     if len(apks) < 2 and not force:
         return apks
@@ -422,13 +434,13 @@ def annotate_apks(apks, force=False):
 
 
 def _download_meta(url, size):
-    """读出 APK 的 manifest：先 Range 只读 AndroidManifest.xml，失败才整包下载。
+    """读出 APK 的 manifest：只发 4 次 Range 请求读 AndroidManifest.xml，不整包下载。
 
     多包 Release 常挂 4 档 ABI、每档 30–150MB，只为读 30KB manifest 就整包拉，
     一轮全量能传几十 GB；Range 路径固定 4 次小请求、总流量 < 200KB。
-    整包下载作为兜底（经公共反代被剥掉 Range、或 ZIP64 时）。
-    失败重试一次：GitHub 的资产地址会 302 到 objects.githubusercontent.com，
-    偶发 502（代理 / CDN 抖动）不该让这个包整轮都缺包名。
+    历史全量重建实测：Range 失败 18/1627（1.1%），且全是非 Android 的 OpenWrt/Alpine
+    `.apk`（同扩展名、非 ZIP 格式），整包下载也读不出 pkg —— 兜底只有流量没有收益。
+    失败只打一行日志并返回 None，条目不带版本注解，客户端退回 tag 比较。
     """
     if not url or size > META_MAX_BYTES:
         return None
@@ -438,35 +450,8 @@ def _download_meta(url, size):
             return meta
         raise ValueError("manifest 里没有包名")
     except Exception as e:
-        print("  ! 远程读 manifest 失败 %s: %s，回退整包下载"
+        print("  ! 远程读 manifest 失败 %s: %s（不兜底下载，条目不带版本注解）"
               % (url.rsplit("/", 1)[-1], e), file=sys.stderr)
-    for attempt in (0, 1):
-        tmp = None
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=90) as r:
-                fd, tmp = tempfile.mkstemp(suffix=".apk")
-                left = META_MAX_BYTES
-                with os.fdopen(fd, "wb") as f:
-                    while True:
-                        chunk = r.read(1 << 20)
-                        if not chunk:
-                            break
-                        left -= len(chunk)
-                        if left < 0:
-                            return None
-                        f.write(chunk)
-            return apkmeta.read_apk(tmp)
-        except Exception as e:
-            if attempt:
-                print("  ! 读包名失败 %s: %s" % (url.rsplit("/", 1)[-1], e), file=sys.stderr)
-        finally:
-            if tmp:
-                try:
-                    os.unlink(tmp)
-                except OSError:
-                    pass
-        time.sleep(2)
     return None
 
 
@@ -1054,9 +1039,16 @@ def push(app, rel, entries, stats):
         return
     stats["newer"] += 1
     apks = rel["apks"]
-    # 单 APK 也要注解：老客户端不认修订号（alpha-r1125 vs v1.1.0.r1241）时，
-    # 带 pkg/ver/code 的条目会绕过 tag 比较直接拿 APK versionName 来比。
-    if len(apks) == 1 and (rev_only(rel["tag"]) or rev_only(app.get("version"))):
+    # 单 APK 也要注解的两种情况：
+    #   ① 老客户端不认修订号（alpha-r1125 vs v1.1.0.r1241）；
+    #   ② tag 与 APK 真实 versionName 数字段脱节（iptvnator: v0.26.0 vs 0.1.0），
+    #      拿 tag 比写死的 versionName 会无限提示更新。
+    # 带 pkg/ver/code 的条目会绕过 tag 比较直接拿 APK 真实版本来比。
+    if len(apks) == 1 and (
+        rev_only(rel["tag"])
+        or rev_only(app.get("version"))
+        or tag_version_detached(rel["tag"], app.get("versionName"))
+    ):
         apks = annotate_apks(apks, force=True)
     apks = drop_subpackage_apks(apks, app.get("package"), app.get("pkgAliases") or ())
     entries[app["id"]] = {
