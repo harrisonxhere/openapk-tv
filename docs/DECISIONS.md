@@ -4550,3 +4550,26 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
   排序 stars 降序 → added 降序 → repo 字典序；状态机 pending→in_progress→done，failed 回队尾最多 3 次后 blocked。
   状态机在临时目录跑过领批/拒重复领批/fail 回队/done 全流程。
 - 本轮只改口径与候选池，**未新增任何目录条目、未提交、未 push、未发版**；web 视觉 WIP 未动。
+
+### §150 v1.1.17 发版与两个 CI 坑（2026-12-22）
+- 目录 3799 → 3883（+84：12-21 第二批 12 + `batch-001..006` 共 72），13 语 3848、中文快照 3108、
+  20 张自补图；`tools/fetch_updates.py` 的 tag/versionName 脱节修复一并入库。
+  `1.1.16/37 → 1.1.17/38`，`BinCache.FORMAT` 保持 10（没动 App 字段）。发版说明收敛为双语两条。
+- **坑 1：tag push 不产生 release run**。`git push origin v1.1.17` 后 tag 与 deref 都正确、
+  release workflow active、GitHub 服务全绿，但 Actions 里 10 分钟无 run、commit 的 check-runs 为 0；
+  删除 tag 重推一次仍不触发。根因未定位（疑似 GitHub 侧事件处理），**不要靠反复重推解决**。
+  落地兜底：`release.yml` 加 `workflow_dispatch`，可用
+  `POST /repos/<repo>/actions/workflows/<release.yml-id>/dispatches` + `{"ref":"v1.1.17"}` 补发；
+  注意 dispatch 读的是 **指定 ref 上** 的 workflow 文件，所以 tag 必须指向含 `workflow_dispatch`
+  的提交（v1.1.17 最终指向 `384914f`）。产物仍从 tag checkout，`github.ref_name` 正确。
+  另：移动 tag 再 `push -f` 时 tag push 事件**自然触发**了 run，同时手动 dispatch 也起了一个，
+  同名 concurrency 组会排队，需把重复的 dispatch run 取消。
+- **坑 2：发版后 update-index 与 README 同步并发推 main**。`release.yml` 末尾 `gh workflow run updates.yml -f tier=hot`
+  与「同步 README」几乎同时发生，索引轮到 `git push` 时报 `! [rejected] main -> main (fetch first)`，
+  提交 `chore(updates)` 没推上去、「发布到 updates release」被 skip，**客户端自更新索引仍不认识新版本**。
+  处理：现在没有并发了，手动 dispatch 一轮 `updates.yml tier=hot` 即可成功。
+  验收看 `https://github.com/<repo>/releases/download/updates/updates.json` 的 `self.tag`。
+- 本次结果：Release `v1.1.17`（`openapk-tv-1.1.17.apk` 4293045 B + sha256），body 用
+  `docs/releases/v1.1.17.md`；README 自动同步到 1.1.17 / 4.1 MB；补触发后 `updates.json`
+  `generated=2026-12-22T09:19:08Z`、`self.tag=v1.1.17`，APK 直链 HEAD 200。
+- web 视觉 WIP 未动；网站 13 语上线仍属另一件事（本次未提交 web 仓库）。
