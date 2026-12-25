@@ -4975,3 +4975,25 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
   但其授权/绑定成功路径同样**本机无法实测**。
 - 结论：三条通道里 **Shizuku 成功路径已实测通过**并修掉一个 API24 崩溃 bug；Root / Dhizuku 受模拟器
   环境限制未能跑通成功路径，拦截与降级路径正常。未提交、未 push、未发版。
+
+
+## 169. 发版 v1.1.20（versionCode 41，2026-12-25）
+
+- 用户口径：接受「Shizuku 成功路径实测通过、Root / Dhizuku 受模拟器环境限制未实测」的覆盖度发版；
+  发版说明沿用一句「修复了一些bug / Fixed some bugs.」，签名不变可从 1.1.19 覆盖安装。
+- 入库内容：issue #3 特权安装（`ElevatedInstall.kt` + `IRemotePm.aidl` + `RemotePmService`，五档
+  `installMode`，R8 keep）；issue #5 minSdk 28→24 / Android 7（`Dates.kt` + 证书/versionCode 降级）；
+  每日发现与详情页卡片统一（整图 Fit + 最外圈取色 + API24 兼容）；文字封面去别名；轮播指示器改右上角；
+  收录 NuanPing / AntiV 及真实横幅；BT 降级预检 + `api_range` 去重；`r2_art.py` 读 `.env` 凭据。
+  DECISIONS §158-168。
+- Step 1：本地 `assembleRelease --offline` 通过（1m37s）；rebase `origin/main`（`81e4fe0` 星标刷新）
+  时 `assets/catalog.json` 冲突：以远端为底保留 220 条星标更新，前置补入 NuanPing / AntiV 两条
+  （4370 → 4372）。提交 `a619e8b`（功能）+ `d5321e0`（版本号）。
+- Step 2：push main、推 `v1.1.20` tag → release run `51810164261` 成功；产物
+  `openapk-tv-1.1.20.apk` **3,591,477 B**，sha256 `6b8a1178aba027d3e91d176636e8c5645fb9821f96abdb016004e84a146afcfe`
+  （下载复算一致）；aapt：versionCode 41 / versionName 1.1.20 / minSdk 24 / targetSdk 36；
+  README 自动同步「v1.1.20 · 3.4 MB · Android 7 (API 24)」（`37797df`）。
+- Step 3：索引 self 竞态第十一次复现：release 收尾 dispatch 的 `51810782712` 基于 `3057163`，
+  撞上 `37797df` README 提交失败，线上 self 停在 `v1.1.19`。按惯例改 `fetch_updates.py` 顶部注释
+  （`e6c6464`）触发 push 轮 `51811412175` 成功；线上 `updates.json` `generated=2026-12-25T16:03:09Z`、
+  `self.tag=v1.1.20`、`apk.size=3591477`、`digest=sha256:6b8a1178…`，与 Release 资产一致。
