@@ -152,7 +152,102 @@ class PickApksTest(unittest.TestCase):
         self.assertEqual(fu.meta_key({"name": "x.apk", "size": 5}), "x.apk@5")
 
 
+    def test_version_from_apk_keeps_only_main_pkg_and_annotates(self):
+        """PandaTv：跨平台 Release（手机包 + TV 包）只收 app.panda.tv 的 TV 包并注解读数。
+
+        tag v1.2.19 跟桌面主包走，TV 包实际是 1.2.12 / code 33；索引条目不拿 tag 当版本。
+        """
+        app = {
+            "id": "7788dev-pandatv",
+            "package": "app.panda.tv",
+            "version": "v1.2.9",
+            "versionName": "1.2.9",
+            "versionFromApk": True,
+        }
+        # 模拟 annotate_apks 的远程 manifest 读取：走预置元信息缓存
+        raw_tv = {
+            "name": "Panda-TV-1.2.12.apk", "abi": "any", "size": 14839012,
+            "url": "https://example.com/Panda-TV-1.2.12.apk",
+        }
+        raw_phone = {
+            "name": "Panda-Android-1.2.18.apk", "abi": "any", "size": 4022778,
+            "url": "https://example.com/Panda-Android-1.2.18.apk",
+        }
+        fu.META[fu.meta_key(raw_tv)] = {
+            "pkg": "app.panda.tv", "ver": "1.2.12", "code": 33, "sdk": 21,
+        }
+        fu.META[fu.meta_key(raw_phone)] = {
+            "pkg": "app.panda.mobile", "ver": "1.2.18", "code": 18, "sdk": 24,
+        }
+        entries, stats = {}, {"no_apk": 0, "odd": 0, "newer": 0, "same": 0, "older": 0}
+        rel = {"tag": "v1.2.19", "date": "2026-12-24",
+               "apks": [dict(raw_tv), dict(raw_phone)]}
+        fu.push(app, rel, entries, stats)
+        self.assertIn("7788dev-pandatv", entries)
+        apks = entries["7788dev-pandatv"]["apks"]
+        self.assertEqual([a["name"] for a in apks], ["Panda-TV-1.2.12.apk"])
+        self.assertEqual(apks[0]["pkg"], "app.panda.tv")
+        self.assertEqual(apks[0]["ver"], "1.2.12")
+        self.assertEqual(apks[0]["code"], 33)
+        # 注解失败（manifest 读不出）时不写条假 tag 版本条目
+        from unittest import mock
+        fu.META.clear()
+        entries2, stats2 = {}, dict(stats)
+        with mock.patch.object(fu, "_download_meta", lambda url, size: None):
+            fu.push(app, {"tag": "v1.2.20", "date": "2026-12-25", "apks": [dict(raw_phone)]},
+                    entries2, stats2)
+        self.assertEqual(entries2, {})
+
+        # 本 Release 只发手机包、没挂 TV 包：手机包注解成功也不写（不把手机版当 TV 更新）
+        fu.META[fu.meta_key(raw_phone)] = {
+            "pkg": "app.panda.mobile", "ver": "1.2.19", "code": 19, "sdk": 24,
+        }
+        entries3, stats3 = {}, dict(stats)
+        fu.push(app, {"tag": "v1.2.20", "date": "2026-12-25", "apks": [dict(raw_phone)]},
+                entries3, stats3)
+        self.assertEqual(entries3, {})
+        self.assertEqual(stats3["odd"], stats["odd"] + 1)
+
+        # TV 包 manifest 读失败、手机包成功：同样整条跳过（不能退回手机包）
+        fu.META.pop(fu.meta_key(raw_tv), None)
+        entries4, stats4 = {}, dict(stats)
+        with mock.patch.object(fu, "_download_meta", lambda url, size: None):
+            fu.push(app, {"tag": "v1.2.21", "date": "2026-12-26",
+                          "apks": [dict(raw_tv), dict(raw_phone)]}, entries4, stats4)
+        self.assertEqual(entries4, {})
+        self.assertEqual(stats4["odd"], stats["odd"] + 1)
+
+    def test_tracks_updates_flag(self):
+        """versionFromApk 覆盖 skipUpdates（新索引照收）；普通 skipUpdates 仍不跟踪。"""
+        self.assertTrue(fu.tracks_updates({"versionFromApk": True, "skipUpdates": True}))
+        self.assertTrue(fu.tracks_updates({"versionFromApk": True}))
+        self.assertFalse(fu.tracks_updates({"skipUpdates": True}))
+        self.assertTrue(fu.tracks_updates({}))
+
+    def test_keep_main_pkg_apks_falls_back_when_no_match(self):
+        """包名差异（F-Droid 构建）一个都没命中时原样保留，不能整条清空。"""
+        apks = [
+            {"name": "a.apk", "pkg": "com.example.app.fdroid"},
+            {"name": "b.apk", "pkg": "com.example.app"},
+        ]
+        self.assertEqual(
+            fu.keep_main_pkg_apks(apks, "com.example.app"), [apks[1]]
+        )
+        self.assertEqual(fu.keep_main_pkg_apks(apks, "com.example.other"), apks)
+        # versionFromApk 用 strict：没有任何本包命中就返回空（整条不写）
+        self.assertEqual(fu.keep_main_pkg_apks(apks, "com.example.other", strict=True), [])
+        self.assertEqual(
+            fu.keep_main_pkg_apks(apks, "com.example.app", strict=True), [apks[1]]
+        )
+
+
 class CompareTest(unittest.TestCase):
+    def test_tag_version_detached_pandatv(self):
+        """PandaTv tag v1.2.19 跟桌面主包走，TV 包 versionName 1.2.9 → 必须判脱节。"""
+        self.assertTrue(fu.tag_version_detached("v1.2.19", "1.2.9"))
+        self.assertTrue(fu.tag_version_detached("v0.26.0", "0.1.0"))
+        self.assertFalse(fu.tag_version_detached("v1.2.9", "1.2.9"))
+
     def test_revision_switch_new_tag_is_newer(self):
         """MyBV：alpha-r1125 → v1.1.0.r1241.e916647f.release 必须判为更新。"""
         new = "v1.1.0.r1241.e916647f.release"
@@ -166,6 +261,15 @@ class CompareTest(unittest.TestCase):
         self.assertIsNone(fu.rev_of("r0.6.5"))
         self.assertEqual(fu.compare("v0.6.5", "v0.6.4"), 1)
         self.assertFalse(fu.rev_only("v7a-stable-20260706-r5"))
+
+    def test_rev_hex_starting_with_digit(self):
+        """MyBV v1.1.0.r1251.239b4ebb.release：commit 以数字开头，`.rN.<hex>`
+        后面的 `.239` 不能被当成点分小数把修订号整个吞掉。"""
+        new = "v1.1.0.r1251.239b4ebb.release"
+        self.assertEqual(fu.rev_of(new), 1251)
+        self.assertEqual(fu.rev_of("v1.1.0.r1241.e916647f.release"), 1241)
+        self.assertEqual(fu.compare(new, "alpha-r1125"), 1)
+        self.assertEqual(fu.compare(new, "v1.1.0.r1241.e916647f.release"), 1)
 
     def test_plain_versions(self):
         self.assertEqual(fu.compare("v1.2.0", "v1.1.9"), 1)

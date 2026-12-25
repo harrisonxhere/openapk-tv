@@ -137,6 +137,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -5143,10 +5144,16 @@ private fun BoxScope.SettingsScreen(
                 else Chev()
             },
             onClick = {
-                /* 目录同步只被目录自身在途挡住；直查在途时也允许点 —— DirectCheck.run 会串行等待，
-                   不能像以前那样整行点击吞掉（自动轮一跑十几秒，用户以为按钮坏了）。 */
+                /* 目录同步只被目录自身在途挡住；直查在途时也允许点 —— DirectCheck.run 会取消
+                   在途自动轮并立刻自己重查，不能像以前那样整行点击吞掉（自动轮一跑十几秒，
+                   用户以为按钮坏了）。 */
                 if (catState != CatalogIndex.State.CHECKING) scope.launch {
-                    CatalogIndex.refresh(0)
+                    /* 目录同步和直查互相独立：并发跑，别让慢的目录同步把已装应用的检查
+                       一直堵在后面（目录可能跑遍几个候选的 15s/30s 超时，直查早就能出结果） */
+                    val cat = async { CatalogIndex.refresh(0) }
+                    val apps = installedApps(ctx)
+                    val r = DirectCheck.run(ctx, apps.map { it.first }, force = true)
+                    cat.await()
                     toast(
                         when (CatalogIndex.state) {
                             CatalogIndex.State.UPDATED -> str(R.string.toast_catalog_updated)
@@ -5154,8 +5161,6 @@ private fun BoxScope.SettingsScreen(
                             else -> str(R.string.toast_catalog_fail)
                         }
                     )
-                    val apps = installedApps(ctx)
-                    val r = DirectCheck.run(ctx, apps.map { it.first }, force = true)
                     /* 第二项报「这台机器当前可更新的总数」，不是本次才新合并的条数：
                        服务端索引已经收录了的更新，直查不会再 merge 一遍，报新合并数会显示 0。 */
                     if (r.asked > 0 && r.failed == r.asked) {

@@ -216,26 +216,33 @@ def ver_key(tag):
 
 
 # 显式修订号 `rN`（alpha-r1125 / v1.1.0.r1241.e916647f.release / 13.7.1-r63）。
-# 不能把 `r0.6.5` 里的 r0 当修订号（那是 release 0.6.5），所以排除后面跟点分小数的。
-_REV_RE = re.compile(r"(?<![a-z0-9])r(\d+)(?![0-9a-z])(?!\.\d)", re.I)
-_DOTTED_RE = re.compile(r"\d+\.\d+")
+# `r0.6.5` 里的 r0 不是修订号（那是 release 0.6.5）：只有**位于开头且紧跟 `.数字`**
+# 的才排除；`v1.1.0.r1251.239b4ebb.release` 这种缩写在版本后的 `.rN.<hex>`，
+# hex 以数字开头（239b4ebb）也必须认，不能一刀切 `(?!\.\d)`。
+_REV_RE = re.compile(r"(?<![a-z0-9])r(\d+)(?![0-9a-z])", re.I)
+_REV_DOTTED_HEAD = re.compile(r"\.\d")
+
+
+def _rev_match(tag):
+    s = str(tag or "")
+    for m in _REV_RE.finditer(s):
+        if m.start() == 0 and _REV_DOTTED_HEAD.match(s, m.end()):
+            continue
+        return m
+    return None
 
 
 def rev_of(tag):
     """ tag 里显式的修订号 rN；没有返回 None。"""
-    if not tag:
-        return None
-    m = _REV_RE.search(str(tag))
+    m = _rev_match(tag)
     return int(m.group(1)) if m else None
 
 
 def rev_only(tag):
     """只有修订号、没有其他版本数字的老式 tag：alpha-r1125 / bridge-r1057 / R6。
     带日期或别处数字的（v7a-stable-20260706-r5）不算，仍按原来的数字段比。"""
-    if not tag:
-        return False
-    s = str(tag)
-    m = _REV_RE.search(s)
+    s = str(tag or "")
+    m = _rev_match(s)
     if not m:
         return False
     rest = s[:m.start()] + s[m.end():]
@@ -304,6 +311,17 @@ def pick_apks(assets, tag):
 def _ver_num(s):
     """版本号里的数字段（32.97 / 32.97s / v2.24-guard 都拿到 (32, 97) / (2, 24)）。"""
     return tuple(int(x) for x in re.findall(r"\d+", str(s or ""))[:4])
+
+
+def tracks_updates(app):
+    """这条应用是否参与更新索引调度。
+
+    versionFromApk（PandaTv 等跨平台仓库）在索引里改走「只收本应用包名 APK + 真实
+    manifest 版本注解」机制，新客户端读注解版本；catalog 上同时保留 skipUpdates，
+    是为了让不认识 versionFromApk 的旧版 APK 继续跳过直查/索引，不至于重新拿 tag
+    跟 TV 包版本比而回到「装完还提示更新」的死循环 (§122)。
+    """
+    return bool(app.get("versionFromApk")) or not app.get("skipUpdates")
 
 
 def tag_version_detached(tag, version_name):
@@ -695,10 +713,12 @@ def main():
     print("catalog: %s, %d 个应用" % (catalog.get("generated", "?"), len(all_apps)))
 
     apps = all_apps
-    # 跨平台仓库的 Release tag 可能与 TV APK 版本脱节（PandaTv：tag v1.2.2 / TV 包 1.1.0）。
-    # 这种条目若进索引，用户装完 1.1.0 仍会被判「落后于 v1.2.2」，下载下来还是同一个包，
-    # 于是永远提示更新。catalog 里标了 skipUpdates 的只保留快照，不参与更新索引调度。
-    apps = [a for a in apps if not a.get("skipUpdates")]
+    # 跨平台仓库的 Release tag 可能与 TV APK 版本脱节（PandaTv：tag v1.2.19 / TV 包 1.12）。
+    # 这种条目若按 tag 当版本进索引，用户装完 TV 包仍会被判「落后于 v1.2.19」，下载下来
+    # 还是同一个包，于是永远提示更新。catalog 里标了 skipUpdates 的只保留快照，不参与
+    # 更新索引调度；标 versionFromApk 的（如 PandaTv）则进索引，但只收本应用包名的 APK
+    # 并按真实 versionName/versionCode 注解（见 push），客户端不再拿 tag 当版本。
+    apps = [a for a in apps if tracks_updates(a)]
     if args.ids:
         want = {x.strip() for x in args.ids.split(",") if x.strip()}
         apps = [a for a in apps if a["id"] in want]
@@ -1027,6 +1047,36 @@ def drop_subpackage_apks(apks, app_pkg, aliases=()):
     return kept
 
 
+def keep_main_pkg_apks(apks, app_pkg, aliases=(), strict=False):
+    """跨平台 Release 只保留本应用包名的 APK（PandaTv 同一 Release 挂手机 / TV / iOS…）。
+
+    用于标了 `versionFromApk` 的条目：客户端只认带 pkg/ver 的注解版本，直接把别的端
+    的包写进索引，按 ABI 挑就会把手机包当 TV 更新。同条里已有确认命中的包时，注解
+    失败的 APK 也一并丢掉：留着客户端按 ABI / 体积仍可能选中它。
+
+    一个都没命中时两种口径（`strict`）：
+      - False（默认，历史口径）：原样返回，兼容 F-Droid 构建等包名差异，避免把整条清空；
+      - True（`versionFromApk` 用）：返回空，表示这个 Release 没有本端的包（只发了
+        手机/桌面包，或 TV 包 manifest 没读出来）。对齐 openshelf 的 tv_release 口径：
+        没有 TV 包时宁可不写，绝不把手机包顶上来当更新；索引里上一轮的旧条目会沿用。
+    """
+    if not app_pkg:
+        return apks
+    main = {app_pkg, *(aliases or ())}
+    matched = [a for a in apks if a.get("pkg") in main]
+    if not matched:
+        if strict:
+            for a in apks:
+                print("  无本应用包命中：丢弃 %s（%s）" % (a["name"], a.get("pkg") or "?"))
+            return []
+        return apks
+    for a in apks:
+        if a.get("pkg") not in main:
+            print("  非本应用包剔除：丢弃 %s（%s），保留包名 %s"
+                  % (a["name"], a.get("pkg") or "?", app_pkg))
+    return matched
+
+
 def push(app, rel, entries, stats):
     if not rel["apks"]:
         stats["no_apk"] += 1
@@ -1044,13 +1094,34 @@ def push(app, rel, entries, stats):
     #   ① 老客户端不认修订号（alpha-r1125 vs v1.1.0.r1241）；
     #   ② tag 与 APK 真实 versionName 数字段脱节（iptvnator: v0.26.0 vs 0.1.0），
     #      拿 tag 比写死的 versionName 会无限提示更新。
+    #   ③ 目录标了 versionFromApk（PandaTv：跨平台仓库 tag 跟桌面主包走，TV 包在附件里）：
+    #      版本以 APK 自己的 versionName / versionCode 为准，强制注解后才进索引。
     # 带 pkg/ver/code 的条目会绕过 tag 比较直接拿 APK 真实版本来比。
-    if len(apks) == 1 and (
-        rev_only(rel["tag"])
-        or rev_only(app.get("version"))
-        or tag_version_detached(rel["tag"], app.get("versionName"))
+    if app.get("versionFromApk") or (
+        len(apks) == 1 and (
+            rev_only(rel["tag"])
+            or rev_only(app.get("version"))
+            or tag_version_detached(rel["tag"], app.get("versionName"))
+        )
     ):
         apks = annotate_apks(apks, force=True)
+    if app.get("versionFromApk"):
+        apks = keep_main_pkg_apks(apks, app.get("package"), app.get("pkgAliases") or (), strict=True)
+        if not apks:
+            # 本 Release 没挂本应用包名的包（只发手机/桌面包，或 TV 包 manifest 读不出）：
+            # 整条跳过，不拿别的端包顶上来（对齐 openshelf tv_release：没有 TV 包宁可不报）。
+            # 上一轮写进索引的旧条目由「沿用上轮」保留，等下一个带本包的 Release 再更新。
+            print("  ! %s 标了 versionFromApk 但本 Release 无包名 %s 的 APK，本轮跳过"
+                  % (app.get("id"), app.get("package")), file=sys.stderr)
+            stats["odd"] += 1
+            return
+        if not any(a.get("pkg") and a.get("ver") for a in apks):
+            # 命中包名但拿不到版本（manifest 里缺 versionName）也别写 tag 版本条目：
+            # 客户端只认 apk.ver，写出去只会是条无用的 tag 记录，等下一轮重试注解。
+            print("  ! %s 标了 versionFromApk 但没有带版本的 APK 注解，本轮跳过"
+                  % app.get("id"), file=sys.stderr)
+            stats["odd"] += 1
+            return
     apks = drop_subpackage_apks(apks, app.get("package"), app.get("pkgAliases") or ())
     entries[app["id"]] = {
         "tag": rel["tag"],

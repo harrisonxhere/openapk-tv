@@ -327,17 +327,28 @@ object UpdateIndex {
      *   3. 带了包名且命中 → 用 APK 自己的 versionName
      */
     /**
-     * 这条应用的最新索引条目；`skipUpdates` 应用一律当作没有 —— 上游 Release tag 与 TV 包
-     * 版本脱节（多产品线仓库），拿 tag 当版本会永远显示「可更新」。索引侧本就不收录，
-     * 这里再挡一层客户端直查（旧缓存 / 会话内已合并的条目）带来的假更新。
+     * 这条应用的最新索引条目。
+     *
+     * `skipUpdates` 应用一律当作没有（§122）；但标了 [App.versionFromApk] 的条目例外 ——
+     * 它的索引条目带按 manifest 注解的 `pkg/ver/code`，新客户端按 APK 版本比是安全的。
+     * catalog 对这类条目同时保留 `skipUpdates` 只是为旧版 APK 兜底，旧版不认
+     * `versionFromApk`，会按 `skipUpdates` 继续跳过，升级期不会回到死循环。
      */
-    private fun latestOf(a: App): Latest? = if (a.skipUpdates) null else latest[a.id]
+    private fun latestOf(a: App): Latest? =
+        if (a.skipUpdates && !a.versionFromApk) null else latest[a.id]
 
     private fun pkgVersion(a: App): String? {
         val l = latestOf(a) ?: return null
-        if (l.apks.none { it.pkg != null }) return l.tag.takeIf { newer(it, a.version) }
+        if (l.apks.none { it.pkg != null }) {
+            /* versionFromApk：版本只认带 pkg/ver 的 APK 注解（索引端按真实 manifest 注解）。
+               没注解的旧格式 / 直查残留条目不能退回用 tag 当版本 —— PandaTv 这类跨平台
+               仓库的 tag 是桌面主包版本（v1.2.19 vs TV 1.2.12），拿它比会装完仍提示更新。 */
+            if (a.versionFromApk) return null
+            return l.tag.takeIf { newer(it, a.version) }
+        }
         val apk = apkFor(a, l.apks) ?: return null
         val v = apk.ver?.takeIf { it.isNotBlank() }
+        if (v == null && a.versionFromApk) return null
         return v ?: l.tag.takeIf { newer(it, a.version) }
     }
 
@@ -476,16 +487,23 @@ object UpdateIndex {
         return false
     }
 
-    /** 显式修订号 rN（alpha-r1125 / v1.1.0.r1241... / 13.7.1-r63）；`r0.6.5` 的 r0 不算。 */
-    private val REV_RE = Regex("(?<![A-Za-z0-9])[rR](\\d+)(?![0-9A-Za-z])(?!\\.\\d)")
+    /** 显式修订号 rN（alpha-r1125 / v1.1.0.r1241... / 13.7.1-r63）。
+     *  `r0.6.5` 的 r0 不算：只有位于开头且紧跟 `.数字` 的才排除；版本后的 `.rN.<hex>`
+     *  （v1.1.0.r1251.239b4ebb.release，hex 以数字开头）必须认。 */
+    private val REV_RE = Regex("(?<![A-Za-z0-9])[rR](\\d+)(?![0-9A-Za-z])")
+    private val REV_DOTTED_HEAD = Regex("^\\.\\d")
 
-    private fun revOf(tag: String): Long? =
-        REV_RE.find(tag)?.groupValues?.get(1)?.toLongOrNull()
+    private fun revMatch(tag: String): MatchResult? =
+        REV_RE.findAll(tag).firstOrNull { m ->
+            !(m.range.first == 0 && REV_DOTTED_HEAD.containsMatchIn(tag.substring(m.range.last + 1)))
+        }
+
+    private fun revOf(tag: String): Long? = revMatch(tag)?.groupValues?.get(1)?.toLongOrNull()
 
     /** 只有修订号、没有其他版本数字的老式 tag（alpha-r1125 / bridge-r1057 / R6）。
      *  带日期或别处数字的（v7a-stable-20260706-r5）不算，仍按原来的数字段比。 */
     private fun revOnly(tag: String): Boolean {
-        val m = REV_RE.find(tag) ?: return false
+        val m = revMatch(tag) ?: return false
         val rest = tag.substring(0, m.range.first) + tag.substring(m.range.last + 1)
         return rest.none { it.isDigit() }
     }

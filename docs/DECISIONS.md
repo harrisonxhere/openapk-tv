@@ -4610,3 +4610,125 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
   按 `fetch_updates.py` 顶部注释改文档串（`0ab30b2`）触发 push 轮，成功后
   `generated=2026-12-25T05:12:02Z`、`self.tag=v1.1.18`，APK 直链 HEAD 200。
 - 仍未真机复测 §151 的多应用更新弹窗；web 视觉 WIP 未提交。
+
+### §153 检测已安装应用的更新变慢（2026-12-25）
+- 现象：设置 → 应用目录（检测已安装应用更新）要等很久。不是单次调用慢，而是 v1.1.16 后
+  一次检测撞上的坏镜像与超时被放大：每个应用发 `latest` + `expanded_assets` 两步请求且各自
+  从候选表头重试；`Mirror.ordered()` 按下载速度排名的源不一定能通网页端点（`gh.inkchills.cn`
+  `latest` 自己跟随上游返回 200 被直接判失败、若干源 `assets` 404/SSL 超时，失败又不记冷却）；
+  直连探测只探 `raw.githubusercontent.com`，判成直连后仍先打 `github.com` 吃满 8/12s 超时；
+  手动点击若撞上回前台的自动轮，`run` 的 gate 让它等自动轮跑完再返回旧结果；点设置行还要
+  先串行等 `CatalogIndex.refresh(0)` 的 15s/30s 超时。
+- 修复（`DirectCheck.kt` + `Screens.kt`）：
+  1. 先比 tag：拿到 tag 先与索引条目 / 本地版本比，不新就跳过 `expanded_assets`
+     （已是最新只发 1 个请求；索引已追平的也不再重复拉资产）。tag 已更新但资产拉取失败时
+     按失败处理（不写 6h 缓存），下轮重试。
+  2. 直查独立源健康度：按 `latest` / `assets` / `tag` 分阶段记每个源成败，成功源优先、
+     失败源冷却 30 分钟（排最后仍可兜底）；`assets` 优先复用 `latest` 成功的同一个源。
+     下载评分仍只管速度，不参与直查排序。
+  3. `latestTag` 接受源自己跟随重定向返回的 200：从 `og:url` / canonical / 页面
+     `/releases/tag/` 链接解析 tag。
+  4. 超时 8/12s → 3/6s，并发 4 → 6。
+  5. 手动 force 撞上自动轮时取消在途自动轮、自己立刻全量重查；不再等完返回旧结果。
+  6. 设置行点击改为 `CatalogIndex.refresh(0)` 与 `DirectCheck.run(force=true)` 并发，
+     目录慢不再堵住已装应用检查。
+- 顺手核查 `openapktv.com/gh/`：本机 curl 带 UA 走中转返回 200（`x-openapk-relay: hit`），
+  不是持续 429；无头请求偶发 429 时因健康度已冷却不会连续撞。未改 relay 行为。
+- `compileDebugKotlin --offline` 与 `assembleDebug` 通过；**未提交、未 push、未发版**。
+- 模拟器实测（`tvhub_preview`，清数据冷态，20 个已装目录应用自动轮）：
+  - 旧版：`asked=20 found=2 failed=0 elapsed=87064ms`；
+  - 新版：`asked=20 found=2 failed=1 elapsed=20007ms`（约 **4.3×** 提速）。
+  - 新版日志：20 个 `latest` 全部走健康排序后的 `gh.inkchills.cn`（200 页面解析），
+    只有 3 个真正过期的应用再拉 `assets`，其余 17 个只发 1 个请求就结束；
+    1 个 failed 是「tag 变新但 assets 为空」，按新规则不冻结缓存下轮重试（旧版会写缓存算成功）。
+  - 手动点击路径（取消在途自动轮 + 目录/直查并发）未在模拟器上点按钮复测，仅编译通过。
+- 模拟器自杀根因（12-25）：`qemu-system-x86_64.exe` `APPCRASH 0xc0000005`（WER 14:05:30、14:26:25
+  两次），是 `-gpu swiftshader_indirect` 软渲染崩溃，非应用 crash。`start-emulator.bat` 改默认
+  `-gpu host`（主机 RTX 4060，GLES 走 NVIDIA），可用第二参数覆盖回 swiftshader_indirect；
+  改后 45s 冷启动，首页/设置/专题页反复左右移光标 30+ 次无崩溃。
+
+## 154. 用户反馈「PandaTv / myMusic / MyBV 有更新没检测出来」排查（2026-12-25）
+
+- **myMusic：已是最新**。模拟器装 `com.github.mytv.music` code 191 / versionName 1.2；
+  GitHub 最新 `v1.2.191`，更新索引 `tag v1.2.191 / code 191`，`needsInstall` 不提示正确。
+  （versionName 恒为 `1.2`，与 tag `v1.2.191` 看起来不同，属上游写法。）
+- **MyBV：版本比较 bug（已修）**。装 `1.1.0.r1241.e916647f.release`（code 1241），最新
+  `v1.1.0.r1251.239b4ebb.release`。`REV_RE` 的 `(?!\.\d)` 本意排除 `r0.6.5` 这类
+  「release 0.6.5」，但修订号后跟 `.239b4ebb`（commit hash 以数字开头）也被吞掉 →
+  `revOf=null` → 回落数字段 `[1,1,0,1251]` vs `[1125]` 判成更旧 → 客户端直查 `isStale=false`
+  不拉 assets、索引端 `push()` 也判 older 丢掉条目（所以 updates.json 里 mybv 消失）。
+  修复：`REV_RE` 去掉 `(?!\.\d)`，只在匹配位于开头且紧跟 `.数字` 时跳过（`r0.6.5` 仍不算）。
+  Kotlin `UpdateIndex.REV_RE/revMatch` 与 Python `tools/fetch_updates.py:_rev_match` 同步改；
+  `test_fetch_updates.py` 加 `test_rev_hex_starting_with_digit`，13 项单测全过。
+  模拟器实测（带远程目录 debug 包）：手动检查 `asked=25 found=1 failed=1 elapsed=25184ms`，
+  `direct.json` 出现 `mytv-android-mybv@v1.1.0.r1251.239b4ebb.release`，「我的应用」可更新 4 项
+  （GuoDuo / CupO-X / MyBV / BT）。
+- **PandaTv：`skipUpdates: true`（有意关闭，§122）**。7788dev/PandaTv 是跨平台仓库：
+  Release tag 跟手机/桌面主包走（`v1.2.19` 配 `Panda-Android-1.2.18.apk`），TV 包是
+  `Panda-TV-1.2.12.apk`（包名 `app.panda.tv`，已装 1.2.11，确实有新版）。§122 为防止
+  「拿 tag 比 TV 包永远提示更新」在目录里标了 `skipUpdates`，索引与直查都跳过它。
+  要恢复 TV 更新检测需同时做两件事，否则会回到 §122 死循环或装错成手机包：
+  ① 索引端只认带 `app.panda.tv` 的 TV 附件并按 APK manifest 注解 `ver/code`；
+  ② 直查端对这类「tag 与 TV 包版本脱节」的条目不拿 tag 当版本（否则直查合并条目
+  没有 pkg/ver 注解，装完仍显示落后）。当前未动，待确认方案再做。
+
+## 155. PandaTv 更新检测开起来：`versionFromApk` + 索引只收本包名 APK 注解（2026-12-25）
+
+- 按 §154 方案落地，三处同时改：
+  1. **目录**（三处 catalog）：`7788dev-pandatv` 新增 `"versionFromApk": true`，同时
+     **保留 `skipUpdates: true`** 给不认识新字段的旧版 APK 兜底（旧客户端仍按旧逻辑跳过，
+     升级期不会回到 §122 死循环）。两标志并存语义：新索引/新客户端认 `versionFromApk`；
+     `fetch_updates.py` 新增 `tracks_updates(a)`：`versionFromApk` 条目进索引，其余仍按
+     `skipUpdates` 跳过。
+  2. **索引端** `tools/fetch_updates.py`：`push()` 对 `versionFromApk` 条目强制
+     `annotate_apks(force=True)`，并新增 `keep_main_pkg_apks()` 只保留与 catalog 包名
+     （含 `pkgAliases`）一致的 APK（仅在至少一个命中时裁剪，避免 F-Droid 包名差异误清空）；
+     注解失败（无 pkg/ver）则本轮不写条目，避免写出只有 tag 的假条目。
+     `pick_apks` 本身已按文件名先筛 TV 变体，PandaTv 的 `Panda-TV-1.2.12.apk` 会被选中，
+     `keep_main_pkg_apks` 再剔掉同 Release 的 `Panda-Android-1.2.18.apk`（`app.panda.mobile`）。
+  3. **客户端**：
+     - `Data.kt` `App` 新增 `versionFromApk: Boolean`，JSON 解析 + `BinCache` 序列化，
+       `BinCache.FORMAT 10 → 11`（顺带补上此前 `skipUpdates` 未进二进制缓存的缺口）。
+     - `UpdateIndex.latestOf()`：`skipUpdates && !versionFromApk` 才忽略条目；
+       `pkgVersion()`：`versionFromApk` 条目只信带 `pkg/ver` 的 APK 注解，缺注解直接
+       `null`，绝不退回拿 tag 当版本（防旧缓存 / 直查残留条目死循环）。
+     - `DirectCheck.run()` 待查列表跳过 `skipUpdates || versionFromApk` 应用：直查拿不到
+       远端 APK manifest 版本、还可能混进同 Release 的手机包，这类条目的版本只认索引注解。
+- 验证：
+  - 索引端单测 17 项全过（新增 `test_version_from_apk_keeps_only_main_pkg_and_annotates`、
+    `test_keep_main_pkg_apks_falls_back_when_no_match`、`test_tracks_updates_flag`、
+    `test_tag_version_detached_pandatv`）。
+  - 定向重建 `fetch_updates.py --ids 7788dev-pandatv --tier all --out .tmp/panda-index`
+    产出唯一条目：`tag=v1.2.19 / date=2026-12-24 / from=v1.2.9`，
+    `apks=[Panda-TV-1.2.12.apk, pkg=app.panda.tv, ver=1.2.12, code=33, sdk=21, size=14839012]`。
+  - 模拟器端到端（debug 包内置新 catalog + 本地 HTTP 托管该索引 + `-Popenapk.catalogIndexUrl=`）：
+    清数据启动后同步到条目，「我的应用」显示 `27 款已安装 · 1 项可更新`，PandaTv 卡片
+    `1.2.11 · 14.8 MB → 1.2.12`；点「全部更新」后 App 自动下载并安装到 `app.panda.tv`
+    1.2.12 / code 33，界面变为 `0 项可更新`（无循环）。
+  - 回前台自动直查 `asked=20 found=14 failed=2 elapsed=56058ms`，日志 / `direct.json` /
+    `direct-check/cache.json` 中均无 panda（确认直查跳过，且不存在 tag 版直查残留条目）。
+- 发布后核对：push 触发的 update-index due 轮应把 `7788dev-pandatv` 条目写进 `updates`
+  release 的 `updates.json`；随后老客户端（1.1.18 及以前）仍按 `skipUpdates` 跳过不变，
+  1.1.19+ 才显示并更新到 TV 包 1.2.12。
+- 仍未提交、未 push、未发版（与 §153/§154 的 v1.1.19 改动一起等确认发版）。
+
+## 156. PandaTv 跨平台 Release 无本端包保护（对齐 openshelf，2026-12-25）
+
+- 对照 `wingedpanther/openshelf` 的实现（`tools/crawl.py` + `Data.kt`）：
+  - 目录生成按 `LEANBACK_LAUNCHER` 确认 TV 变体，文件名 `TV_HINT` 只留 TV 包、
+    `PHONE_HINT` 排除手机包；存 `version`=Release tag + `versionName/versionCode`=TV APK
+    manifest 真实值；最新 Release 无 TV 包时 `tv_release()` 回退到最近一个带 TV 包的旧 Release。
+  - 客户端更新判定 `versionCode < a.versionCode && !sameVersionName(...)`，不拿 tag 比。
+- 我们的 `versionFromApk` 原先有一个缺口：`keep_main_pkg_apks(apks, pkg, aliases)` 在
+  **一个包名都没命中时原样返回**（为 F-Droid 包名差异兜底），对跨平台仓库会在「Release
+  只发手机包 / TV 包 manifest 读失败但手机包读到」时把 `app.panda.mobile` 写进索引，
+  客户端当成 TV 更新（1.2.x 手机版），实际安装手机包。
+- 修复：`keep_main_pkg_apks(..., strict=False)` 增加 `strict`；`push()` 对
+  `versionFromApk` 传 `strict=True` —— 没有任何 `pkg ∈ {app.package, pkgAliases}` 命中
+  就返回空，push 打印「本 Release 无包名 … 的 APK，本轮跳过」并计入 `odd`，不写条目。
+  旧索引条目由「沿用上轮」保留，等下一个挂本包的 Release 再更新；等价于 openshelf
+  `tv_release` 的「没有 TV 包就不报」。
+- 单测：`test_version_from_apk_keeps_only_main_pkg_and_annotates` 新增「只发手机包不写」
+  与「TV 包 manifest 读失败 + 手机包成功也不写」两例；`test_keep_main_pkg_apks_falls_back_when_no_match`
+  补 strict 断言；17 项全过。
+- 仍未提交、未 push、未发版（随 v1.1.19）。

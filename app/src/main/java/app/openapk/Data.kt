@@ -154,8 +154,21 @@ data class App(
      * 服务端更新索引不跟踪这条（上游 tag 与 TV 包版本脱节的跨平台仓库，`fetch_updates.py`
      * 会跳过）：客户端直查同样必须跳过，否则拿 Release tag（如 PandaTv 的 v1.2.14）当应用
      * 版本，实际 TV 包只有 1.2.9 —— 装完仍提示有更新、再点又装同一个包。
+     *
+     * [versionFromApk] 条目在 catalog 里通常仍保留本标志，给不认识 versionFromApk 的
+     * 旧版 APK 兜底跳过（见 [UpdateIndex.latestOf]）；新版按 [versionFromApk] 处理。
      */
     val skipUpdates: Boolean = false,
+    /**
+     * 版本以 Release 里**本应用包名 APK 的 versionName / versionCode** 为准，不能拿 Release tag 当版本。
+     *
+     * 跨平台仓库的 tag 跟桌面 / 手机主包走（PandaTv：tag v1.2.19，TV 包 `Panda-TV-1.2.12.apk`
+     * 才是 `app.panda.tv` 的 1.2.12），而同一个 Release 还挂着别的端的 APK。
+     * 索引端（`fetch_updates.py`）对此类条目只收本应用包名的 APK 并强制注解 `pkg/ver/code`；
+     * 客户端 [UpdateIndex] 只信带注解的 APK 版本（缺注解就不提示），[DirectCheck] 也跳过
+     * 这类应用（直查拿不到远端 APK manifest 版本，且可能混进手机包），交给服务端索引。
+     */
+    val versionFromApk: Boolean = false,
     /**
      * 实际应用名（APK 桌面显示名 / 应用自称名），可为英文或非英语。
      * 界面显示用 [displayName] / AppTitle：项目名为主，实际名放在括号里缩小展示，
@@ -452,6 +465,7 @@ object Catalog {
         var tags: List<String> = emptyList()
         var apkFeed: String? = null
         var skipUpdates = false
+        var versionFromApk = false
         var art = AppArt(null, null, null, emptyList())
         val apks = ArrayList<Apk>(4); val releases = ArrayList<Release>(4)
         r.beginObject()
@@ -476,6 +490,7 @@ object Catalog {
             "tags" -> tags = r.strings()
             "apkFeed" -> apkFeed = r.strOrNull()
             "skipUpdates" -> skipUpdates = if (r.peek() == JsonToken.NULL) { r.nextNull(); false } else r.nextBoolean()
+            "versionFromApk" -> versionFromApk = if (r.peek() == JsonToken.NULL) { r.nextNull(); false } else r.nextBoolean()
             "maker" -> maker = r.nextString()
             "stars" -> stars = r.nextInt()
             "licence" -> licence = r.strOrNull()
@@ -504,6 +519,7 @@ object Catalog {
             version = version, date = date, certSha256 = cert, art = art, apks = apks, releases = releases,
             forkOf = forkOf, parentStars = parentStars,
             tags = tags, apkFeed = apkFeed, skipUpdates = skipUpdates,
+            versionFromApk = versionFromApk,
             appName = appName,
         )
     }
@@ -775,7 +791,7 @@ object Catalog {
  * 改了 App / AppArt / Apk / Release / Topic 的字段 → 必须把 FORMAT +1。
  */
 private object BinCache {
-    const val FORMAT = 10
+    const val FORMAT = 11
     private const val MAGIC = 0x54564842 // "TVHB"
     private fun file(ctx: Context) = File(ctx.filesDir, "catalog.bin")
 
@@ -851,6 +867,7 @@ private object BinCache {
         writeInt(a.apks.size); a.apks.forEach { s(it.name); s(it.abi); s(it.url); writeLong(it.size); s(it.pkg); s(it.ver); writeLong(it.code); writeInt(it.sdk); writeInt(it.maxSdk) }
         writeInt(a.releases.size); a.releases.forEach { s(it.tag); s(it.date) }
         s(a.forkOf); writeInt(a.parentStars); ss(a.tags); s(a.apkFeed); s(a.appName)
+        writeBoolean(a.skipUpdates); writeBoolean(a.versionFromApk)
     }
 
     private fun DataInputStream.app(): App {
@@ -864,9 +881,10 @@ private object BinCache {
         val apks = List(readInt()) { Apk(s()!!, s()!!, s()!!, readLong(), s(), s(), readLong(), readInt(), readInt()) }
         val rels = List(readInt()) { Release(s()!!, s()!!) }
         val forkOf = s(); val ps = readInt(); val tags = ss(); val apkFeed = s(); val appName = s().orEmpty()
+        val skipUpd = readBoolean(); val verFromApk = readBoolean()
         return App(id, repo, name, pkg, aliases, vc, vn, min, room, group, sub, note, desc, maker, stars, licence,
             archived, streams, version, date, cert, art, apks, rels, forkOf, ps, tags, apkFeed,
-            appName = appName)
+            skipUpdates = skipUpd, versionFromApk = verFromApk, appName = appName)
     }
 }
 
