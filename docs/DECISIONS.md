@@ -4593,3 +4593,20 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
   3. `releaseInstall` 清掉对应 `pendingConfirm`，`cancel`/`cancelled` 同步 `dropQueued`，避免过期会话残留。
 - `compileDebugKotlin --offline` 通过；**未提交、未 push、未发版**，尚未在真机/模拟器复测
   （需 ≥2 款可更新应用点「全部更新」，确认逐个弹窗、装完一个自动接下一个）。
+
+### §152 发版 v1.1.18（versionCode 39，2026-12-25）
+- 发版说明双语两条（新增一些应用 + 修复「全部更新」只弹第一个安装确认框），签名不变可从 1.1.17
+  覆盖安装。目录 3883 → 4370（+487，batch-007…040 等），13 语 4335；§151 的 `Installer.kt`
+  修复一并入库，`BinCache.FORMAT` 保持 10（未动 App 字段）。
+- Step 1：本地编译 `compileDebugKotlin --offline` 通过；提交两个 commit（Installer 修复 + 发版数据），
+  rebase `origin/main`（CI 的 9 个 due/hot 提交）时 catalog / 13 语 / gz 三处冲突取本地较新版
+  （4370 / 4335），CI 的 `updates.json`、`updates-state.json`、`catalog.json.gz(.sig)` 保留。
+- Step 2：push main 后打 `v1.1.18` tag 并推，**tag push 这次自然触发了 release run**
+  `51728509132`（成功）；未复现 §150 坑 1。Release 产物 `openapk-tv-1.1.18.apk`
+  4610389 B，sha256 `45c15ca9437145cd7a9f2ccc701dd29aeb75b3a22f6ca9ef9f0f899d25e36b79`；
+  README 自动同步 1.1.18 / 4.4 MB。
+- Step 3：§150 坑 2 第九次复现：release 末尾 dispatch 的 `update-index`（`51729002271`）基于
+  `32f0151`，与 `8ff1d91` README 提交抢 push 失败，`updates.json` `self.tag` 停在 `v1.1.17`。
+  按 `fetch_updates.py` 顶部注释改文档串（`0ab30b2`）触发 push 轮，成功后
+  `generated=2026-12-25T05:12:02Z`、`self.tag=v1.1.18`，APK 直链 HEAD 200。
+- 仍未真机复测 §151 的多应用更新弹窗；web 视觉 WIP 未提交。
