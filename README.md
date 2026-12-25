@@ -14,10 +14,10 @@ Google Play on TV only carries apps that publish there. Plenty of good TV apps o
 
 ## Download
 
-Latest: [**v1.1.17**](https://github.com/harrisonxhere/openapk-tv/releases/latest) — 4.1 MB, Android 9 (API 28) or newer, armeabi-v7a / arm64-v8a / x86.
+Latest: [**v1.1.18**](https://github.com/harrisonxhere/openapk-tv/releases/latest) — 4.4 MB, Android 9 (API 28) or newer, armeabi-v7a / arm64-v8a / x86.
 
 ```bash
-adb install -r openapk-tv-1.1.17.apk
+adb install -r openapk-tv-1.1.18.apk
 ```
 
 The package is not marked `testOnly`, so a USB stick or a file manager on the TV installs it as is. Every release page carries the SHA256.
@@ -26,7 +26,7 @@ The package is not marked `testOnly`, so a USB stick or a file manager on the TV
 
 ```bash
 adb uninstall app.tvhub
-adb install openapk-tv-1.1.17.apk
+adb install openapk-tv-1.1.18.apk
 ```
 
 If you are on 1.0.8 or 1.0.9, you can also just tap "Check for updates" — it downloads, then hands over to the system installer and reminds you to uninstall the old app afterwards. 1.0.7 and earlier have no such fallback.
