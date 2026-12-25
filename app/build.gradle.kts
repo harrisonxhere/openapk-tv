@@ -42,13 +42,13 @@ android {
            namespace / Kotlin 源码包已统一为 `app.openapk`；启动组件：
            `am start -n app.openapk/.MainActivity`。 */
         applicationId = "app.openapk"
-        minSdk = 28
+        minSdk = 24
         targetSdk = 36
         /* 版本号：versionName 按 semver 走，versionCode 每次发版 +1。
            **versionCode 必须 ≥ 21**：12-02 那两版 `app.openapk` 用过 19 / 20，有设备装过，
            从 1 起算会被系统判成降级而装不上。versionCode 只增不减。 */
-        versionCode = 40
-        versionName = "1.1.19"
+        versionCode = 41
+        versionName = "1.1.20"
         buildConfigField("String", "UPDATE_INDEX_URL", "\"$updateIndexUrl\"")
         buildConfigField("String", "MIRRORS_URL", "\"$mirrorsUrl\"")
         buildConfigField("String", "SUMMARY_INDEX_URL", "\"$summaryIndexUrl\"")
@@ -81,7 +81,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
@@ -89,7 +89,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true; buildConfig = true }
+    buildFeatures { compose = true; buildConfig = true; aidl = true }
 }
 
 dependencies {
@@ -106,4 +106,10 @@ dependencies {
        电视盒子 CPU 弱，Compose 首次启动和第一次滚动的 JIT 卡顿能明显减少。
        没有它，baseline-prof.txt 只在 Play 商店安装时生效；侧载 APK（本项目的主要分发方式）必须靠它 */
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    /* 特权安装通道（issue #3）：Shizuku / Dhizuku 的 UserService + AIDL 桥接。
+       Dhizuku-API 的 minSdk 是 26，Manifest 里用 tools:overrideLibrary 放行 API24 安装，
+       代码里按 SDK_INT 守卫，API24 上只走 Root / Shizuku / 系统安装器。 */
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
+    implementation("io.github.iamr0s:Dhizuku-API:2.5.4")
 }
