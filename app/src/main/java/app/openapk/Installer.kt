@@ -1,5 +1,7 @@
 package app.openapk
 
+import android.app.Activity
+import android.app.Application
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -8,6 +10,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -134,11 +137,29 @@ object Installer {
     private val installingPkg = HashMap<String, String>()
     private var watcher: BroadcastReceiver? = null
 
+    /** 当前前台 Activity。Android 10+ 禁止后台启动 Activity：PackageInstaller 的确认框
+     *  如果从 [InstallResultReceiver] 的 BroadcastReceiver context 直接 startActivity，
+     *  第一个弹窗一出现我们的主界面就退到后台，后面几个确认框会被系统静默丢掉，
+     *  只剩「正在安装」挂着；用户取消回到前台再点安装才又能弹，就是这个原因。 */
+    private var foreground: Activity? = null
+
+    /** 收到 STATUS_PENDING_USER_ACTION 时不在前台、没能弹出的确认 Intent：等回到前台再弹。 */
+    private val pendingConfirm = LinkedHashMap<String, Intent>()
+
+    /** 串行安装会话：下载仍然并发，但「向 PackageInstaller 提交」一次只做一个。
+     *  同时 commit 多个会话时，系统确认框会互相顶掉，且部分 TV ROM 只保留一个 pending 会话。 */
+    private class QueuedInstall(val id: String, val pkg: String, val file: File, val app: App)
+    private val installQueue = ArrayDeque<QueuedInstall>()
+    private var activeInstall: String? = null
+    private var appCtx: Context? = null
+
     /** 提交到落地之间的兜底时限：超时就把「正在安装」放掉，避免按钮永久卡死 */
     private const val INSTALL_TIMEOUT = 3 * 60_000L
 
-    /** 注册一次包安装广播（进程级常驻）。重复调用是空操作。 */
+    /** 注册一次包安装广播与 Activity 生命周期监听（进程级常驻）。重复调用是空操作。 */
     fun init(ctx: Context) {
+        val c = ctx.applicationContext
+        appCtx = c
         if (watcher != null) return
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
@@ -153,7 +174,22 @@ object Installer {
                 settle(c.applicationContext, id)
             }
         }
-        runCatching { ctx.applicationContext.registerReceiver(r, filter) }.onSuccess { watcher = r }
+        runCatching { c.registerReceiver(r, filter) }.onSuccess { watcher = r }
+        if (c is Application) c.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityResumed(activity: Activity) {
+                foreground = activity
+                /* 等 resume 走完再补弹被后台启动限制拦下的确认框 */
+                Handler(Looper.getMainLooper()).post { flushPendingConfirm() }
+            }
+            override fun onActivityPaused(activity: Activity) {
+                if (foreground === activity) foreground = null
+            }
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
     }
 
     /** 包已落地：稍等 PMS 的版本号稳定，再清任务，让界面按新版本重算「打开 / 更新」 */
@@ -163,6 +199,7 @@ object Installer {
             delay(350)
             put(id, null)
             Device.tick++
+            releaseInstall(id)
         }
     }
 
@@ -179,7 +216,97 @@ object Installer {
             if (jobs[id] != Job.Installing || installingPkg[id] != pkg) return@launch
             Device.tick++                                  // 先把包列表快照打失效
             if (Device.installed(ctx, pkg) != null) finished(id)
-            else { put(id, null); Device.tick++ }
+            else { put(id, null); Device.tick++; releaseInstall(id) }
+        }
+    }
+
+    /** 把一个已下好的包排进安装队列；队空且无在途会话时立刻提交 */
+    private fun enqueueInstall(item: QueuedInstall) {
+        val first = synchronized(installQueue) {
+            if (activeInstall == null && installQueue.isEmpty()) {
+                activeInstall = item.id
+                true
+            } else {
+                installQueue.addLast(item)
+                false
+            }
+        }
+        if (first) commitNext(item)
+    }
+
+    /** 从队列里取消一个尚未提交的任务（用户点了取消） */
+    private fun dropQueued(id: String) {
+        synchronized(installQueue) { installQueue.removeAll { it.id == id } }
+    }
+
+    /** 一个安装会话结束：放掉队首，按顺序提交下一个 */
+    private fun releaseInstall(id: String) {
+        synchronized(pendingConfirm) { pendingConfirm.remove(id) }
+        if (activeInstall == null && installQueue.isEmpty()) return
+        val next = synchronized(installQueue) {
+            if (activeInstall != id) null
+            else {
+                activeInstall = null
+                installQueue.removeFirstOrNull()
+            }
+        } ?: return
+        activeInstall = next.id
+        commitNext(next)
+    }
+
+    /** 提交下一个安装会话：markInstalling 必须在主线程写 Compose 状态，commit 在 IO */
+    private fun commitNext(item: QueuedInstall) {
+        val c = appCtx ?: return
+        markInstalling(c, item.id, item.app, item.pkg)
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { commit(c, item.pkg, item.id, item.file) }
+            } catch (e: Exception) {
+                /* 系统安装器提交失败（部分 ROM 会直接拒）：交给系统安装界面兜底 */
+                if (!handOff(c, item.id, item.file)) {
+                    failed(item.id, e.message ?: str(R.string.err_generic))
+                }
+                releaseInstall(item.id)
+            }
+        }
+    }
+
+    /**
+     * 系统安装确认框。只能在前台 Activity 里启动；否则 Android 10+ 后台启动限制会静默丢弃，
+     * 表现为「正在安装」一直挂着、没有弹窗。被拦下的先存起来，回到前台再按序弹出。
+     */
+    fun showConfirm(id: String, confirm: Intent, apk: File?) {
+        val act = foreground
+        if (act == null || act.isFinishing || act.isDestroyed) {
+            synchronized(pendingConfirm) { pendingConfirm[id] = confirm }
+            return
+        }
+        synchronized(pendingConfirm) { pendingConfirm.remove(id) }
+        val shown = runCatching {
+            act.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
+        if (!shown) {
+            val handed = apk != null && handOff(act, id, apk, keepState = true)
+            if (!handed) failed(id, str(R.string.err_blocked))
+            releaseInstall(id)
+        }
+    }
+
+    /** 回到前台：补弹之前被后台启动限制拦下的确认框，一次只弹一个 */
+    private fun flushPendingConfirm() {
+        val act = foreground ?: return
+        val entry = synchronized(pendingConfirm) {
+            pendingConfirm.entries.firstOrNull()?.let { e ->
+                pendingConfirm.remove(e.key)
+                e.key to e.value
+            }
+        } ?: return
+        val shown = runCatching {
+            act.startActivity(entry.second.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
+        if (!shown) {
+            failed(entry.first, str(R.string.err_blocked))
+            releaseInstall(entry.first)
         }
     }
 
@@ -312,12 +439,9 @@ object Installer {
                         return@launch
                     }
                 }
-                markInstalling(appCtx, app.id, app, targetPkg)
-                try {
-                    withContext(Dispatchers.IO) { commit(appCtx, targetPkg, app.id, file) }
-                } catch (e: Exception) {
-                    if (!handOff(appCtx, app.id, file)) throw e
-                }
+                /* 只把下载好的包排进串行安装队列：多个应用同时「全部更新」时，
+                   确认框一次只弹一个，装完上一个再提交下一个（见 [installQueue]） */
+                enqueueInstall(QueuedInstall(app.id, targetPkg, file, app))
             } catch (e: Cancelled) {
                 /* 用户主动取消：不弹失败、不改状态（cancel() 已经清过） */
             } catch (e: Exception) {
@@ -1196,7 +1320,11 @@ object Installer {
             .setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         ctx.startActivity(intent)
-        if (!keepState) put(id, null)
+        if (!keepState) {
+            put(id, null)
+            dropQueued(id)
+            releaseInstall(id)
+        }
     }.isSuccess
 
     /** APK 里声明的包名。读不出来就返回 null —— 那种情况交给系统去拒绝，不在这里编造结论。 */
@@ -1208,11 +1336,19 @@ object Installer {
     fun finished(id: String) {
         put(id, null)
         Device.tick++
+        releaseInstall(id)
     }
 
     fun failed(id: String, message: String) {
         put(id, Job.Failed(message))
         Device.tick++
+        dirtyQueue(id)
+    }
+
+    /** 失败/取消时把该 id 清出队列，并放掉在途会话让下一个继续 */
+    private fun dirtyQueue(id: String) {
+        dropQueued(id)
+        releaseInstall(id)
     }
 
     /**
@@ -1228,6 +1364,8 @@ object Installer {
         tokens.remove(id)?.cancel()
         tasks.remove(id)?.cancel()
         put(id, null)
+        synchronized(pendingConfirm) { pendingConfirm.remove(id) }
+        dirtyQueue(id)
     }
 
     /** 系统安装器回报「用户取消」时走这里；没有在途下载可掐，只清状态 */
@@ -1235,6 +1373,8 @@ object Installer {
         tokens.remove(id)?.cancel()
         tasks.remove(id)?.cancel()
         put(id, null)
+        synchronized(pendingConfirm) { pendingConfirm.remove(id) }
+        dirtyQueue(id)
     }
 
     /** 预检说装不上：直接把原因作为失败弹层显示，不下载、不问安装权限 */
@@ -1321,12 +1461,12 @@ class InstallResultReceiver : BroadcastReceiver() {
                 } else {
                     @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 }
-                val shown = confirm != null && runCatching { ctx.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
-                if (!shown) {
-                    val apk = intent.getStringExtra("apk")?.let(::File)
-                    if (apk == null || !Installer.handOff(ctx, id, apk)) {
-                        Installer.failed(id, str(R.string.err_blocked))
-                    }
+                val apk = intent.getStringExtra("apk")?.let(::File)
+                if (confirm != null) {
+                    Installer.showConfirm(id, confirm, apk)
+                } else {
+                    val handed = apk != null && Installer.handOff(ctx, id, apk, keepState = true)
+                    if (!handed) Installer.failed(id, str(R.string.err_blocked))
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> Installer.finished(id)

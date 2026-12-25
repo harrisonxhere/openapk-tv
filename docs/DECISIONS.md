@@ -4573,3 +4573,23 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
   `docs/releases/v1.1.17.md`；README 自动同步到 1.1.17 / 4.1 MB；补触发后 `updates.json`
   `generated=2026-12-22T09:19:08Z`、`self.tag=v1.1.17`，APK 直链 HEAD 200。
 - web 视觉 WIP 未动；网站 13 语上线仍属另一件事（本次未提交 web 仓库）。
+
+### §151 「全部更新」只弹第一个安装确认框（2026-12-24）
+- 现象：多个可更新应用点「全部更新」，只有第一个弹系统安装确认框；装完后其余停在「正在安装」不弹窗，
+  取消后再点「安装」才弹。`onUpdateAll` 是 `updatable.forEach { Installer.start(ctx, it) }`，下载并发，
+  各任务下完各自 `commit()`。
+- 根因：`InstallResultReceiver` 收到 `STATUS_PENDING_USER_ACTION` 后用 BroadcastReceiver 的 context 直接
+  `startActivity(confirm)`。第一个确认框一出现，我们的 `MainActivity` 就退到后台；后续确认框的
+  `startActivity` 被 Android 10+ 后台启动限制静默丢弃（同 §12 开机广播拉不起 Activity），
+  PackageInstaller 会话却一直 pending，界面只留 `Job.Installing`。用户取消回到前台再点安装时重新
+  `commit()`，此时应用在前台，弹窗恢复。并发提交多个会话还会互相顶掉 / 部分 ROM 只留一个 pending。
+- 修复（`Installer.kt`）：
+  1. 下载仍并发，但「提交安装」串行化：`installQueue` + `activeInstall`，`enqueueInstall` /
+     `releaseInstall` / `commitNext`；一次只向 PackageInstaller 提交一个会话，结束（成功/失败/取消/
+     包广播 settle/3 min watchdog/handOff）后按序提交下一个。
+  2. `init(ctx)` 注册 `Application.ActivityLifecycleCallbacks` 维护 `foreground`；确认框改由
+     `showConfirm()` 在前台 Activity 里启动。不在前台时把 confirm Intent 存进 `pendingConfirm`，
+     回到前台（`onActivityResumed` → post `flushPendingConfirm`）按序补弹，一次一个。
+  3. `releaseInstall` 清掉对应 `pendingConfirm`，`cancel`/`cancelled` 同步 `dropQueued`，避免过期会话残留。
+- `compileDebugKotlin --offline` 通过；**未提交、未 push、未发版**，尚未在真机/模拟器复测
+  （需 ≥2 款可更新应用点「全部更新」，确认逐个弹窗、装完一个自动接下一个）。
