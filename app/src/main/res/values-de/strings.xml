@@ -85,6 +85,7 @@
     <string name="err_unsupported_android">Diese App benötigt %1$s. Dieser TV läuft mit %2$s.</string>
     <string name="err_unsupported_new">Dieser Build ist für %1$s oder älter. Dieser TV läuft mit %2$s.</string>
     <string name="err_unsupported_abi">Dieser Build ist für %1$s. Dieser TV unterstützt %2$s.</string>
+    <string name="err_downgrade">Auf diesem TV ist bereits ein Build mit höherem Versionscode installiert (installiert: %1$s, Code %2$d; dieses Paket: %3$s, Code %4$d). Android lehnt es als Downgrade ab – bitte zuerst deinstallieren und dann neu installieren.</string>
     <string name="err_pkg_changed">Anderer Paketname — Android kann nicht direkt aktualisieren. Deinstalliere die alte Version und installiere erneut.</string>
     <string name="migrate_title">Dieses Update ist eine andere App</string>
     <string name="migrate_body">%1$s hat einen neuen Paketnamen erhalten (%2$s → %3$s). Android kann nicht über Paketnamen hinweg aktualisieren, daher muss die alte Version zuerst deinstalliert werden.</string>

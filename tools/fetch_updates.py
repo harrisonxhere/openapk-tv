@@ -336,8 +336,26 @@ def tag_version_detached(tag, version_name):
     return bool(t) and bool(v) and t != v
 
 
+_API_RANGE_RE = re.compile(r"[-_.]api(\d{1,2})-(\d{1,2})(?=[-_.]|$)", re.I)
+
+
+def api_range_of(name):
+    """文件名里写死的 API 区间：`BT-v0.9.44-universal-api19-22.apk` → (19, 22)。
+
+    上游把「给老系统单独编的包」直接标在文件名上，包名、ABI、tag 与主包完全相同，
+    只有文件名标了区间（客户端 `apiRangeOf` / `sdkFits` 靠它排除不适用于本机的包）。
+    索引端去重必须把不同区间分桶，否则体积更大的 api19-22 包会把现代系统用的
+    universal 挤掉；反过来只留一个区间也不行 —— 老系统电视就装不上能兼容的包。
+    """
+    m = _API_RANGE_RE.search(str(name or ""))
+    if not m:
+        return None
+    lo, hi = int(m.group(1)), int(m.group(2))
+    return (lo, hi) if lo <= hi else None
+
+
 def dedupe_same_pkg(apks, tag):
-    """同一个「包名 + ABI」只留一个 APK。
+    """同一个「包名 + ABI + API 区间」只留一个 APK。
 
     Aerial tv 一个 Release 挂三个包：standard / guard 都是 `app.orchard.tv`，
     versionCode 也相同（180），只有 versionName 差个 `-guard` 后缀、体积差 145 字节。
@@ -352,15 +370,22 @@ def dedupe_same_pkg(apks, tag):
     `chooseApk` 的 ABI 优先级挑；按包名单键分组会把四档合成一档，选了
     arm64 的电视拿到 x86 包就报「不支持」。
 
+    文件名带 API 区间的老系统变体（BT 的 `universal-api19-22` 与 `universal`）同理
+    必须分桶：两者同包名同 ABI，api19-22 包体积更大且 versionCode（60）反而比
+    universal（59）大，按单键去重会只留老系统包，现代电视拿到的就是它。按区间
+    分开后两个都保留，客户端按本机 SDK 选对应的那个。
+
     包名缺失（注解失败）的条目不动，避免把不相干的 APK 合成一组。
     """
     groups = {}
     for a in apks:
         pkg = a.get("pkg")
         if pkg:
-            groups.setdefault((pkg, a.get("abi") or ""), []).append(a)
+            groups.setdefault(
+                (pkg, a.get("abi") or "", api_range_of(a.get("name"))), []
+            ).append(a)
     drop = set()
-    for (pkg, abi), group in groups.items():
+    for (pkg, abi, _api_range), group in groups.items():
         if len(group) < 2:
             continue
 

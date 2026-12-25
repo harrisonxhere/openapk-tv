@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
         /* 包安装广播：PackageInstaller 的终态在部分 TV ROM 上不会回传，
            靠它把「正在安装」收掉（见 Installer.installingPkg 的注释） */
         Installer.init(applicationContext)
+        ElevatedInstall.init(this)
         Prefs.systemDark = isNight(resources.configuration)
         setContent {
             /* 更新索引：先读缓存（立刻能显示「可更新」），首帧后 2.5s 再联网刷新。

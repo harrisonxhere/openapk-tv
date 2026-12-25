@@ -83,6 +83,7 @@
     <string name="err_unsupported_android">Aplikasi ini membutuhkan %1$s. TV ini menjalankan %2$s.</string>
     <string name="err_unsupported_new">Build ini untuk %1$s atau lebih lama. TV ini menjalankan %2$s.</string>
     <string name="err_unsupported_abi">Build ini untuk %1$s. TV ini mendukung %2$s.</string>
+    <string name="err_downgrade">TV ini sudah memiliki build dengan kode versi lebih tinggi (terpasang: %1$s, kode %2$d; paket ini: %3$s, kode %4$d). Android menolaknya sebagai downgrade — hapus aplikasi terlebih dahulu, lalu pasang lagi.</string>
     <string name="err_pkg_changed">Nama paket berbeda — Android tidak memperbarui di tempat. Copot versi lama, lalu pasang lagi.</string>
     <string name="migrate_title">Pembaruan ini adalah aplikasi lain</string>
     <string name="migrate_body">%1$s berganti nama paket (%2$s → %3$s). Android tidak bisa memperbarui antar-paket, jadi build lama harus dicopot dulu.</string>

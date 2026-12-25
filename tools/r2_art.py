@@ -18,7 +18,8 @@
     python tools/r2_art.py --key foo.png --file data/art/foo.png
     python tools/r2_art.py --dry-run --all       # 只打印映射，不上传
 
-依赖：本机已 `wrangler login`（OAuth 凭据在 ~/.wrangler/config/default.toml）。
+依赖：本机已 `wrangler login`（OAuth 凭据在 ~/.wrangler/config/default.toml），
+      或 openapk-web/.env 里配了含 Cloudflare R2:Edit 权限的 CLOUDFLARE_API_TOKEN。
 脚本会并发调用 wrangler r2 object put；单个文件约 2s，首次全量约 4~8 分钟。
 """
 import argparse
@@ -102,6 +103,19 @@ def _env():
         env.pop(k, None)
     env["NO_PROXY"] = "*"
     env.setdefault("WRANGLER_SEND_METRICS", "false")
+    # 子进程 cwd 在 openapk-web/node_modules/wrangler/bin，wrangler 读不到项目根目录的 .env；
+    # 这里显式补进凭据，避免误用 ~/.wrangler/config/default.toml 里已过期的 OAuth token。
+    dotenv = os.path.join(os.path.dirname(WRANGLER), "..", "..", "..", ".env")
+    if os.path.isfile(dotenv):
+        with open(dotenv, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k, v = k.strip(), v.strip().strip('"').strip("'")
+                if k.startswith(("CLOUDFLARE_", "CF_")) and not env.get(k):
+                    env[k] = v
     return env
 
 

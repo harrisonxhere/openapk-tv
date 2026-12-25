@@ -357,9 +357,24 @@ object Installer {
         active = jobs.values.any { it is Job.Downloading || it == Job.Checking || it == Job.Installing }
     }
 
-    fun canInstall(ctx: Context) = ctx.packageManager.canRequestPackageInstalls()
+    /* API 26 才有「安装未知应用」运行时权限；Android 6/7 直接允许侧载 */
+    fun canInstall(ctx: Context) =
+        Build.VERSION.SDK_INT < 26 || ctx.packageManager.canRequestPackageInstalls()
+
+    /** 特权通道就绪时跳过「安装未知应用」开关；显式选了不可用通道则提前给原因 */
+    private fun applyGate(ctx: Context, appCtx: Context, id: String): Boolean {
+        val gate = ElevatedInstall.gate(appCtx)
+        if (gate.ok) return true
+        put(id, Job.Failed(gate.message ?: str(R.string.err_generic)))
+        gate.ask?.invoke()
+        return false
+    }
 
     fun openInstallPermission(ctx: Context) {
+        if (Build.VERSION.SDK_INT < 26) {
+            runCatching { ctx.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            return
+        }
         val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { ctx.startActivity(intent) }
@@ -383,11 +398,7 @@ object Installer {
             put(app.id, Job.Failed(compatMessage(choice)))
             return
         }
-        if (!canInstall(appCtx)) {
-            put(app.id, Job.Failed(str(R.string.err_allow_install)))
-            openInstallPermission(ctx)
-            return
-        }
+        if (!applyGate(ctx, appCtx, app.id)) return
         /* 先选包，再决定装给谁：一个 Release 里可能既有 Android 4.x 专用的 lite
            （包名 app.orchard.tv.lite），也有 5.0+ 的 standard（app.orchard.tv）。
            选包和版本判定共用 [pickApk]，两边口径不一致就会出现「按 2.24 提示更新、
@@ -410,6 +421,21 @@ object Installer {
                     otherName = other.name,
                     otherIcon = other.art.banner ?: other.art.icon,
                 ))
+                return
+            }
+            /* 降级保护：上游同一个 Release 可能给老系统单独编包（BT 的 api19-22 包
+               versionCode 60 比现代系统用的 universal 59 还大）。已装的老系统变体在
+               现代电视上覆盖装 universal 时，59 < 60 会被系统以
+               INSTALL_FAILED_VERSION_DOWNGRADE 拒绝；提前拦住并说清楚原因，
+               别等下载完几十 MB 才吐一串英文。apk.code 为 0 表示没注解，不知道就不拦。 */
+            if (apk.code > 0L && inst.versionCode > 0L && apk.code < inst.versionCode) {
+                put(app.id, Job.Failed(str(
+                    R.string.err_downgrade,
+                    inst.versionName ?: "?",
+                    inst.versionCode,
+                    apk.ver ?: app.versionName ?: app.version,
+                    apk.code,
+                )))
                 return
             }
         }
@@ -463,11 +489,7 @@ object Installer {
     fun startSelfUpdate(ctx: Context, apk: Apk) {
         val appCtx = ctx.applicationContext
         if (busy(SELF_ID)) return
-        if (!canInstall(appCtx)) {
-            put(SELF_ID, Job.Failed(str(R.string.err_allow_install)))
-            openInstallPermission(ctx)
-            return
-        }
+        if (!applyGate(ctx, appCtx, SELF_ID)) return
         val file = File(Device.cacheDir(appCtx), "openapk-${apk.name}")
         val token = CancelToken()
         tokens[SELF_ID] = token
@@ -1288,7 +1310,23 @@ object Installer {
         return null
     }
 
-    private fun commit(ctx: Context, pkg: String, id: String, file: File) {
+    private suspend fun commit(ctx: Context, pkg: String, id: String, file: File) {
+        /* 特权通道（issue #3）：自动档只在「通道本身没跑通」时回退系统安装器；
+           pm 明确拒绝（签名冲突 / 空间不足 / 不兼容）就是真实失败，回退也只会再失败一次。 */
+        val link = ElevatedInstall.active(ctx)
+        if (link != null) {
+            when (val r = ElevatedInstall.perform(ctx, file)) {
+                PmReply.Ok -> { withContext(Dispatchers.Main) { finished(id) }; return }
+                is PmReply.Error -> {
+                    if (r.transport && Prefs.installMode == Prefs.INSTALL_AUTO) {
+                        Log.w(TAG, "Elevated $link transport failed, falling back to PackageInstaller: ${r.detail}")
+                    } else {
+                        withContext(Dispatchers.Main) { failed(id, ElevatedInstall.messageOf(r)) }
+                        return
+                    }
+                }
+            }
+        }
         val pi = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(pkg)

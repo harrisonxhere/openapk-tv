@@ -36,8 +36,8 @@
 adb install -r openapk-tv-1.0.2.apk
 \`\`\`
 
-Android 9+ · arm64-v8a / armeabi-v7a / x86 · overwrite-installable from v1.0.1
-Android 9 以上 · 三种 ABI 都支持 · 可从 v1.0.1 覆盖安装
+Android 7+ · arm64-v8a / armeabi-v7a / x86 · overwrite-installable from v1.0.1
+Android 7 以上 · 三种 ABI 都支持 · 可从 v1.0.1 覆盖安装
 ```
 
 ## 参考

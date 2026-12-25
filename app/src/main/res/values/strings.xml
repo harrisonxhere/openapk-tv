@@ -85,6 +85,7 @@
     <string name="err_unsupported_android">This app needs %1$s. This TV runs %2$s.</string>
     <string name="err_unsupported_new">This build is for %1$s or older. This TV runs %2$s.</string>
     <string name="err_unsupported_abi">This build is for %1$s. This TV supports %2$s.</string>
+    <string name="err_downgrade">This TV already has a build with a higher version code (installed: %1$s, code %2$d; this build: %3$s, code %4$d). Android rejects it as a downgrade — uninstall the app first, then install again.</string>
     <string name="err_pkg_changed">Different package name — Android won\'t update in place. Uninstall the old version, then install again.</string>
     <string name="migrate_title">This update is a different app</string>
     <string name="migrate_body">%1$s switched to a new package name (%2$s → %3$s). Android can\'t update across package names, so the old build has to be uninstalled first.</string>
@@ -488,4 +489,21 @@ A Bluetooth keyboard works too.</string>
     <string name="mine_stat_installed_sub">+ %1$d other apps</string>
     <string name="mine_stat_update">Updates</string>
     <string name="mine_clear_cache">Clear cache</string>
+
+    <!-- Privileged install channels (issue #3) -->
+    <string name="set_install_method">Install method</string>
+    <string name="install_auto">Auto</string>
+    <string name="install_native">System installer</string>
+    <string name="install_root">Root</string>
+    <string name="install_shizuku">Shizuku</string>
+    <string name="install_dhizuku">Dhizuku</string>
+    <string name="install_state_auto">Auto · %1$s</string>
+    <string name="install_state_ready">%1$s · ready</string>
+    <string name="install_state_denied">%1$s · permission needed</string>
+    <string name="install_state_absent">%1$s · not available</string>
+    <string name="toast_install_mode">Install method: %1$s</string>
+    <string name="toast_install_absent">%1$s is not available on this TV</string>
+    <string name="err_priv_denied">Permission for %1$s was not granted. Allow it and press Install again.</string>
+    <string name="err_priv_absent">%1$s is not installed or activated on this TV.</string>
+    <string name="err_priv_transport">Privileged install failed: %1$s</string>
 </resources>

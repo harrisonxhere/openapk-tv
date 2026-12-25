@@ -4754,3 +4754,224 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
   `self.tag=v1.1.19`，且 `7788dev-pandatv` 已写入：`tag=v1.2.19`，
   `apks=[Panda-TV-1.2.12.apk, app.panda.tv, ver=1.2.12, code=33, sdk=21, size=14839012]`
   （手机包已剔除）；远程 `catalog.json.gz` 中 `skipUpdates=true` + `versionFromApk=true` 并存。
+
+### §158 BT 安装失败（降级保护）与索引去重修复（v1.1.20）
+- 现象：模拟器装 BT 0.9.45（`com.chinasoul.bt`，versionCode 60）更新 v0.9.46 报
+  `INSTALL_FAILED_VERSION_DOWNGRADE: Update version code 59 is older than current 60`。
+- 根因 ①（客户端）：上游每个 Release 同发两支同包名同签名的包——`universal.apk`
+  （Android 6+，minSdk 23，versionCode 固定 **59**）与 `universal-api19-22.apk`
+  （Android 4.2–5.1，minSdk 17，versionCode 固定 **60**）。两支 code 不共用一个递增序列。
+  模拟器之前装的是 api19-22 支（code 60）；1.1.19 客户端按 `apiRangeOf` 正确排除老系统包、
+  选 universal，但未预检候选 `apk.code < 已装 versionCode`，下载完才被系统拒绝。
+  修复：`Installer.start()` 在 `Device.installed(appCtx, targetPkg)` 命中且
+  `apk.code > 0 && inst.versionCode > 0` 时，若 `apk.code < inst.versionCode` 直接
+  `Job.Failed(R.string.err_downgrade)`（带已装/此包 versionName 与 code，提示先卸载再装），
+  不下载、不问权限；`err_downgrade` 补全 13 种语言 strings.xml。
+- 根因 ②（索引端）：`dedupe_same_pkg` 只按 `(pkg, abi)` 分组，BT 四支 APK 全为同包名
+  `any`（含 `BT-` 前缀重复上传的 `universal*.apk`），体积更大的 api19-22（4,089,274 B）
+  总挤掉 universal（3,704,332 B），线上/目录索引只剩老系统包。
+  修复：`fetch_updates.py` 加 `api_range_of(name)`（正则 `[-_.]api(\d{1,2})-(\d{1,2})(?=[-_.]|$)`，
+  与客户端 `API_RANGE` 同规则），`dedupe_same_pkg` 分组键改为 `(pkg, abi, api_range)`；
+  通用包与 api19-22 各留一支（同区间重复上传仍去重），客户端 `sdkFits` 按本机 SDK 选。
+- 验证：`test_fetch_updates.py` 新增 `test_bt_api_range_variant_kept_separate_from_universal`
+  （4 支 BT 资产 → 保留 2 支，通用包 ver 0.9.46/code 59/sdk 23，api19-22 保留），18 项全过；
+  `compileDebugKotlin --offline` 通过；13 份 strings.xml XML 校验通过。尚未提交/发版。
+
+### §159 降低最低系统到 Android 7（API 24，Issue #5，v1.1.20）
+- Issue #5 请求支持 Android 7（SDK 24），报 `INSTALL_FAILED_OLDER_SDK: Requires newer sdk version #28`。
+  `app/build.gradle.kts` 自 1.0.0 起即 `minSdk = 28`，README 也一直标 Android 9+，属有意门槛而非故障。
+- 依赖侧不挡：本地 48 个 AAR 的最高 `minSdk` 为 23（Compose 系列与 `tv-material:1.1.0`）。
+  代码侧挡点：`java.time`（API 26）、`canRequestPackageInstalls` /
+  `ACTION_MANAGE_UNKNOWN_APP_SOURCES`（26）、`GET_SIGNING_CERTIFICATES` / `signingInfo` /
+  `longVersionCode`（28）。
+- 修复：新增 `Dates.kt` 统一日期工具（API 26+ 沿用 java.time，低版本用
+  `SimpleDateFormat`/`Calendar`，不引 `desugar_jdk_libs`），替换 `Data.kt` / `Screens.kt`
+  共 15 处 java.time 调用；`Device.certFlags()` / `versionCodeOf()` / `certs()` 在
+  API <28 退回 `GET_SIGNATURES` / `versionCode` / `signatures`（`Catalog.cacheKey` 同步）；
+  `Installer.canInstall` / `openInstallPermission` 在 API <26 直接放行并跳到安全设置；
+  `minSdk = 24`。
+- 真机实测（新建 AVD `tv_api23` / `tv_api24`，`-gpu host`）：
+  - API 23（Android 6）：线上 v1.1.19 复现 `INSTALL_FAILED_OLDER_SDK`；试编 `minSdk 23`
+    包能装但启动即崩 `NoSuchMethodError: java.util.HashMap.putIfAbsent`（Compose runtime
+    实际调用了 API 24 方法，尽管 AAR 声明 23）→ 不引 desugaring 的真实下限是 24。
+  - API 24（Android 7）：`minSdk 24` 包 `Success` 安装，启动无 FATAL，
+    `uiautomator dump` 首页与方向键焦点移动渲染正常。
+- 体积：线上 v1.1.19 4,610,557 B → minSdk 24 包 3,566,101 B（小 1,044,456 B），
+  原因是 `minSdk < 28` 时 dex 由不压缩直读改为压缩存储，dex 未压缩大小基本不变。
+- README / README.zh-CN / 发版模板 / `docs/releases/v1.1.20.md` 已同步 Android 7+；
+  代码与文档仍未提交、未发版。
+
+### §160 卡片加载中/缺图兜底与详情页同取色（v1.1.20 WIP）
+- 现象：StreamVault IPTV 等应用详情页顶部图框是横幅的深蓝底（`edgeColors` +
+  `Fit`），而列表卡片在横幅尚未下载完成时先闪中性灰 / 图标色相（深绿）块，
+  看起来和详情页不是同一个颜色。用户要求「只改加载中/缺图兜底，加载成功后不动，
+  外层卡片背景不改」。
+- 口径：详情页 `bigArt = if (shots.isEmpty() && feature 有效) feature else banner`，
+  取 `edgeColors(bigArt)` 水平渐变（见 `DetailScreen`）。新增 `detailEdges(app)` 用同一
+  优先级请求 32px 探测图算 `edgeColors`（缩到 24×8 取左右 2 列，与详情页 960px 图
+  完全同比例），故加载中 / 缺图时就能提前显示详情页同款边缘色；若探测图也拿不到
+  （banner 真缺 / 404），返回 null 退回原 `NameCard` 彩色兜底——此时详情页同样
+  `bigArt == null`，两边仍一致。
+- `SkeletonTile` 加可选 `edges`、`NameCard` 加可选 `edges`；接入 `HotRow` / `Cover` /
+  `PosterCard` / `MoreRow` / `HeroArt` / `DetailScreen` 两处图框，共 8 个兜底分支。
+  有横幅时 `edgeColors` 优先用已加载的大图，兜底色只在 `bmp == null` 时生效，
+  图到位后不跳色。
+- 验证：`assembleDebug --offline -Popenapk.catalogIndexUrl=` 通过；API24 模拟器
+  `emulator-5560` 清 `cache/img` 后搜索 StreamVault，加载完成卡片为深蓝底 + logo，
+  与详情页截图同色。仍未提交、未 push、未发版。
+- **2026-12-25 补记（用户截图：每日发现与详情仍不统一）**：根因不在取色算法，而是
+  `edgeColors()` 里 `bm.config == Bitmap.Config.HARDWARE` —— `HARDWARE` 是 API 26 才加的
+  枚举常量，API 24 设备执行到这一行抛 `NoSuchFieldError`，被 `runCatching{}.getOrDefault(BlurBase)`
+  静默吞掉，**API24 上所有 `edgeColors` 永远返回 `C.BlurBase`（0xFF12151C）**。
+  详情页头部图框看起来仍是紫/蓝色，只是因为横幅本身（Fit）盖满了整块框；而每日发现
+  `HotRow` 的缩略图经过 `trimIcon` 只留 logo 横条，四周露出的是兜底色 → 发黑。
+  修复：不再引用 `HARDWARE`，只认软件配置（ARGB_8888 / RGB_565），其余 `copy(ARGB_8888,false)`；
+  若复制出临时位图，`edgeColors` 结束前 `recycle`。实测 API24 上 Megacubo 首页缩略图底
+  (80,80,110)、详情头框 (80,81,112)、详情预览框侧边 (79,80,110) 一致；API36 正常。
+
+### §161 每日发现/列表缩略图与详情页头部统一画法（v1.1.20 WIP）
+- 用户追问「代码是一样的吗，为什么详情页融合更好」→ 核对两处代码不同：
+  详情页头部 168×94 是 `Image(bmp, fillMaxSize(), Fit)`，整张 16:9 横幅盖满框，衬底
+  `edges` 渐变根本露不出来；而 `HotRow` 先 `trimIcon` 把横幅裁成 logo 条（Luncher
+  裁后 3.03:1）再 `padding(4.dp)` Fit 进 90×50，上下各露出约 11dp 的衬底渐变。
+- 衬底渐变发暗的原因：旧 `edgeColors` 把图缩到 24×8 再取左右各 2 列平均，一列覆盖
+  整幅图 ~4.2% 宽；Luncher / Moonlight XR 的 logo 铺到 90% 宽（离边仅 4.5–4.8%），
+  logo 深色描边被平均进边缘色。实测 Luncher 640×360 上 24×8 第 1 列第 3–5 行是
+  #22252b（TV 图标描边），返回左色 (55,106,184) vs 横幅蓝 (61,123,217) → 接缝。
+- 修复：
+  1. `HotRow`、`MoreRow` 去掉 `trimIcon` + 内边距，改为与详情页头部同一条
+     `Image(bmp, fillMaxSize(), Fit, High)`，16:9 横幅整图铺满（90×50 与 1.8:1 只差
+     0.5dp 侧缝；详情页 1.787:1 同理）；兜底 `SkeletonTile`/`NameCard` 仍走 detail。
+  2. `edgeColors` 不再缩到 24×8 取列，改为直接读原图最外圈 1/64 宽竖条（行/列抽样，
+     每侧几百像素）做平均，取到的就是真实边缘色，衬底与相邻图像不再有色差。
+- 验证：`assembleDebug` 通过，两台模拟器装 21:08 包实测：5560 上 Luncher 缩略图整块
+  纯蓝 (61,123,217)（此前上下暗带 58,115,201），与详情页头像框同色；5556 上
+  StreamVault/MassDroid/PiuLink/Luncher 四款正常。仍未提交、未 push、未发版。
+
+## 162. 文字封面（无图卡片里的字）只写项目名，不带括号别名（2026-12-25）
+
+- 用户反馈：`CyreneNameRoller（Cyrene点名器）` 这类无图标无横幅条目，文字封面里
+  把别名一起排了进去，与旁边标题重复且把主名压小 → 「文字封面不需要后面别名」。
+- 口径：`NameCard` 的 `absent` 分支（确实没图）从 `AppTitle(app, ...)` 改为
+  `T(app.name, ...)`，字号按 `app.name` 计算；标题、搜索、`displayName` 仍保留
+  `项目名（实际名）`，只是封面内不再重复。
+- 验证：21:12 包装两台模拟器；5556 分类「其它」列表 CyreneNameRoller 封面只剩
+  `CyreneNameRoller`（下方条目名仍带别名），详情页头部封面同样只剩项目名。
+  改动 `Screens.kt`（NameCard absent 分支）。仍未提交、未 push、未发版。
+
+
+## 163. 主推卡轮播指示器改到右上角胶囊（2026-12-25）
+
+- 用户给设计稿要求「指示器放到右上角，采用如图设计试试」：深色半透明圆角胶囊内
+  一排点，当前项拉成白色长条（30×9 设计稿比例 → 18×5dp），其余为白色半透明小圆点
+  （5×5dp，alpha 0.42），间距 5dp，胶囊底色 `0x66070A11`、内边距 8dp、高 20dp，
+  与左上角 `HeroMeta` 对称（end 22dp / top 20dp）。
+- 实现：`Screens.kt` 删除 `HeroDotsInline`（原嵌在 `HeroText` 标题与卖点之间），
+  新增 `HeroDotsBadge(count, active)`，在 `HeroCarousel` 外层 Box 中与 `HeroText`/
+  `HeroMeta` 同级、画在压暗层之上；`HeroText` 去掉 dotsCount/dotsActive 参数，
+  文字区只剩标题 + 卖点。
+- 验证：21:17 包两台模拟器；5556 首页 Aerial 卡右上角显示 9 点胶囊（首项白条），
+  与设计稿一致；5560 Lemuroid 卡 15 点胶囊正常排布。改动仅 `Screens.kt`。
+  仍未提交、未 push、未发版。
+
+
+## 164. 收录 whyun-android/nuanping（NuanPing 暖屏）与 wuniversales/AntiV（2026-12-25）
+
+- 用户给两个项目地址直接入库，四维去重通过；`releases/latest` 分别为 `v0.3.0` /
+  `v1.4.5`，与所选 APK tag 一致，无需 `skipUpdates`。
+- **NuanPing**：`com.whyun.nuanping`、code 3 / 0.3.0、minSdk 19、GPL-3.0、Leanback，
+  `Launchers`，单包 100,743 B；仓库自带 1280×720 `tvBanner.png`、512×512 `icon.png`
+  与 4 张 1920×1080 横屏截图，全部走 raw。`appName=暖屏`。
+- **AntiV**：`com.antiv.app`、code 96 / 1.4.5、minSdk 29、无许可证声明、Leanback，
+  `VPN & network`，单包 5,785,455 B（四 ABI）；仓库零图片，已从 APK 自适应矢量图标
+  （背景 `#0B3B2E` + 前景 `res/Qr.xml` 盾牌对勾）渲染 `data/art/antiv-icon.png` (512×512)。
+  R2 上传因 wrangler OAuth 刷新失败受阻（与既有 40+ 张待传自补图同队列），
+  故 `art` 暂空；恢复 `wrangler login` 后 `python tools/r2_art.py --all` 并回填
+  `art.icon=https://art.openapktv.com/antiv-icon.png` 与 `art-cache.json` patch。
+- 13 语简介已写三处，三处 catalog 新增置顶且 assets==web；网站 D1 已同步。
+  未提交、未 push、未发版。
+
+
+## 165. 两个新收录应用的真实 Leanback `android:banner` 与目录配图不一致（2026-12-25）
+
+- 用户给出安装后在 TV 桌面显示的横幅截图，按 `android-tv-banner-resolver` 反查：
+  - NuanPing `app/src/main/AndroidManifest.xml` `<application android:banner="@drawable/banner">`
+    → `app/src/main/res/drawable/banner.xml`（320×180 vector，底 `#3E2216` + 橙房子 `#FF8F00`
+    + 浅橙心 `#FFB74D`，无文字）。与之前写入的 `fastlane/.../tvBanner.png`（带
+    「NuanPing 暖屏」文字与简介的宣传横幅）**不是同一张图**。
+  - AntiV `<application android:banner="@drawable/tv_banner">` 且 LEANBACK activity 同声明
+    → `app/src/main/res/drawable/tv_banner.xml`（320×180 vector，深绿 `#0B3B2E` +
+    浅绿盾牌对勾 `#7BE3AE` + 白色 AntiV 字样 + 下划线 + 两处半透明圆装饰）。
+    之前从 `ic_launcher_foreground.xml` 渲染的 `data/art/antiv-icon.png` 只是方形 icon，
+    没有 AntiV 字样与装饰圆，**也不是同一张图**。
+- 已从两个仓库的 `android:banner` 矢量源渲染 1280×720 PNG：
+  `data/art/nuanping-banner.png`、`data/art/antiv-banner.png`，与用户桌面截图逐元素一致。
+- 用户 21:41 确认替换：三处 catalog 已改——NuanPing `art.banner` → `https://art.openapktv.com/nuanping-banner.png`（`art.icon` 仍用仓库 raw `icon.png`，4 张 shots 不变）；AntiV 原 `art:{}` → `{"banner":"https://art.openapktv.com/antiv-banner.png","icon":"https://art.openapktv.com/antiv-icon.png"}`。网站 `sync-data.mjs` + `sync-d1.mjs` 已重跑（D1 `app_media` 的 catalog 来源会先删后插，已同步）。
+- **R2 仍待传**：`r2_art.py` 三个文件（含 `antiv-icon.png`）上传再次因 wrangler OAuth 刷新失败而 0/3，当前三个 `art.openapktv.com` 地址 HEAD 403；恢复 `wrangler login` 后执行 `python tools/r2_art.py --all` 即生效。未提交、未 push、未发版。
+
+
+## 166. issue #3 特权安装通道：Root / Shizuku / Dhizuku（2026-12-25）
+
+- 来源：用户转来 `harrisonxhere/openapk-tv` issue #3 `[Feature request] Root, Dhizuku and Shizuku installation`。
+  先调研 openshelf：它**只支持 Shizuku**（`Shizuku.bindUserService` + AIDL 把 APK fd 流式喂给 `pm install`），
+  没有 Root / Dhizuku。用户口径：**按其思路做，但代码不要和 openshelf 太相似**。
+- 实现（`ElevatedInstall.kt` + `aidl/app/openapk/IRemotePm.aidl` + `RemotePmService`）：
+  - AIDL 返回 `Bundle(exit, out, err)`，不是靠字符串猜 `Success`；
+  - Root 走 `su 0 pm install -r -i <origin> <apkPath>`（探测先试 `su 0 id` 再退回 `su -c id`，
+    兼容老版 Android su 不认 `-c`）；Shizuku / Dhizuku 共用同一只 `RemotePmService`，
+    以 `ParcelFileDescriptor` 流式喂给 `pm install -r -i <origin> --user current -S <size>` 的 stdin，
+    不落临时文件、也不要求特权进程能读本应用私有目录；
+  - `pm` 输出按 `INSTALL_FAILED_*` 分类映射到现有 `err_conflict` / `err_storage` / `err_incompatible`；
+    **只有传输层故障**（binder 断开 / 超时 / su 起不来）才在自动档回退系统 `PackageInstaller`，
+    pm 明确拒绝就是真实失败，不回退；
+  - 五档 `Prefs.installMode`（0 自动 / 1 系统 / 2 Root / 3 Shizuku / 4 Dhizuku），默认自动，
+    AUTO 优先级 Root → Dhizuku → Shizuku → 系统；就绪时跳过 `REQUEST_INSTALL_PACKAGES` 检查，
+    显式选了未授权 / 未安装通道则提前拦截并拉起授权请求；设置页「安装方式」一行循环切换可用通道。
+- 依赖与打包：`dev.rikka.shizuku:api/provider:13.1.5`、`io.github.iamr0s:Dhizuku-API:2.5.4`；
+  Manifest 加 `ShizukuProvider`、`tools:overrideLibrary="com.rosan.dhizuku.api"`（Dhizuku minSdk 26，
+  本应用 minSdk 24 按 SDK_INT 守卫）、`<queries>` 声明两个管理器包名；
+  `app/proguard-rules.pro` 保留 `RemotePmService` 与 `IRemotePm$Stub` 原名（R8 默认会删 Stub / 改名服务类，
+  release 特权进程会 ClassNotFoundException）。
+- 验证：debug + release 均编译通过，R8 mapping 确认 keep 生效；两台模拟器（API24 / API36）
+  都无 app 级特权通道，设置页显示「自动 · 系统安装器」，点击循环跳过不可用通道落到「系统安装器」；
+  把 Prefs 强设为 Shizuku 后点安装，弹「安装失败 / 这台电视未安装或未激活 Shizuku。」，
+  恢复自动档后正常。**Root / Shizuku / Dhizuku 的真实成功路径未在本机实测**（模拟器无 app 级 su、
+  未装 Shizuku / Dhizuku 管理器）。未提交、未 push、未发版。
+
+
+## 167. R2 自补图全量上传完成（2026-12-25）
+
+- `openapk-web/.env` 里的 `CLOUDFLARE_API_TOKEN` 原先只有 `Account · D1 · Edit`，缺 R2 权限，
+  `wrangler r2 bucket list` 报 `Authentication error [code: 10000]`；`~/.wrangler/config/default.toml`
+  的 OAuth token 已于 2026-12-21 过期且刷新失败。用户给现有 Token 补上 `Account → Cloudflare R2 → Edit`
+  后权限生效（Token 值不变，`.env` 无需换内容）。
+- 修 `tools/r2_art.py`：`_env()` 从 `openapk-web/.env` 显式读取 `CLOUDFLARE_*`/`CF_*` 注入 wrangler 子进程，
+  因为脚本把 cwd 切到 `node_modules/wrangler/bin`，wrangler 读不到项目根 `.env`，会退回过期 OAuth 凭据；
+  顺带更新文件头依赖说明。
+- `python tools/r2_art.py --all` 全量成功 **1030/1030，失败 0**（约 14 分钟）；NuanPing / AntiV 三张
+  `nuanping-banner.png`、`antiv-banner.png`、`antiv-icon.png` HEAD 均 200。未提交、未 push、未发版。
+
+
+## 168. 特权安装成功路径实测与 API24 兼容修复（2026-12-25）
+
+- 为发版前验证 issue #3，先在 API24（userdebug，`emulator-5560`）装 Shizuku 13.6 管理器并用
+  `adb root` + `libshizuku.so` 启动服务，在应用内点「Allow all the time」授权，
+  强制 Shizuku 档安装 Luncher（`com.luncher.launcher`）：成功，无系统确认弹窗，
+  logcat 见 `ShizukuServiceStarter: starting service .../RemotePmService`。
+- **实测抓到真 bug**：`Process.waitFor(long, TimeUnit)` 是 API 26 才有的，API24 上
+  `RemotePmService.installFromDescriptor` 抛 `NoSuchMethodError`（`catch (Exception)` 抓不住 Error），
+  导致特权进程 `Forcefully exiting`；同一调用还存在于 `hasRoot()` 与 `viaSu()`。
+  改为顶层 `awaitProcess(proc, timeoutMs)` 轮询 `exitValue()` + `Thread.sleep(20)`，
+  `RemotePmService` 的 catch 放宽到 `Throwable`，并把 `reader.join` 挪到进程退出之后收尾。
+  debug + release 均编译通过，R8 mapping 确认 keep 生效。
+- **Root 通道**：API24 模拟器自带 AOSP `/system/xbin/su` 硬编码只认 root/shell UID（拒绝 app UID），
+  SuperSU 2.82 未初始化成功、busybox `su` 的 `su 0 <cmd>` 语义不兼容，自制 PIE shim 被 Android 7
+  bionic linker 拒。因此 `su 0 pm install ...` 的真实成功路径**本机无法实测**；
+  但修复后强制 Root 档设置页显示「Root · not available」，点安装弹「Root is not installed or activated
+  on this TV.」，无 `NoSuchMethodError` / JavaBinder 崩溃。真机 Magisk/SuperSU 环境待验。
+- **Dhizuku 通道**：API36 模拟器镜像缺 `android.software.device_admin` feature，
+  `dpm set-device-owner` 报「device does not have the android.software.device_admin feature」，
+  无法激活；API24 亦无该 feature。Dhizuku 与 Shizuku 共用同一只 `RemotePmService`（已验证），
+  但其授权/绑定成功路径同样**本机无法实测**。
+- 结论：三条通道里 **Shizuku 成功路径已实测通过**并修掉一个 API24 崩溃 bug；Root / Dhizuku 受模拟器
+  环境限制未能跑通成功路径，拦截与降级路径正常。未提交、未 push、未发版。

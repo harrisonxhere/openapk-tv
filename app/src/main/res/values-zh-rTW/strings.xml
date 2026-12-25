@@ -87,6 +87,7 @@
     <string name="err_unsupported_android">這個應用需要 %1$s，這台電視是 %2$s。</string>
     <string name="err_unsupported_new">這個安裝包最高支援 %1$s，這台電視是 %2$s。</string>
     <string name="err_unsupported_abi">這個安裝包僅支援 %1$s，這台電視支援 %2$s。</string>
+    <string name="err_downgrade">這台電視上已安裝版本的版本代碼較高（已安裝：%1$s，代碼 %2$d；此套件：%3$s，代碼 %4$d）。Android 會將其視為降級而拒絕安裝，請先解除安裝再重新安裝。</string>
     <string name="err_pkg_changed">包名不同，無法覆蓋升級。請先卸載舊版，再重新安裝。</string>
     <string name="migrate_title">這次更新換成了另一個應用包</string>
     <string name="migrate_body">%1$s 的新版改了包名（%2$s → %3$s）。Android 不允許跨包名覆蓋升級，只能先卸載舊版。</string>

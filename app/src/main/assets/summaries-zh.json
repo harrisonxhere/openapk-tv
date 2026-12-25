@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": "46dbc72db657",
-  "generated": "2026-12-24T15:23:20Z",
+  "revision": "af5ca7b65c73",
+  "generated": "2026-12-25T13:32:29Z",
   "apps": {
     "0991remanon-termos": "电视上的终端模拟器",
     "0mamiis-lanettirr": "自托管 48 语言点播聚合：Nuvio/CloudStream/Stremio，ffprobe 校验与快速搜索",
@@ -3383,6 +3383,7 @@
     "whitedns-whitevpn": "基于 Mihomo 的 VPN 客户端",
     "whois-azam-batman-media-player": "内置 EXP PLAYER 引擎的通用 Android 媒体播放器。在手机、平板、折叠屏、Chromebook 和 Android TV 上流畅播放网页视频",
     "whuzc-starrail-calc": "基于rust语言的崩坏星穹铁道角色伤害计算器",
+    "whyun-android-nuanping": "给家里电视用的简洁桌面：大字、少选项、遥控器全操作，支持开机直达常用应用与天气显示。",
     "wi-wissen-quartett-mediathek": "非官方的 Android TV 应用，用于观看 ARD、ZDF、3sat 和 arte 的媒体库。",
     "wicaebeththeo-wicaby": "所有媒体集中一处：支持 Emby、Jellyfin 和 Plex（以及 WebDAV/SMB 来源）的客户端，适用于 Windows、Linux、Android TV 和 Android 手机。",
     "wiiguy-lightweight-androidtv-launcher": "非常轻量的电视桌面",
@@ -3412,6 +3413,7 @@
     "wplleo-kidslock": "小米电视儿童锁屏应用：开机自启、定时锁屏、五年级汉字认字解锁、家长PIN",
     "wray-lee-parley": "提示词驱动、能识别术语表的同声传译：可自托管、跑在手机上，或用免费额度密钥。语言以提示词文件的形式提供。",
     "wsva-fms-app": "fms 的跨平台应用",
+    "wuniversales-antiv": "开源杀毒与按应用防火墙：用 ClamAV 官方特征库本地扫描已装应用，并提供 DNS/URL 过滤与 VPN 防火墙。",
     "wwwescape-device-info": "Material 3 风格的设备信息查看工具，数据全部留在本机，不申请联网权限。",
     "wwwescape-stream-anything": "为 Android 手机、平板和 Google TV 打造的极简视频播放器，采用 Material 3 设计。粘贴主流视频托管平台（Streamtape、DoodStream、Mixdrop、VOE 等）的链接或直链视频地址即可立即播放——不用账号、没有后端、不做统计分析。",
     "wyattabuntjer-ayn-thor-wow-launcher": "在 AYN Thor 上玩《魔兽世界》",

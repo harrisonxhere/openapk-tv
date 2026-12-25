@@ -87,6 +87,7 @@
     <string name="err_unsupported_android">这个应用需要 %1$s，这台电视是 %2$s。</string>
     <string name="err_unsupported_new">这个安装包最高支持 %1$s，这台电视是 %2$s。</string>
     <string name="err_unsupported_abi">这个安装包仅支持 %1$s，这台电视支持 %2$s。</string>
+    <string name="err_downgrade">这台电视上已装版本的版本代码更高（已装：%1$s，代码 %2$d；此包：%3$s，代码 %4$d）。Android 会把它当作降级而拒绝安装，请先卸载再重新安装。</string>
     <string name="err_pkg_changed">包名不同，无法覆盖升级。请先卸载旧版，再重新安装。</string>
     <string name="migrate_title">这次更新换成了另一个应用包</string>
     <string name="migrate_body">%1$s 的新版改了包名（%2$s → %3$s）。Android 不允许跨包名覆盖升级，只能先卸载旧版。</string>
@@ -487,4 +488,21 @@
     <string name="mine_stat_installed_sub">另有 %1$d 个其他应用</string>
     <string name="mine_stat_update">可更新</string>
     <string name="mine_clear_cache">清理缓存</string>
+
+    <!-- 特权安装通道（issue #3） -->
+    <string name="set_install_method">安装方式</string>
+    <string name="install_auto">自动</string>
+    <string name="install_native">系统安装器</string>
+    <string name="install_root">Root</string>
+    <string name="install_shizuku">Shizuku</string>
+    <string name="install_dhizuku">Dhizuku</string>
+    <string name="install_state_auto">自动 · %1$s</string>
+    <string name="install_state_ready">%1$s · 已就绪</string>
+    <string name="install_state_denied">%1$s · 待授权</string>
+    <string name="install_state_absent">%1$s · 不可用</string>
+    <string name="toast_install_mode">安装方式：%1$s</string>
+    <string name="toast_install_absent">这台电视没有 %1$s</string>
+    <string name="err_priv_denied">尚未授予 %1$s 权限，授权后再点安装。</string>
+    <string name="err_priv_absent">这台电视未安装或未激活 %1$s。</string>
+    <string name="err_priv_transport">特权安装通道出错：%1$s</string>
 </resources>

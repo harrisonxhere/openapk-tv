@@ -42,9 +42,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.text.NumberFormat
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.random.Random
 
@@ -403,7 +400,11 @@ object Catalog {
         val pi = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }.getOrNull()
         val size = runCatching { ctx.assets.openFd("catalog.json").use { it.length } }.getOrDefault(-1L)
         /* source 必须进 key：远程目录和内置目录是两份不同的数据，共用一个 key 会互相覆盖缓存 */
-        return "v${BinCache.FORMAT}|$source|${pi?.lastUpdateTime}|${pi?.longVersionCode}|$size"
+        val code = pi?.let {
+            if (Build.VERSION.SDK_INT >= 28) it.longVersionCode
+            else @Suppress("DEPRECATION") it.versionCode.toLong()
+        }
+        return "v${BinCache.FORMAT}|$source|${pi?.lastUpdateTime}|$code|$size"
     }
 
     /** 全目录（含不可见）每个一级分类 / 上游房间的款数 */
@@ -668,7 +669,7 @@ object Catalog {
      * 以前固定取星标前 4，常来的用户每次看到的都是同一批。
      */
     fun shelfPicks(all: List<App>, n: Int = 4, poolSize: Int = 20,
-                   day: String = LocalDate.now().toString()): List<App> {
+                   day: String = Dates.today()): List<App> {
         val top = all.sortedByDescending { it.stars }.take(poolSize)
         if (top.size <= n) return top
         val seed = day.hashCode()
@@ -731,7 +732,7 @@ object Catalog {
     }
 
     fun dailyPicks(limit: Int = 4, exclude: Set<String> = emptySet(),
-                   day: String = LocalDate.now().toString()): List<Pick> {
+                   day: String = Dates.today()): List<Pick> {
         val pool = homeFeed.filter {
             !it.archived && it.id !in exclude && it.runsHere && it.art.banner != null && !it.isVpnTool()
         }
@@ -746,7 +747,7 @@ object Catalog {
             for (r in a.releases) if (r.date > ref) ref = r.date
         }
         val cut = runCatching {
-            LocalDate.parse(ref.take(10)).minusDays(PICK_DAYS).toString()
+            Dates.minusDays(ref.take(10), PICK_DAYS)
         }.getOrDefault("")
 
         val seed = day.hashCode()
@@ -922,12 +923,12 @@ object Hero {
     fun playlist(): List<App> = featured().ifEmpty { hot() }
 
     /** 同一天里顺序固定（重启、切语言都不跳），跨天才换一批 */
-    private fun seed(): Int = (LocalDate.now().toEpochDay() and 0x7FFFFFFFL).toInt()
+    private fun seed(): Int = (Dates.todayEpochDay() and 0x7FFFFFFFL).toInt()
 
     /** 起点：同一天接着上次的下一张，跨天从第一张开始 */
     fun start(size: Int): Int {
         if (size <= 0) return 0
-        if (Prefs.heroDay != LocalDate.now().toEpochDay()) return 0
+        if (Prefs.heroDay != Dates.todayEpochDay()) return 0
         return Math.floorMod(Prefs.heroCursor + 1, size)
     }
 
@@ -969,7 +970,7 @@ object Hero {
     /** 近期有发布的往上抬，避免主推常年挂着不更新的项目 */
     private fun weight(a: App): Double {
         val days = runCatching {
-            ChronoUnit.DAYS.between(LocalDate.parse(a.date.take(10)), LocalDate.now())
+            Dates.daysBetween(a.date.take(10), Dates.today()) ?: 9_999L
         }.getOrDefault(9_999L)
         val boost = when {
             days in 0..7 -> 1.4
@@ -1320,7 +1321,7 @@ fun androidName(sdk: Int) = "Android ${androidNames[sdk] ?: "API $sdk"}"
 
 object Fmt {
     private fun fmt(pattern: Int, d: String) =
-        LocalDate.parse(d.take(10)).format(DateTimeFormatter.ofPattern(str(pattern), Locale.getDefault()))
+        Dates.format(str(pattern), d)
     fun date(d: String) = fmt(R.string.fmt_date, d)
     fun shortDate(d: String) = fmt(R.string.fmt_short_date, d)
     fun monthYear(d: String) = fmt(R.string.fmt_month_year, d)
@@ -1330,7 +1331,7 @@ object Fmt {
     fun count(n: Int): String = NumberFormat.getIntegerInstance(Locale.getDefault()).format(n)
     /** 相对时间：今天 / 昨天 / N 天前；超过 30 天退回短日期 */
     fun ago(d: String): String = runCatching {
-        val days = ChronoUnit.DAYS.between(LocalDate.parse(d.take(10)), LocalDate.now())
+        val days = Dates.daysBetween(d.take(10), Dates.today()) ?: 9_999L
         when {
             days <= 0L -> str(R.string.ago_today)
             days == 1L -> str(R.string.ago_yesterday)
@@ -1632,8 +1633,8 @@ object Device {
         private set
 
     private fun query(ctx: Context): Map<String, Installed> =
-        ctx.packageManager.getInstalledPackages(PackageManager.GET_SIGNING_CERTIFICATES)
-            .associate { it.packageName to Installed(it.longVersionCode, it.versionName, certs(it)) }
+        ctx.packageManager.getInstalledPackages(certFlags())
+            .associate { it.packageName to Installed(versionCodeOf(it), it.versionName, certs(it)) }
 
     fun all(ctx: Context): Map<String, Installed> {
         if (snapshotTick == -1) {
@@ -1678,21 +1679,27 @@ object Device {
     fun installedPkg(ctx: Context, a: App): String? =
         if (installed(ctx, a.pkg) != null) a.pkg else staleAs(ctx, a)?.first
 
-    fun archiveCerts(ctx: Context, file: File): Set<String> {
-        val pm = ctx.packageManager
-        val pi = pm.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNING_CERTIFICATES)
-        val viaSigning = pi?.let { certs(it) }.orEmpty()
-        if (viaSigning.isNotEmpty()) return viaSigning
-        @Suppress("DEPRECATION")
-        val old = pm.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNATURES)
-        @Suppress("DEPRECATION")
-        return old?.signatures?.map { sha256(it.toByteArray()) }?.toSet().orEmpty()
-    }
+    /** API 28 起用 GET_SIGNING_CERTIFICATES 拿完整签名历史；23–27 退回 GET_SIGNATURES */
+    private fun certFlags(): Int =
+        if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
+        else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+
+    private fun versionCodeOf(pi: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode
+        else @Suppress("DEPRECATION") pi.versionCode.toLong()
+
+    fun archiveCerts(ctx: Context, file: File): Set<String> =
+        ctx.packageManager.getPackageArchiveInfo(file.path, certFlags())
+            ?.let { certs(it) }.orEmpty()
 
     private fun certs(pi: PackageInfo): Set<String> {
-        val si = pi.signingInfo ?: return emptySet()
-        val all = (si.apkContentsSigners.orEmpty().toList() + si.signingCertificateHistory.orEmpty().toList())
-        return all.map { sha256(it.toByteArray()) }.toSet()
+        if (Build.VERSION.SDK_INT >= 28) {
+            val si = pi.signingInfo ?: return emptySet()
+            val all = (si.apkContentsSigners.orEmpty().toList() + si.signingCertificateHistory.orEmpty().toList())
+            return all.map { sha256(it.toByteArray()) }.toSet()
+        }
+        @Suppress("DEPRECATION")
+        return pi.signatures?.map { sha256(it.toByteArray()) }?.toSet().orEmpty()
     }
 
     private fun sha256(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
@@ -1723,6 +1730,26 @@ object Prefs {
 
     /** 这台电视的系统支持「免确认更新」吗（Android 12 / API 31 起）。不支持时设置页那一行关闭并禁用 */
     val silentSupported: Boolean get() = Build.VERSION.SDK_INT >= 31
+
+    /* ---------- 特权安装通道（issue #3）：0 自动 / 1 系统 / 2 Root / 3 Shizuku / 4 Dhizuku ----------
+       默认自动：设备上有 Root / Dhizuku / Shizuku 就用特权通道静默装，否则完全维持原来的
+       系统 PackageInstaller 流程，不打扰没有 root 的普通电视。 */
+    const val INSTALL_AUTO = 0
+    const val INSTALL_NATIVE = 1
+    const val INSTALL_ROOT = 2
+    const val INSTALL_SHIZUKU = 3
+    const val INSTALL_DHIZUKU = 4
+    const val INSTALL_LAST = INSTALL_DHIZUKU
+
+    var installMode by mutableIntStateOf(INSTALL_AUTO)
+        private set
+
+    fun useInstallMode(i: Int) {
+        val next = i.coerceIn(INSTALL_AUTO, INSTALL_LAST)
+        if (next == installMode) return
+        installMode = next
+        file.edit().putInt("installMode", next).apply()
+    }
 
     /* 背景固定为「动态」（封面色雾）。2026-12-17 去掉了「动态 / 简洁」两档选项，
        旧的 SharedPreferences 键 "wallStyle" 留着不读，无影响。 */
@@ -1852,6 +1879,7 @@ object Prefs {
         roomSort = file.getInt("roomSort", SORT_POPULAR).coerceIn(SORT_POPULAR, SORT_NAME)
         hideInstalled = file.getBoolean("hideInstalled", false)
         silentUpdate = silentSupported && file.getBoolean("silentUpdate", true)
+        installMode = file.getInt("installMode", INSTALL_AUTO).coerceIn(INSTALL_AUTO, INSTALL_LAST)
         theme = file.getInt("theme", 0).coerceIn(themes.indices)
         lang = file.getInt("lang", 0).coerceIn(Langs.all.indices)
         recents = file.getString("recents", "").orEmpty().split(RECENT_SEP).filter { it.isNotBlank() }.take(RECENT_MAX)
@@ -1885,7 +1913,7 @@ object Prefs {
 
     fun useHero(i: Int) {
         heroCursor = i
-        heroDay = LocalDate.now().toEpochDay()
+        heroDay = Dates.todayEpochDay()
         file.edit().putInt("heroCursor", heroCursor).putLong("heroDay", heroDay).apply()
     }
 }

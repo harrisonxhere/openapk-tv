@@ -14,7 +14,7 @@ Google Play on TV only carries apps that publish there. Plenty of good TV apps o
 
 ## Download
 
-Latest: [**v1.1.19**](https://github.com/harrisonxhere/openapk-tv/releases/latest) — 4.4 MB, Android 9 (API 28) or newer, armeabi-v7a / arm64-v8a / x86.
+Latest: [**v1.1.19**](https://github.com/harrisonxhere/openapk-tv/releases/latest) — 4.4 MB, Android 7 (API 24) or newer, armeabi-v7a / arm64-v8a / x86.
 
 ```bash
 adb install -r openapk-tv-1.1.19.apk
@@ -57,7 +57,7 @@ If you are on 1.0.8 or 1.0.9, you can also just tap "Check for updates" — it d
 
 ## Install
 
-You need an Android TV, Google TV, Fire TV or other Android box running Android 9 or newer.
+You need an Android TV, Google TV, Fire TV or other Android box running Android 7 or newer.
 
 1. Download the latest `openapk-tv-x.y.z.apk` from this repository's Releases.
 2. Sideload it with an app like Downloader, or from a computer with `adb install openapk-tv-x.y.z.apk`.

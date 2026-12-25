@@ -117,6 +117,35 @@ class PickApksTest(unittest.TestCase):
         kept = fu.pick_apks(assets, "v1.0")
         self.assertEqual({a["name"] for a in kept}, set(names))
 
+    def test_bt_api_range_variant_kept_separate_from_universal(self):
+        """BT v0.9.46：universal 与 universal-api19-22 同包同 ABI，必须都保留。
+
+        两包体积分别 3.7MB / 4.0MB，老系统包 versionCode 60 反而比 universal 59 大；
+        以前按 (pkg, abi) 去重只留体积大的 api19-22，现代电视从索引拿到的永远是
+        老系统专用包，再覆盖安装 universal 就会触发 INSTALL_FAILED_VERSION_DOWNGRADE。
+        """
+        assets = [
+            _asset("BT-v0.9.46-universal-api19-22.apk", 4089274),
+            _asset("BT-v0.9.46-universal.apk", 3704332),
+            _asset("universal-api19-22.apk", 4089274),
+            _asset("universal.apk", 3704332),
+        ]
+        for a in assets:
+            old = "api19-22" in a["name"]
+            fu.META["%s@%s" % (a["name"], a["size"])] = {
+                "pkg": "com.chinasoul.bt", "ver": "0.9.46",
+                "code": 60 if old else 59, "sdk": 17 if old else 23,
+            }
+        self.assertEqual(fu.api_range_of("BT-v0.9.46-universal-api19-22.apk"), (19, 22))
+        self.assertIsNone(fu.api_range_of("BT-v0.9.46-universal.apk"))
+        kept = fu.pick_apks(assets, "v0.9.46")
+        names = [a["name"] for a in kept]
+        self.assertEqual(len(kept), 2, names)
+        self.assertTrue(any("api19-22" in n for n in names), names)
+        main = [a for a in kept if "api19-22" not in a["name"]]
+        self.assertEqual(len(main), 1, names)
+        self.assertEqual((main[0]["ver"], main[0]["code"], main[0]["sdk"]), ("0.9.46", 59, 23))
+
     def test_apkmeta_key_includes_digest_when_size_unchanged(self):
         """同名同大小的连续两版（看电视 v6.7.8 → v6.8.0）不能命中上一版的元信息缓存。
 

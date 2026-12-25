@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -15,6 +16,14 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- 「仅 Wi-Fi 下载」要读当前网络是 Wi-Fi / 有线还是蜂窝。普通权限，不弹窗 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Dhizuku-API 声明 minSdk 26，本应用 minSdk 24：API24/25 上不加载它的代码，放行合并 -->
+    <uses-sdk tools:overrideLibrary="com.rosan.dhizuku.api" />
+
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="com.rosan.dhizuku" />
+    </queries>
 
     <application
         android:label="@string/app_name"
@@ -47,5 +56,13 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/apk_paths" />
         </provider>
+
+        <!-- Shizuku 通过它拿本应用的 binder 来启动 UserService；不要导出别的组件 -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 </manifest>

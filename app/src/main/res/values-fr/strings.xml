@@ -85,6 +85,7 @@
     <string name="err_unsupported_android">Cette app nécessite %1$s. Cette TV utilise %2$s.</string>
     <string name="err_unsupported_new">Ce build est pour %1$s ou antérieur. Cette TV utilise %2$s.</string>
     <string name="err_unsupported_abi">Ce build est pour %1$s. Cette TV prend en charge %2$s.</string>
+    <string name="err_downgrade">Ce téléviseur a déjà une version avec un code de version plus élevé (installée : %1$s, code %2$d ; ce paquet : %3$s, code %4$d). Android le refuse comme rétrogradation : désinstallez d\'abord l\'application, puis réinstallez-la.</string>
     <string name="err_pkg_changed">Nom de paquet différent — Android ne peut pas mettre à jour sur place. Désinstallez l\'ancienne version, puis réinstallez.</string>
     <string name="migrate_title">Cette mise à jour est une autre application</string>
     <string name="migrate_body">%1$s a changé de nom de paquet (%2$s → %3$s). Android ne peut pas mettre à jour entre paquets différents : l\'ancien build doit d\'abord être désinstallé.</string>

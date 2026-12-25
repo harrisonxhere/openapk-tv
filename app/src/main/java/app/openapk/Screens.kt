@@ -1105,7 +1105,7 @@ private fun ShelfRow(
 ) {
     /* 副标题给真信息：总数 + 本周更新数。「精选 4 款」每栏都一样，等于没写 */
     val weekNew = remember(group, pool, UpdateIndex.epoch) {
-        val cut = java.time.LocalDate.now().minusDays(7).toString()
+        val cut = Dates.minusDays(Dates.today(), 7)
         pool.count { it.group == group && UpdateIndex.effective(it).date >= cut }
     }
     val sub = if (weekNew > 0) str(R.string.shelf_meta, Fmt.count(total), weekNew)
@@ -1698,9 +1698,13 @@ private fun StarChip(stars: Int, modifier: Modifier = Modifier, onImage: Boolean
 private fun HotRow(a: App, modifier: Modifier = Modifier, onFocus: () -> Unit = {}, onOpen: () -> Unit) {
     val raw = art(a.art.banner, 480)
     val bmp = remember(raw) { if (blankArt(raw)) null else raw }
-    /* 缩略图只有 104×58：先把横幅自带的留白裁掉，否则内置 logo 小得看不清 */
-    val thumb = remember(bmp) { bmp?.let { trimIcon(it) } }
-    val edges = remember(bmp) { bmp?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
+    /* 2026-12-25 用户要求与详情页头部统一：整张横幅 Fit 铺满缩略图，不做 trimIcon + 内边距。
+       以前先裁到 logo 条再 Fit 进 90×50，横幅被裁成 3:1 后上下各露出约 11dp 的衬底渐变；
+       而取色按 24×8 缩略图的左右两列算，logo 铺到近边缘的横幅（Luncher 90% 宽）会把左色
+       拉暗，于是上下两条暗带和中间图像形成明显接缝。详情页 168×94 是 16:9 整图铺满，
+       衬底根本露不出来，所以看起来「融合得更好」——这里改成同一条画法 */
+    val detail = detailEdges(a)
+    val edges = remember(bmp, detail) { bmp?.let(::edgeColors) ?: detail ?: (C.BlurBase to C.BlurBase) }
     Focusable(onOpen, modifier, onFocus = onFocus) { f ->
         val shape = tileShape(62.dp)
         Row(
@@ -1720,12 +1724,12 @@ private fun HotRow(a: App, modifier: Modifier = Modifier, onFocus: () -> Unit = 
             ) {
                 if (bmp != null) {
                     Image(
-                        thumb ?: bmp, null, Modifier.fillMaxSize().padding(4.dp),
+                        bmp, null, Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
                     )
                 } else if (artLoading(a.art.banner, raw)) {
-                    SkeletonTile(Modifier.fillMaxSize())
-                } else NameCard(a)
+                    SkeletonTile(Modifier.fillMaxSize(), edges)
+                } else NameCard(a, detail)
             }
             Spacer(Modifier.width(14.dp))
             /* 名字 15sp（原 17sp 比左侧主推卡的卖点还大一号，四行叠起来很重）；
@@ -1814,15 +1818,16 @@ fun Cover(
 ) {
     val raw = art(source, width)
     val bannerBmp = remember(raw) { if (blankArt(raw)) null else raw }
-    val edges = remember(bannerBmp) { bannerBmp?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
+    val detail = detailEdges(app)
+    val edges = remember(bannerBmp, detail) { bannerBmp?.let(::edgeColors) ?: detail ?: (C.BlurBase to C.BlurBase) }
     Box(
         modifier.background(Brush.horizontalGradient(listOf(edges.first, edges.second))),
         contentAlignment = Alignment.Center,
     ) {
         when {
             bannerBmp != null -> BannerArt(bannerBmp, Modifier.fillMaxSize().then(contentModifier), cropAt = cropAt, filterQuality = filterQuality)
-            artLoading(source, raw) -> SkeletonTile(Modifier.fillMaxSize())
-            else -> NameCard(app)
+            artLoading(source, raw) -> SkeletonTile(Modifier.fillMaxSize(), edges)
+            else -> NameCard(app, detail)
         }
     }
 }
@@ -1981,10 +1986,10 @@ private fun HeroCarousel(
                     hero.getOrNull(i)?.let { HeroArt(it) }
                 }
             }
-            /* 指示点现在是 HeroText 内部的一行，count/active 从这里传进去，
-               不再需要外面单独的 HeroDots(...) 调用 */
-            hero.getOrNull(active)?.let { HeroText(it, hero.size, active, f) }
+            /* 指示器独立放在卡片右上角（与左上 HeroMeta 对称），文字区只留名字 + 卖点 */
+            hero.getOrNull(active)?.let { HeroText(it, f) }
             hero.getOrNull(active)?.let { HeroMeta(it) }
+            if (hero.size > 1) HeroDotsBadge(hero.size, active)
         }
     }
 }
@@ -1997,7 +2002,8 @@ private fun HeroArt(a: App) {
        白边和图片之间是一条硬缝。用这张 32px 图 Crop 铺满当底，缝两侧都是同一张画的内容；
        32px 放大到 648 天然是糊的，不用 blur（blur 在 Android 9 真机上是空实现） */
     val bleed = art(a.art.banner, 32)
-    val edges = remember(bmp) { bmp?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
+    val detail = detailEdges(a)
+    val edges = remember(bmp, detail) { bmp?.let(::edgeColors) ?: detail ?: (C.BlurBase to C.BlurBase) }
 
     /* clipToBounds：ContentScale.Crop 的 Image 会画出自己的 bounds，不裁会盖到压暗层上 */
     Box(Modifier.fillMaxSize().clipToBounds()) {
@@ -2062,20 +2068,16 @@ private fun HeroArt(a: App) {
                     )
                 }
             }
-        } else if (!artLoading(a.art.banner, bmp)) NameCard(a)
-        /* 加载中：上面 bleed/edges 的中性底已经铺好，不再盖一张彩色兜底卡 */
+        } else if (!artLoading(a.art.banner, bmp)) NameCard(a, detail)
+        /* 加载中：上面 bleed/edges 的取色底已经铺好，不再盖一张彩色兜底卡 */
     }
 }
 
-/** 名称 + 轮播指示点 + 中文卖点：画在 card 之上，不受压暗影响。
- *  指示点 2026-12-18 第三次改版：
- *  v1 放右下角，和简介文字同一水平区域，简介写满两行、池子点数一多就会撞上（用户截图：Metrolist）。
- *  v2 挪到右上角躲开文字，但和左上角的分类/星标胶囊分居两端，视觉上空突、不像一组东西（用户反馈难看）。
- *  v3 直接塞进标题和简介之间，跟文字同一个左对齐列：不再去猜「卡片还剩多少横向空间」，
- *  点占一整行、简介占一整行，天然不会叠在一起；样式也改细（4×3 淡点 + 14×3 当前条），
- *  克制一点，不抢标题的视觉重量。 */
+/** 名称 + 中文卖点：画在 card 之上，不受压暗影响。
+ *  轮播指示器不再塞在文字列里：2026-12-25 起放卡片右上角（见 [HeroDotsBadge]），
+ *  文字区只剩名字 + 卖点两行。 */
 @Composable
-private fun BoxScope.HeroText(a: App, dotsCount: Int, dotsActive: Int, focused: Boolean = false) {
+private fun BoxScope.HeroText(a: App, focused: Boolean = false) {
     Column(
         Modifier.align(Alignment.BottomStart).fillMaxWidth()
             .padding(start = 26.dp, end = 40.dp, bottom = 26.dp),
@@ -2083,10 +2085,6 @@ private fun BoxScope.HeroText(a: App, dotsCount: Int, dotsActive: Int, focused: 
         /* 横幅多数自带字标（Lemuroid / Aerial），下面再写一遍 36sp 的名字是重复。
            名字降到 26sp 作为确认信息，把视觉重心还给横幅本身 */
         AppTitle(a, 26.sp, weight = FontWeight.Bold, color = Color.White, tight = true, maxLines = 1)
-        if (dotsCount > 1) {
-            Spacer(Modifier.height(7.dp))
-            HeroDotsInline(dotsCount, dotsActive)
-        }
         Spacer(Modifier.height(8.dp))
         T(heroNote(a), 14.sp, color = Color.White.copy(alpha = if (focused) 0.9f else 0.74f), maxLines = 2)
     }
@@ -2113,21 +2111,31 @@ private fun BoxScope.HeroMeta(a: App) {
     }
 }
 
-/** 轮播指示点（内嵌版）：当前一条拉成 14×3 的细胶囊，其余 4×3 圆点，整体比之前克制很多，
- *  嵌在标题和简介之间的独立一行，不再贴着卡片的任何一个角，不需要 BoxScope 定位 */
+/** 轮播指示器（右上角胶囊版，2026-12-25 按用户设计稿）：
+ *  深色半透明圆角胶囊里一排点，当前项拉成白色长条，其余是白色半透明小圆点。
+ *  位置与左上角 [HeroMeta] 对称（end 22dp / top 20dp）；整体比内嵌细线更醒目但仍是浮层，
+ *  不挤占标题/卖点的排版空间，也不随 banner 亮度漂移。 */
 @Composable
-private fun HeroDotsInline(count: Int, active: Int) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun BoxScope.HeroDotsBadge(count: Int, active: Int) {
+    Box(
+        Modifier.align(Alignment.TopEnd).padding(end = 22.dp, top = 20.dp)
+            .height(20.dp).clip(CircleShape)
+            .background(Color(0x66070A11))
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        repeat(count) { i ->
-            val on = i == active
-            val w by animateDpAsState(if (on) 14.dp else 4.dp, tween(280), label = "dot")
-            Box(
-                Modifier.width(w).height(3.dp).clip(CircleShape)
-                    .background(Color.White.copy(alpha = if (on) 0.85f else 0.32f)),
-            )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            repeat(count) { i ->
+                val on = i == active
+                val w by animateDpAsState(if (on) 18.dp else 5.dp, tween(280), label = "dot")
+                Box(
+                    Modifier.width(w).height(5.dp).clip(CircleShape)
+                        .background(Color.White.copy(alpha = if (on) 1f else 0.42f)),
+                )
+            }
         }
     }
 }
@@ -2172,6 +2180,7 @@ private fun PosterCard(
     val raw = art(a.art.banner, 480)
     /* 纯色占位横幅等于没有横幅 */
     val bmp = remember(raw) { if (blankArt(raw)) null else raw }
+    val detail = detailEdges(a)
     val job = Installer.jobs[a.id]
     val installed = remember(a.id, tick) { Device.installedAs(ctx, a) }
     val apk = remember(a.id) { pickApk(a) }
@@ -2193,8 +2202,8 @@ private fun PosterCard(
                         Modifier.fillMaxSize().graphicsLayer { scaleX = if (f) 1.03f else 1f; scaleY = scaleX },
                     )
                 } else if (artLoading(a.art.banner, raw)) {
-                    SkeletonTile(Modifier.fillMaxSize())
-                } else NameCard(a)
+                    SkeletonTile(Modifier.fillMaxSize(), detail)
+                } else NameCard(a, detail)
                 JobBar(job)
                 /* 已安装 / 可更新：原来只是左上角一个 6dp 的绿点，10-foot 下基本看不见，也分不出
                    「装了」和「有更新」。换成和「我的应用」同一套字样的胶囊，压在图上也读得清 */
@@ -2278,7 +2287,7 @@ private fun BoxScope.CatsScreen(openRoom: (String) -> Unit, handoff: FocusHandof
     }
     /* 本周更新数：按更新索引的 effective 日期算，和首页分类栏副标同一口径 */
     val week = remember(Prefs.filterKey, UpdateIndex.epoch) {
-        val cut = java.time.LocalDate.now().minusDays(7).toString()
+        val cut = Dates.minusDays(Dates.today(), 7)
         Catalog.visible.filter { UpdateIndex.effective(it).date >= cut }.groupingBy { it.group }.eachCount()
     }
     val gap = 16.dp
@@ -3937,6 +3946,8 @@ private fun BoxScope.DetailScreen(
     val promo = if (shots.isEmpty()) art(app.art.feature, 960)?.takeIf { !blankArt(it) } else null
     val bigArt = promo ?: bmp
     val edges = remember(bigArt) { bigArt?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
+    /* 兜底卡取色单独一份（可为空）：没有 bigArt 时不能拿 BlurBase 渐变去顶掉 NameCard 的图标色 */
+    val detail = if (bigArt == null) detailEdges(app) else null
     val installed = remember(app.id, tick) { Device.installedAs(ctx, app) }
     /* 索引里有新版时，详情页整页都用「最新那一版」的数据：版本号、下载体积、
        版本脉络、安装按钮都跟着变，但签名仍按 catalog 记录的 certSha256 校验 */
@@ -3991,7 +4002,7 @@ private fun BoxScope.DetailScreen(
                             bmp, null, Modifier.fillMaxSize(),
                             contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
                         )
-                    } else NameCard(app)
+                    } else NameCard(app, detail)
                 }
                 Spacer(Modifier.width(18.dp))
                 Column(Modifier.weight(1f)) {
@@ -4075,7 +4086,7 @@ private fun BoxScope.DetailScreen(
                 when {
                     shots.isNotEmpty() -> ShotStrip(shots, shotReq)
                     bigArt != null -> MaskedArt(bigArt, maskStart = 0.10f, maskEnd = 0.90f)
-                    else -> NameCard(app)
+                    else -> NameCard(app, detail)
                 }
             }
         }
@@ -4778,8 +4789,8 @@ private fun Fact(label: String, value: String, modifier: Modifier = Modifier) {
 @Composable
 private fun MoreRow(a: App, onOpen: () -> Unit) {
     val b = art(a.art.banner, 320)
-    val thumb = remember(b) { b?.let { trimIcon(it) } }
-    val edges = remember(b) { b?.let { edgeColors(it) } ?: (C.BlurBase to C.BlurBase) }
+    val detail = detailEdges(a)
+    val edges = remember(b, detail) { b?.let(::edgeColors) ?: detail ?: (C.BlurBase to C.BlurBase) }
     val apk = remember(a.id) { pickApk(a) }
     Focusable(onOpen) { f ->
         Column(Modifier.fillMaxWidth()) {
@@ -4796,12 +4807,12 @@ private fun MoreRow(a: App, onOpen: () -> Unit) {
                 ) {
                     if (b != null) {
                         Image(
-                            thumb ?: b, null, Modifier.fillMaxSize().padding(2.dp),
+                            b, null, Modifier.fillMaxSize(),
                             contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
                         )
                     } else if (artLoading(a.art.banner, b)) {
-                        SkeletonTile(Modifier.fillMaxSize())
-                    } else NameCard(a)
+                        SkeletonTile(Modifier.fillMaxSize(), edges)
+                    } else NameCard(a, detail)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -4847,19 +4858,10 @@ private fun moreOf(a: App, n: Int = 3): List<App> {
     return out
 }
 
-private fun daysApart(from: String, to: String): Long? = runCatching {
-    java.time.temporal.ChronoUnit.DAYS.between(
-        java.time.LocalDate.parse(from.take(10)),
-        java.time.LocalDate.parse(to.take(10)),
-    )
-}.getOrNull()
+private fun daysApart(from: String, to: String): Long? = Dates.daysBetween(from.take(10), to.take(10))
 
-private fun daysSince(date: String): Int = runCatching {
-    java.time.temporal.ChronoUnit.DAYS.between(
-        java.time.LocalDate.parse(date.take(10)),
-        java.time.LocalDate.now(),
-    ).toInt().coerceAtLeast(0)
-}.getOrDefault(0)
+private fun daysSince(date: String): Int =
+    Dates.daysBetween(date.take(10), Dates.today())?.toInt()?.coerceAtLeast(0) ?: 0
 
 /** 发布节奏：近几个版本的平均间隔 */
 private fun cadence(rels: List<Release>): String {
@@ -4882,6 +4884,44 @@ private fun agoText(ms: Long): String {
 }
 
 /* ---------------- 设置 ---------------- */
+private fun installModeLabel(mode: Int) = when (mode) {
+    Prefs.INSTALL_NATIVE -> R.string.install_native
+    Prefs.INSTALL_ROOT -> R.string.install_root
+    Prefs.INSTALL_SHIZUKU -> R.string.install_shizuku
+    Prefs.INSTALL_DHIZUKU -> R.string.install_dhizuku
+    else -> R.string.install_auto
+}
+
+private fun linkOfMode(mode: Int): ElevatedLink = when (mode) {
+    Prefs.INSTALL_ROOT -> ElevatedLink.ROOT
+    Prefs.INSTALL_SHIZUKU -> ElevatedLink.SHIZUKU
+    else -> ElevatedLink.DHIZUKU
+}
+
+/** 循环到下一个可用安装方式；这台电视上没有的通道直接跳过（在 IO 线程调） */
+private fun nextInstallMode(ctx: Context): Pair<Int, String?> {
+    val order = intArrayOf(
+        Prefs.INSTALL_AUTO, Prefs.INSTALL_NATIVE, Prefs.INSTALL_ROOT,
+        Prefs.INSTALL_SHIZUKU, Prefs.INSTALL_DHIZUKU,
+    )
+    val start = order.indexOf(Prefs.installMode).coerceAtLeast(0)
+    var lastAbsent: String? = null
+    for (step in 1..order.size) {
+        val candidate = order[(start + step) % order.size]
+        if (candidate == Prefs.INSTALL_AUTO || candidate == Prefs.INSTALL_NATIVE) return candidate to null
+        val link = linkOfMode(candidate)
+        when (ElevatedInstall.state(ctx, link, force = true)) {
+            LinkState.READY -> return candidate to null
+            LinkState.DENIED -> {
+                ElevatedInstall.ask(ctx, link)
+                return candidate to null
+            }
+            LinkState.ABSENT -> lastAbsent = ElevatedInstall.label(link)
+        }
+    }
+    return Prefs.INSTALL_AUTO to lastAbsent?.let { str(R.string.toast_install_absent, it) }
+}
+
 @Composable
 private fun BoxScope.SettingsScreen(
     toast: (String) -> Unit,
@@ -4923,7 +4963,8 @@ private fun BoxScope.SettingsScreen(
         note = null,
         primary = str(R.string.reset_yes),
         onPrimary = {
-            Prefs.useTheme(0); Prefs.useLang(0); Prefs.useSource(Prefs.SOURCE_AUTO); Prefs.useSilentUpdate(true)
+            Prefs.useTheme(0); Prefs.useLang(0); Prefs.useSource(Prefs.SOURCE_AUTO)
+            Prefs.useSilentUpdate(true); Prefs.useInstallMode(Prefs.INSTALL_AUTO)
             confirmReset = false
             toast(str(R.string.toast_reset))
         },
@@ -4992,6 +5033,7 @@ private fun BoxScope.SettingsScreen(
            左列纵向是对齐的，进了左列就能一路走到底（想切右边按 RIGHT）。 */
         val cacheReq = remember { FocusRequester() }
         val aboutReq = remember { FocusRequester() }
+        val installReq = remember { FocusRequester() }
         SetRow(
             title = str(R.string.set_mirror),
             /* 从整行往下按，落到下一行。几何焦点在「整行 → 两格」这一步会选右边那格，
@@ -5019,7 +5061,7 @@ private fun BoxScope.SettingsScreen(
            低版本系统仍显示这一行，但开关恒关、整行禁用（不可聚焦、按下无反应），副标说明需要 Android 12+。
            这一行是整行宽，从上面「下载源」按 DOWN 会落到这里（禁用时落到「关于」），再往下走回两列的「关于」。 */
         SetRow(
-            modifier = Modifier.focusProperties { down = aboutReq },
+            modifier = Modifier.focusProperties { down = installReq },
             title = str(R.string.set_silent),
             sub = str(
                 when {
@@ -5035,6 +5077,33 @@ private fun BoxScope.SettingsScreen(
                 val next = !Prefs.silentUpdate
                 Prefs.useSilentUpdate(next)
                 toast(str(if (next) R.string.toast_silent_on else R.string.toast_silent_off))
+            },
+        )
+        /* 特权安装通道（issue #3）：点整行在可用通道间循环，跳过这台电视没有的通道。
+           副标写「自动实际走哪条 / 显式通道是否就绪」，不让人猜。 */
+        SetRow(
+            modifier = Modifier.focusProperties { down = aboutReq },
+            title = str(R.string.set_install_method),
+            sub = ElevatedInstall.summary(ctx),
+            height = 64.dp,
+            requester = installReq,
+            control = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T(
+                        str(installModeLabel(Prefs.installMode)), 13.sp,
+                        color = if (it) C.HiFg else C.Fg2, weight = FontWeight.Medium, maxLines = 1,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Chev()
+                }
+            },
+            onClick = {
+                /* Root 探测要起 su 进程，放 IO 线程，别卡住遥控器点击 */
+                scope.launch {
+                    val (next, warn) = withContext(Dispatchers.IO) { nextInstallMode(ctx) }
+                    Prefs.useInstallMode(next)
+                    toast(warn ?: str(R.string.toast_install_mode, str(installModeLabel(next))))
+                }
             },
         )
         /* 2026-12-15：去掉「显示 VPN 与网络工具」开关，目录里的 VPN / 网络工具应用一律显示，
@@ -6013,12 +6082,32 @@ private fun artLoading(url: String?, bmp: ImageBitmap?): Boolean {
 }
 
 /**
+ * 详情页图框的取色口径（见 [DetailScreen] 的 bigArt）：
+ * shots 非空时 bigArt = banner；否则优先 featureGraphic（纯色占位无效），再退回 banner。
+ * 用 32px 探测图算 [edgeColors]（与详情页 960px 图缩到 24×8 取左右 2 列的比例一致），
+ * 这样加载中 / 缺图兜底也能提前拿到与详情页同款的边缘色，不再闪中性灰或图标色相。
+ */
+@Composable
+private fun detailEdges(app: App): Pair<Color, Color>? {
+    val url = if (app.art.shots.isEmpty() && !app.art.feature.isNullOrBlank()) app.art.feature else app.art.banner
+    val tiny = art(url, 32)
+    val bmp = remember(tiny) { tiny?.let { if (blankArt(it)) null else it } }
+    return remember(bmp) { bmp?.let(::edgeColors) }
+}
+
+/**
  * 图片加载中的骨架底：中性低饱和渐变，三套主题各有令牌，明暗接近不会显色时跳一下。
+ * 传入 [edges] 时改用与详情页图框同款的水平取色渐变，图到位后不跳色。
  * 特意不用呼吸动画——一屏几十张卡跑 infiniteRepeatable 会持续重组，软渲染电视上代价太高。
  */
 @Composable
-private fun SkeletonTile(modifier: Modifier = Modifier) {
-    Box(modifier.background(Brush.linearGradient(listOf(C.TileBase, C.BlurBase))))
+private fun SkeletonTile(modifier: Modifier = Modifier, edges: Pair<Color, Color>? = null) {
+    Box(
+        modifier.background(
+            if (edges != null) Brush.horizontalGradient(listOf(edges.first, edges.second))
+            else Brush.linearGradient(listOf(C.TileBase, C.BlurBase)),
+        ),
+    )
 }
 
 @Composable
@@ -6357,7 +6446,7 @@ private fun tileShape(shortSide: Dp): RoundedCornerShape = RoundedCornerShape(ti
  * 图到位再淡入彩色。只有"正在加载"这一态用骨架，不能把没图的也刷成灰块。
  */
 @Composable
-private fun NameCard(app: App) {
+private fun NameCard(app: App, edges: Pair<Color, Color>? = null) {
     val url = app.art.icon
     val raw = art(url, 192)
     /* 三种状态必须分清：还在下 / 确实没有图 / 已就绪。
@@ -6387,8 +6476,8 @@ private fun NameCard(app: App) {
     /* 加载中停在骨架色；确实没图(absent)直接彩色；到位随 appear 淡入。
        absent 优先于 loading——坏图会被 knownBad 标掉，此时两个都是 true，要按彩色兜底算 */
     val tint = if (absent) 1f else appear
-    val top = lerp(C.TileBase, colorTop, tint)
-    val bottom = lerp(C.BlurBase, colorBottom, tint)
+    val top = edges?.first ?: lerp(C.TileBase, colorTop, tint)
+    val bottom = edges?.second ?: lerp(C.BlurBase, colorBottom, tint)
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Brush.linearGradient(listOf(top, bottom))),
@@ -6418,9 +6507,11 @@ private fun NameCard(app: App) {
                 /* 确实没有图标：直接把应用名当主视觉排进去。
                    字号按可用宽高与名字长度算出来，小缩略图和大海报卡都不会缩小成一点 */
                 val lines = if (maxHeight < 48.dp) 2 else 3
-                AppTitle(
-                    app,
-                    nameFontSize(app.displayName, maxWidth.value, maxHeight.value, lines).sp,
+                /* 文字封面只写项目名：括号里的实际应用名是给标题/搜索用的辅助信息，
+                   在封面里挤掉主名、把字号压小，且和右侧标题重复（2026-12-25 用户反馈） */
+                T(
+                    app.name,
+                    nameFontSize(app.name, maxWidth.value, maxHeight.value, lines).sp,
                     modifier = Modifier.fillMaxWidth(0.86f),
                     color = if (dark) Color.White.copy(alpha = 0.94f) else C.Fg,
                     weight = FontWeight.Bold,
@@ -6697,28 +6788,41 @@ private fun edgeColors(b: ImageBitmap): Pair<Color, Color> {
     val key = System.identityHashCode(b)
     EDGE_CACHE.get(key)?.let { return it }
     val out = runCatching {
-        val bm = b.asAndroidBitmap()
-        if (bm.width < 8 || bm.height < 8) return@runCatching C.BlurBase to C.BlurBase
-        val small = android.graphics.Bitmap.createScaledBitmap(
-            if (bm.config == android.graphics.Bitmap.Config.HARDWARE) bm.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else bm,
-            24, 8, true,
-        )
-        fun avg(x0: Int, x1: Int): Color {
+        val src = b.asAndroidBitmap()
+        if (src.width < 8 || src.height < 8) return@runCatching C.BlurBase to C.BlurBase
+        /* 不能直接写 `bm.config == Bitmap.Config.HARDWARE`：HARDWARE 是 API 26 才加的枚举常量，
+           minSdk 24 的设备上运行到这里会抛 NoSuchFieldError，又被 runCatching 吞成 BlurBase ——
+           取色永远失败，卡片/详情衬底全变中性灰黑（API24 模拟器 2026-12-25 实测）。
+           只认软件配置（ARGB_8888 / RGB_565），其余（硬件位图 / 其他配置）都 copy 成 ARGB_8888。 */
+        val soft = src.config == android.graphics.Bitmap.Config.ARGB_8888 ||
+            src.config == android.graphics.Bitmap.Config.RGB_565
+        val bm = if (soft) src else src.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+        /* 取原图最外圈 1/64 宽的竖条做平均，而不是先缩到 24×8 再取左右两列：
+           旧法一列覆盖整幅图 4% 宽度，logo 撑到离边只剩几像素的横幅（Luncher / Moonlight XR
+           都占 90% 宽）会把 logo 的深色描边平均进「边缘色」，衬底渐变发暗，露出的上下条带
+           与中间图像之间出现明显接缝（2026-12-25 实测 Luncher 左色 55,106,184 vs 图像 61,123,217）。
+           按行抽样、每侧最多几列，像素读取量仍只有几百次。 */
+        val band = maxOf(1, minOf(bm.width, bm.height) / 64)
+        val stepX = maxOf(1, band / 4)
+        val stepY = maxOf(1, bm.height / 48)
+        fun avg(columns: IntProgression): Color {
             var r = 0L; var g = 0L; var bl = 0L; var n = 0
-            for (y in 0 until small.height) for (x in x0 until x1) {
-                val px = small.getPixel(x, y)
-                /* 图标常见透明底（PNG alpha=0）：透明像素的 RGB 分量要么是 0 要么未定义，
-                   混进平均值会把衬底拉成一片近黑 —— 这正是列表缩略图发黑、详情页却有颜色的原因
-                   （详情页走 MaskedArt，不依赖边缘像素采样）。只统计不透明的像素 */
-                val alpha = (px ushr 24) and 0xFF
-                if (alpha < 32) continue
-                r += (px shr 16) and 0xFF; g += (px shr 8) and 0xFF; bl += px and 0xFF; n++
+            for (y in 0 until bm.height step stepY) {
+                for (x in columns step stepX) {
+                    val px = bm.getPixel(x, y)
+                    /* 图标常见透明底（PNG alpha=0）：透明像素的 RGB 分量要么是 0 要么未定义，
+                       混进平均值会把衬底拉成一片近黑 —— 这正是列表缩略图发黑、详情页却有颜色的原因
+                       （详情页走 MaskedArt，不依赖边缘像素采样）。只统计不透明的像素 */
+                    val alpha = (px ushr 24) and 0xFF
+                    if (alpha < 32) continue
+                    r += (px shr 16) and 0xFF; g += (px shr 8) and 0xFF; bl += px and 0xFF; n++
+                }
             }
             /* 整条带都是透明（纯图标、四周留白）：退回中性底，而不是用 0 个不透明像素算出的黑 */
             return if (n == 0) C.BlurBase else Color((r / n).toInt(), (g / n).toInt(), (bl / n).toInt())
         }
-        val res = avg(0, 2) to avg(22, 24)
-        if (small !== bm) small.recycle()
+        val res = avg(0 until band) to avg((bm.width - band) until bm.width)
+        if (bm !== src) bm.recycle()
         res
     }.getOrDefault(C.BlurBase to C.BlurBase)
     EDGE_CACHE.put(key, out)

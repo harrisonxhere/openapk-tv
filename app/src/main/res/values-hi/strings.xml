@@ -83,6 +83,7 @@
     <string name="err_unsupported_android">यह ऐप %1$s चाहता है। यह टीवी %2$s पर चलता है।</string>
     <string name="err_unsupported_new">यह बिल्ड %1$s या पुराने के लिए है। यह टीवी %2$s पर चलता है।</string>
     <string name="err_unsupported_abi">यह बिल्ड %1$s के लिए है। यह टीवी %2$s का समर्थन करता है।</string>
+    <string name="err_downgrade">इस टीवी पर पहले से अधिक वर्ज़न कोड वाला बिल्ड मौजूद है (इंस्टॉल: %1$s, कोड %2$d; यह पैकेज: %3$s, कोड %4$d)। Android इसे डाउनग्रेड मानकर अस्वीकार करता है — पहले ऐप अनइंस्टॉल करें, फिर दोबारा इंस्टॉल करें।</string>
     <string name="err_pkg_changed">पैकेज नाम अलग है — Android जगह पर अपडेट नहीं करता। पुराना वर्ज़न अनइंस्टॉल करके फिर इंस्टॉल करें।</string>
     <string name="migrate_title">यह अपडेट दूसरा ऐप है</string>
     <string name="migrate_body">%1$s ने पैकेज नाम बदल दिया है (%2$s → %3$s)। Android अलग पैकेज पर अपडेट नहीं कर सकता, इसलिए पुराना बिल्ड पहले अनइंस्टॉल करना होगा।</string>

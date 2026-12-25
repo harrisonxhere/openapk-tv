@@ -85,6 +85,7 @@
     <string name="err_unsupported_android">このアプリは %1$s が必要です。この TV は %2$s です。</string>
     <string name="err_unsupported_new">このビルドは %1$s 以前向けです。この TV は %2$s です。</string>
     <string name="err_unsupported_abi">このビルドは %1$s 向けです。この TV は %2$s に対応しています。</string>
+    <string name="err_downgrade">このテレビにはより新しいバージョンコードのビルドがインストールされています（インストール済み：%1$s、コード %2$d／このパッケージ：%3$s、コード %4$d）。Android はダウングレードとして拒否します。先にアプリをアンインストールしてから、もう一度インストールしてください。</string>
     <string name="err_pkg_changed">パッケージ名が異なります。Android は上書き更新できません。古いバージョンをアンインストールしてから、もう一度インストールしてください。</string>
     <string name="migrate_title">この更新は別のアプリです</string>
     <string name="migrate_body">%1$s が新しいパッケージ名（%2$s → %3$s）に変更されました。Android はパッケージ名をまたぐ更新ができないため、古いビルドを先にアンインストールする必要があります。</string>
