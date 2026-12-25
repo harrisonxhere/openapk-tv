@@ -4732,3 +4732,25 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
   与「TV 包 manifest 读失败 + 手机包成功也不写」两例；`test_keep_main_pkg_apks_falls_back_when_no_match`
   补 strict 断言；17 项全过。
 - 仍未提交、未 push、未发版（随 v1.1.19）。
+
+### §157 发版 v1.1.19（versionCode 40，2026-12-25）
+- 发版说明只留一句「修复了一些bug」（`Fixed some bugs.`），签名不变可从 1.1.18 覆盖安装。
+- 入库内容：直查提速（先比 tag、独立健康度、复用源、超时缩短、force 取消在途轮）、设置行
+  并发、MyBV 正则修复（`REV_RE`）、`versionFromApk` 检测（`Data` FORMAT 11 / `UpdateIndex` /
+  `DirectCheck`）、索引端 `tracks_updates` / `keep_main_pkg_apks(strict=True)` /
+  `tag_version_detached` / 强制注解，三处 catalog 的 PandaTv 双标志（`versionFromApk` +
+  `skipUpdates`），17 项单测；DECISIONS §153-156。
+- Step 1：`compileDebugKotlin --offline` 通过；提交 `eea97ff`（功能）+ `daa6693`（版本号）。
+  rebase `origin/main`（`1ad602b` hot 轮）时 catalog 冲突：取远端为底（保留 107 个星标更新与
+  紧凑格式），补回 `7788dev-pandatv.versionFromApk = true`。
+- Step 2：push main 后推 `v1.1.19` tag，首次 release run `51748173001` 在「构建 release 包」
+  失败（35s，本地 `assembleRelease --offline` 通过，无日志权限，判为偶发/runner 侧）；删 tag
+  重推后 run `51748936885` 成功。Release 产物 `openapk-tv-1.1.19.apk` 4610557 B，
+  sha256 `bb03495e857fb2dd556a097018646084e0dead7588572db2636c6b57ab14631c`（下载复算一致），
+  README 自动同步 `1.1.19 / 4.4 MB`（`9bd26d7`）。
+- Step 3：索引 self 竞态第十次复现：release 末尾 dispatch 的 `51749396446` 基于 `10da0a4`，
+  撞上 `9bd26d7` README 提交失败；按惯例改 `fetch_updates.py` 顶部注释（`63ebe3f`）触发 push
+  轮 `51749595647` 成功。线上 `updates.json` `generated=2026-12-25T07:44:28Z`、
+  `self.tag=v1.1.19`，且 `7788dev-pandatv` 已写入：`tag=v1.2.19`，
+  `apks=[Panda-TV-1.2.12.apk, app.panda.tv, ver=1.2.12, code=33, sdk=21, size=14839012]`
+  （手机包已剔除）；远程 `catalog.json.gz` 中 `skipUpdates=true` + `versionFromApk=true` 并存。
