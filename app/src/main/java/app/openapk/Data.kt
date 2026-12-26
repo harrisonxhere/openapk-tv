@@ -631,8 +631,6 @@ object Catalog {
         return m
     }
 
-    const val MIN_STARS = 10
-
     /* 保留 streams 派生字段只为兼容 BinCache 的序列化格式；2026-12-02 起不再用于过滤，
        目录里所有 IPTV / 串流应用始终显示（见 DECISIONS.md §24）。 */
     private val STREAMS = Regex("iptv|\\bm3u8?\\b|xtream|debrid|torbox|torrserv|stremio|cloudstream|live ?tv\\b|电视直播|直播源|tvbox", RegexOption.IGNORE_CASE)
@@ -640,15 +638,13 @@ object Catalog {
     /* 2026-12-15：去掉「显示 VPN 与网络工具」开关，这类应用一律显示。
        原 isNetTool / netToolCount / shown 过滤已删，目录不再按内容过滤。 */
 
-    /* 目录末条是本应用自己（跑分只有几颗星），星标门槛对它不成立：
-       卡在 MIN_STARS 下面会让「全站 N 款」与实际能翻到的条目差一条，
-       分类里也永远数不出它。其余判定与别的应用完全一样。 */
+    /* 2026-12-26：展示层不再按星标筛条目（用户口径：收录没有星标门槛，目录里有的就都能在分类 / 搜索里找到）。
+       星标只作排序与推荐参考；`parentStars` 仍解析保留，不改 BinCache 格式。 */
     private val isSelf = { a: App -> a.pkg == BuildConfig.SELF_CATALOG_PKG }
 
+    /** 目录全部条目（含自家）：分类、搜索、统计统一用它 */
     val visible: List<App>
-        get() = apps.filter {
-            isSelf(it) || it.stars >= MIN_STARS || it.parentStars >= MIN_STARS
-        }
+        get() = apps
 
     /* 首页货架的取数池：自家条目收录在目录里是给「分类›应用商店」翻的，
        首页（主推 / 本周热门 / 最近更新 / 分类栏）不给自己打广告，从池子里摘掉。 */

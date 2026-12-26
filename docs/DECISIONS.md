@@ -4997,3 +4997,20 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
   撞上 `37797df` README 提交失败，线上 self 停在 `v1.1.19`。按惯例改 `fetch_updates.py` 顶部注释
   （`e6c6464`）触发 push 轮 `51811412175` 成功；线上 `updates.json` `generated=2026-12-25T16:03:09Z`、
   `self.tag=v1.1.20`、`apk.size=3591477`、`digest=sha256:6b8a1178…`，与 Release 资产一致。
+
+
+## 170. 取消星标展示门槛（2026-12-26）
+
+- 现象：新收录的 NuanPing（stars 1~2）/ AntiV（stars 0）在 TV 分类与搜索都找不到，Web 分类也翻不到、搜「暖屏」0 条。
+- 根因：展示层 `stars >= 10 || parentStars >= 10` 可见性过滤（TV `Data.kt` `MIN_STARS` + `Catalog.visible`；
+  Web `catalog.server.ts` `visible()`，搜索仅低星精确项目名放行；Web 详情页低星还加 `noindex`）。
+  与「收录不剔除、星标只作标注」口径冲突（§149）。
+- 用户口径：没有「大于 10 才收录 / 展示」的规则，直接放行，不看星标。
+- 改动：
+  - TV `Data.kt`：删 `MIN_STARS`，`Catalog.visible` 直接返回 `apps`（`isSelf` 保留，仅 `homeFeed` 首页不给自家打广告用）；
+    `App` 字段、`BinCache.FORMAT`（11）均未动；`PICK_MIN_STARS=50` 只属「每日发现」选品，不动。
+    分类索引 / 搜索 / 统计统一走 `visible`，全量 4372 条可浏览可搜。
+  - Web `catalog.server.ts`：`visible()` 直接返回 `apps`；`search()` 去掉低星精确名特例（全量全文匹配）；
+    `app/routes/apps/detail.tsx` 去掉低星 `noindex`。本地 dev 实测：搜「暖屏」1 条、搜「NuanPing」1 条，
+    `/apps/c/Launchers?sort=name&page=4` 出现 NuanPing，categories 总数 4,372。
+  - 未提交、未部署、未发版（Web 有未提交视觉 WIP，按规矩不混入提交；TV 下版 1.1.21 带上）。

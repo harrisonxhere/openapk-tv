@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- 「先卸载再装」要用 PackageInstaller.uninstall 卸载别人签名的同名包，缺这条会被系统拒绝 -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- 清理上一轮卡死残留的安装会话：allSessions 要这条普通权限才能看到自己名下的 sealed 会话 -->
+    <uses-permission android:name="android.permission.READ_INSTALL_SESSIONS" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

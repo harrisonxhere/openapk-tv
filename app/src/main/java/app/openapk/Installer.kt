@@ -143,6 +143,35 @@ object Installer {
      *  只剩「正在安装」挂着；用户取消回到前台再点安装才又能弹，就是这个原因。 */
     private var foreground: Activity? = null
 
+    /** 最近一个还活着的 Activity。和 [foreground] 的区别见 [launcher]：
+     *  小米电视（MiTV Android 9）连装几个包时实测过系统安装确认页抢焦点失败、窗口被压到本应用下面，
+     *  AMS 把那条确认页当 resumed、本应用永远停在 paused——onResume 不再回调，[foreground] 一直为 null，
+     *  之后所有确认框都只能塞进 [pendingConfirm] 等一个不会来的 resume，表现为「再也不弹窗」。 */
+    private var aliveActivity: Activity? = null
+
+    /** 当前任务创建的系统安装会话：id → sessionId。取消 / 失败 / 超时时要主动 abandon，
+     *  否则会话以 sealed 状态长期留在 PackageInstaller 里（这台电视上攒了 148 个），
+     *  每个都占着一份 stage 目录；卡死的确认页也会一直挂着。 */
+    private val sessionIds = ConcurrentHashMap<String, Int>()
+
+    /** 能用来启动系统确认框的 Activity。除了正常前台，还接受「AMS 认为 paused、但窗口仍在焦点上」
+     *  的存活 Activity：此时按键仍派给本界面（用户就在我们界面上点安装），
+     *  在这种窗口上 startActivity 是系统允许的；真正退到后台时 hasWindowFocus() 为 false，照旧排队等 resume。 */
+    private fun launcher(): Activity? {
+        val fg = foreground
+        if (fg != null && !fg.isFinishing && !fg.isDestroyed) return fg
+        val alive = aliveActivity ?: return null
+        if (alive.isFinishing || alive.isDestroyed) return null
+        return if (alive.window?.decorView?.hasWindowFocus() == true) alive else null
+    }
+
+    /** 丢弃某任务名下的系统安装会话（已结束的会话系统已删，runCatching 兜住即可） */
+    private fun dropSession(id: String) {
+        val sid = sessionIds.remove(id) ?: return
+        val c = appCtx ?: return
+        runCatching { c.packageManager.packageInstaller.abandonSession(sid) }
+    }
+
     /** 收到 STATUS_PENDING_USER_ACTION 时不在前台、没能弹出的确认 Intent：等回到前台再弹。 */
     private val pendingConfirm = LinkedHashMap<String, Intent>()
 
@@ -161,6 +190,13 @@ object Installer {
         val c = ctx.applicationContext
         appCtx = c
         if (watcher != null) return
+        /* 新进程启动时本应用名下的系统安装会话全是上一轮遗留的孤儿（进程都换了，内存里没有在途任务）：
+           卡死 / 撤掉的确认页不会自己 abandon，留着只会白占 stage 目录并可能继续压制确认框。
+           逐一丢弃；不是本应用创建的会话系统会拒绝（SecurityException），runCatching 忽略。 */
+        runCatching {
+            val pi = c.packageManager.packageInstaller
+            pi.allSessions.forEach { s -> runCatching { pi.abandonSession(s.sessionId) } }
+        }
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REPLACED)
@@ -178,17 +214,25 @@ object Installer {
         if (c is Application) c.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 foreground = activity
+                aliveActivity = activity
                 /* 等 resume 走完再补弹被后台启动限制拦下的确认框 */
                 Handler(Looper.getMainLooper()).post { flushPendingConfirm() }
             }
             override fun onActivityPaused(activity: Activity) {
                 if (foreground === activity) foreground = null
             }
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                aliveActivity = activity
+            }
+            override fun onActivityStarted(activity: Activity) {
+                aliveActivity = activity
+            }
             override fun onActivityStopped(activity: Activity) = Unit
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
-            override fun onActivityDestroyed(activity: Activity) = Unit
+            override fun onActivityDestroyed(activity: Activity) {
+                if (aliveActivity === activity) aliveActivity = null
+                if (foreground === activity) foreground = null
+            }
         })
     }
 
@@ -216,7 +260,11 @@ object Installer {
             if (jobs[id] != Job.Installing || installingPkg[id] != pkg) return@launch
             Device.tick++                                  // 先把包列表快照打失效
             if (Device.installed(ctx, pkg) != null) finished(id)
-            else { put(id, null); Device.tick++; releaseInstall(id) }
+            else {
+                /* 3 分钟都没落地：别让那条 sealed 会话烂在系统里，丢掉它（卡住的确认页也该跟着结束） */
+                dropSession(id)
+                put(id, null); Device.tick++; releaseInstall(id)
+            }
         }
     }
 
@@ -262,6 +310,8 @@ object Installer {
             try {
                 withContext(Dispatchers.IO) { commit(c, item.pkg, item.id, item.file) }
             } catch (e: Exception) {
+                /* 写会话 / commit 失败时可能已经建了会话：丢掉再交给系统安装界面兜底 */
+                dropSession(item.id)
                 /* 系统安装器提交失败（部分 ROM 会直接拒）：交给系统安装界面兜底 */
                 if (!handOff(c, item.id, item.file)) {
                     failed(item.id, e.message ?: str(R.string.err_generic))
@@ -276,8 +326,8 @@ object Installer {
      * 表现为「正在安装」一直挂着、没有弹窗。被拦下的先存起来，回到前台再按序弹出。
      */
     fun showConfirm(id: String, confirm: Intent, apk: File?) {
-        val act = foreground
-        if (act == null || act.isFinishing || act.isDestroyed) {
+        val act = launcher()
+        if (act == null) {
             synchronized(pendingConfirm) { pendingConfirm[id] = confirm }
             return
         }
@@ -294,7 +344,7 @@ object Installer {
 
     /** 回到前台：补弹之前被后台启动限制拦下的确认框，一次只弹一个 */
     private fun flushPendingConfirm() {
-        val act = foreground ?: return
+        val act = launcher() ?: return
         val entry = synchronized(pendingConfirm) {
             pendingConfirm.entries.firstOrNull()?.let { e ->
                 pendingConfirm.remove(e.key)
@@ -1340,6 +1390,7 @@ object Installer {
             }
         }
         val sessionId = pi.createSession(params)
+        sessionIds[id] = sessionId
         pi.openSession(sessionId).use { session ->
             session.openWrite("base.apk", 0, file.length()).use { out ->
                 file.inputStream().use { it.copyTo(out) }
@@ -1372,12 +1423,14 @@ object Installer {
     }.getOrNull()
 
     fun finished(id: String) {
+        dropSession(id)
         put(id, null)
         Device.tick++
         releaseInstall(id)
     }
 
     fun failed(id: String, message: String) {
+        dropSession(id)
         put(id, Job.Failed(message))
         Device.tick++
         dirtyQueue(id)
@@ -1401,6 +1454,7 @@ object Installer {
            协程 cancel 负责把检查点之后的步骤（校验 / 安装）也一并停掉。 */
         tokens.remove(id)?.cancel()
         tasks.remove(id)?.cancel()
+        dropSession(id)
         put(id, null)
         synchronized(pendingConfirm) { pendingConfirm.remove(id) }
         dirtyQueue(id)
@@ -1410,6 +1464,7 @@ object Installer {
     fun cancelled(id: String) {
         tokens.remove(id)?.cancel()
         tasks.remove(id)?.cancel()
+        dropSession(id)
         put(id, null)
         synchronized(pendingConfirm) { pendingConfirm.remove(id) }
         dirtyQueue(id)
