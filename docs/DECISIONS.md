@@ -5049,3 +5049,13 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
   存 `art/apps/mgs1994-notjustfin/`，`r2_art.py` 上传 R2 成功（线上 200，字节一致）。
 - 三处 catalog（TV assets / tv data / web data）+ `data/art-cache.json` patch 同步；TV 本次提交
   catalog、art-cache 与两张 PNG；Web 仍暂留本地（视觉 WIP 未提交）。TV 端下次打包生效。
+
+
+## 173. PikaMusic 图标与 TV 横幅（2026-12-26）
+
+- 用户贴图（红色渐变底 + 黑色 P 标志）为 `sauravverse1-ship-it-pikamusic`（`sauravverse1-ship-it/PikaMusic`）安装后电视横幅。
+- Manifest：`android:banner="@mipmap/tv_banner"`、`android:icon="@mipmap/ic_launcher"`。
+  仓库已有位图，直接用 raw HEAD：
+  - banner `app/src/main/res/mipmap-xhdpi/tv_banner.png`（320×180 RGBA，54,607 B）
+  - icon `app/src/main/res/mipmap-xxxhdpi/ic_launcher.png`（192×192 RGB，45,767 B）
+- 原条目只有 shots、缺 icon/banner；三处 catalog + `data/art-cache.json` patch 补齐（未动 R2，仓库已有图按约定走 raw）。
