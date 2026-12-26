@@ -5033,3 +5033,5 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
 - Step 3：索引 self 竞态第十二次复现——release 收尾 dispatch 的 hot 轮 `51885863362` 撞上
   `8c877af` 失败，线上 `updates.json` self 停在 v1.1.20（`generated=2026-12-26T02:41:34Z`）。
   按惯例改 `tools/fetch_updates.py` 顶部注释触发 push 轮；线上 `self.tag=v1.1.21` 验收后见下方补记。
+- 验收：push 轮 `51886066572` 成功，线上 `updates.json` `generated=2026-12-26T02:47:34Z`、`self.tag=v1.1.21`、
+  `apk.size=3591517`、`digest=sha256:2f58468b…0e9`，与 Release 资产一致。
