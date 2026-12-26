@@ -14,6 +14,8 @@ Google Play 上的电视应用，只有愿意上架的那些。很多好用的�
 
 最新版本：[**v1.1.21**](https://github.com/harrisonxhere/openapk-tv/releases/latest) — 3.4 MB，最低 Android 7（API 24），支持 armeabi-v7a / arm64-v8a / x86。
 
+各版本安卓支持：**v1.1.20 起**最低 Android 7（API 24）；**v1.1.19 及更早版本**要求 Android 9（API 28）及以上。
+
 ```bash
 adb install -r openapk-tv-1.1.21.apk
 ```
@@ -58,7 +60,7 @@ adb install openapk-tv-1.1.21.apk
 
 ## 安装
 
-需要 Android 7 以上的 Android TV、Google TV、Fire TV 或其它电视盒子。
+需要 Android TV、Google TV、Fire TV 或其它电视盒子。v1.1.20 起最低 Android 7（API 24）；v1.1.19 及更早版本要求 Android 9（API 28）及以上。
 
 1. 在本仓库 Releases 里下载最新的 `openapk-tv-x.y.z.apk`。
 2. 用 Downloader 之类的应用传到电视，或在电脑上 `adb install openapk-tv-x.y.z.apk`。

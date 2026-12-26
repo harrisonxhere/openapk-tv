@@ -96,7 +96,7 @@
 | UI | Jetpack Compose + `androidx.tv:tv-material:1.1.0`（实际几乎全手写，只借用 Compose 基础件） |
 | Compose BOM | `2026.09.00` |
 | AGP / Gradle | 9.4.1 / 9.8.2（腾讯云镜像发行版） |
-| SDK | compileSdk 37 · targetSdk 36 · **minSdk 28**（真机边界：小米电视 Android 9） |
+| SDK | compileSdk 37 · targetSdk 36 · **minSdk 24**（v1.1.20 起支持 Android 7 / API 24；真机边界：小米电视 Android 9） |
 | Java | 17 |
 | 依赖仓库 | 阿里云镜像优先，`google()` / `mavenCentral()` 兜底（**不能只写国内源**，AGP 在部分镜像 404） |
 | 第三方库 | 只有 `activity-compose`、`kotlinx-coroutines-android`。**刻意不引入 Retrofit / Coil / Room / Hilt**，网络用 `HttpURLConnection`，图片自己 decode 缓存 |
