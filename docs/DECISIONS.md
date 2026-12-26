@@ -5014,3 +5014,22 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
     `app/routes/apps/detail.tsx` 去掉低星 `noindex`。本地 dev 实测：搜「暖屏」1 条、搜「NuanPing」1 条，
     `/apps/c/Launchers?sort=name&page=4` 出现 NuanPing，categories 总数 4,372。
   - 未提交、未部署、未发版（Web 有未提交视觉 WIP，按规矩不混入提交；TV 下版 1.1.21 带上）。
+
+
+## 171. 发版 v1.1.21（versionCode 42，2026-12-26）
+
+- 用户定稿发版说明三条：Root/Shizuku/Dhizuku 特权安装、Android 7（API 24）支持、
+  「全部更新」后段卡「正在安装 / 校验签名」且不弹确认框修复（`docs/releases/v1.1.21.md`）。
+  实际入库累计含：安装会话清理 + 前台 Activity 追踪补弹确认框 + `READ_INSTALL_SESSIONS`；
+  取消星标可见门槛（§170）；Maidong KTV / Watch TV / PureTone 配图修复。
+- Step 1：本地 `assembleRelease --offline` 通过（3,591,481 B）；版本号 41→42 / 1.1.20→1.1.21；
+  提交 `6c71dfb`（功能+说明）+ `64bdcef`（版本号）。rebase `origin/main`（`3fe738e` 星标刷新）
+  `assets/catalog.json` 冲突：取远端为底保留 290 条星标 + 1 条 parentStars 更新，
+  仅覆盖 PureTone / Watch TV / Maidong KTV 的 `art`，4372 条。
+- Step 2：push main 与 tag `v1.1.21` → release run `51885455705` 成功；产物
+  `openapk-tv-1.1.21.apk` **3,591,517 B**，sha256 `2f58468b2db77388d2bd87891fa91f64e4caf4e25a83c932663440d60c7720e9`
+  （下载复算一致）；aapt：versionCode 42 / versionName 1.1.21 / minSdk 24 / targetSdk 36；
+  README 自动同步（`8c877af` 02:45Z）。
+- Step 3：索引 self 竞态第十二次复现——release 收尾 dispatch 的 hot 轮 `51885863362` 撞上
+  `8c877af` 失败，线上 `updates.json` self 停在 v1.1.20（`generated=2026-12-26T02:41:34Z`）。
+  按惯例改 `tools/fetch_updates.py` 顶部注释触发 push 轮；线上 `self.tag=v1.1.21` 验收后见下方补记。
