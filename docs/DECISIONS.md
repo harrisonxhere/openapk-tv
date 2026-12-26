@@ -5035,3 +5035,17 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
   按惯例改 `tools/fetch_updates.py` 顶部注释触发 push 轮；线上 `self.tag=v1.1.21` 验收后见下方补记。
 - 验收：push 轮 `51886066572` 成功，线上 `updates.json` `generated=2026-12-26T02:47:34Z`、`self.tag=v1.1.21`、
   `apk.size=3591517`、`digest=sha256:2f58468b…0e9`，与 Release 资产一致。
+
+
+## 172. 配图修正：APL TV / NotJustFin（R2 入库 + 目录提交，2026-12-26）
+
+- `knikt-apl-tv`（Knikt/APL-TV）：APK 清单 `android:banner="@drawable/banner"`、`android:icon="@mipmap/ic_launcher"`，
+  真实资源为仓库 `brand/android/drawable-xxxhdpi/banner.png`（640×360 翼形标 + APL TV）与
+  `brand/android/mipmap-xxxhdpi/ic_launcher.png`（192×192）；原目录误用 `docs/images/banner.jpg` / `app/icon.png`，
+  已改 raw HEAD 链（均 200，17218 / 17015 B）。
+- `mgs1994-notjustfin`（MGS1994/NotJustFin）：APK 为矢量 `android-app/.../drawable/tv_banner.xml`（320×180 深黑底 +
+  琥珀播放环 + NOTJUSTFIN）与 `drawable/ic_launcher.xml`（512 金环 + 播放三角），目录原本只有 shots；
+  按矢量路径与配色用 SVG + sharp 渲染 `banner.png`（1280×720，41,816 B）和 `icon.png`（512×512，17,067 B），
+  存 `art/apps/mgs1994-notjustfin/`，`r2_art.py` 上传 R2 成功（线上 200，字节一致）。
+- 三处 catalog（TV assets / tv data / web data）+ `data/art-cache.json` patch 同步；TV 本次提交
+  catalog、art-cache 与两张 PNG；Web 仍暂留本地（视觉 WIP 未提交）。TV 端下次打包生效。
