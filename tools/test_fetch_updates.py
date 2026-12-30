@@ -319,6 +319,24 @@ class ValidateEntriesTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             fu.validate_entries(bad)
 
+    def test_allows_api_range_variants_same_pkg_abi(self):
+        """BT v0.9.46：universal 与 universal-api19-22 同包同 ABI 但 API 区间不同。
+
+        dedupe_same_pkg 已按 (pkg, abi, api_range) 分桶保留两者；自检若仍按 (pkg, abi)
+        判重就会整轮失败（12-26 起索引因此连续 4 天没刷新，客户端全靠直查兜底）。
+        """
+        ok = {
+            "chinasoul-bt": {
+                "apks": [
+                    {"name": "BT-v0.9.46-universal-api19-22.apk", "url": "u1", "abi": "any",
+                     "pkg": "com.chinasoul.bt", "ver": "0.9.46", "code": 60, "sdk": 17},
+                    {"name": "BT-v0.9.46-universal.apk", "url": "u2", "abi": "any",
+                     "pkg": "com.chinasoul.bt", "ver": "0.9.46", "code": 59, "sdk": 23},
+                ]
+            }
+        }
+        fu.validate_entries(ok)
+
     def test_rejects_missing_apk(self):
         with self.assertRaises(ValueError):
             fu.validate_entries({"x": {"apks": []}})

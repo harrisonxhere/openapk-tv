@@ -989,7 +989,9 @@ def validate_entries(apps):
     """写出前的结构自检：宁可让 CI 报错，也别把会显示「不支持」的坏索引发布出去。
 
     - 每条至少一个 APK，name/url/abi 不能缺
-    - 同一条里不能有重复的 (pkg, abi)：说明多 ABI 变体被错误合并/覆盖了
+    - 同一条里不能有重复的 (pkg, abi, API 区间)：说明多 ABI 变体被错误合并/覆盖了。
+      带 API 区间的老系统变体（BT 的 `universal-api19-22` 与 `universal`）同包同 ABI
+      但面向不同系统版本，和 dedupe_same_pkg 一样必须分桶，不能算重复。
     """
     problems = []
     for aid, e in (apps or {}).items():
@@ -1003,10 +1005,10 @@ def validate_entries(apps):
                 if not a.get(k):
                     problems.append("%s: apk 缺字段 %s（%s）" % (aid, k, a.get("name") or "?"))
             pkg = a.get("pkg")
-            key = (pkg, a.get("abi"))
             if pkg:
+                key = (pkg, a.get("abi"), api_range_of(a.get("name")))
                 if key in seen:
-                    problems.append("%s: 重复的 (pkg, abi)=%s" % (aid, key))
+                    problems.append("%s: 重复的 (pkg, abi, api)=%s" % (aid, key))
                 seen.add(key)
     if problems:
         raise ValueError(
