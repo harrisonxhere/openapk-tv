@@ -5081,11 +5081,11 @@ private fun BoxScope.SettingsScreen(
             },
         )
         /* 特权安装通道（issue #3）：点整行在可用通道间循环，跳过这台电视没有的通道。
-           副标先说清「这一行是干什么的」，再写「自动实际走哪条 / 显式通道是否就绪」，不让人猜。 */
+           副标写「自动实际走哪条 / 显式通道是否就绪」，不让人猜。 */
         SetRow(
             modifier = Modifier.focusProperties { down = aboutReq },
             title = str(R.string.set_install_method),
-            sub = str(R.string.set_install_method_sub, ElevatedInstall.summary(ctx)),
+            sub = ElevatedInstall.summary(ctx),
             height = 60.dp,
             requester = installReq,
             control = {
