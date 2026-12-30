@@ -4989,14 +4989,15 @@ private fun BoxScope.SettingsScreen(
     val srcLabels = listOf(
         str(R.string.source_auto), str(R.string.source_github), str(R.string.source_mirror),
     )
-    /* 行高比原来抬了一档（整行 64 / 半行 68）：原来 10 个条目挤到 660，摘掉两个摆设开关以后
-       多出的纵向空间分给行高，遥控器上焦点更好落，副标也放得下 12sp */
-    Column(Modifier.at(0, 96).width(1152.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    /* 行高比原来抬了一档（整行 60 / 半行 64）：原来 10 个条目挤到 660，摘掉两个摆设开关以后
+       多出的纵向空间分给行高，遥控器上焦点更好落，副标也放得下 12sp；
+       8 个条目总高（含间距）乘 at() 的 0.75 缩放后要留在 540dp 屏内，底行不能被裁。 */
+    Column(Modifier.at(0, 96).width(1152.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         /* 外观主题：按一下进入主题选择页（移动即预览、OK 应用），见 ThemePage */
         SetRow(
             title = str(R.string.set_theme),
             sub = str(R.string.set_theme_sub),
-            height = 64.dp,
+            height = 60.dp,
             requester = themeReq,
             control = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -5013,7 +5014,7 @@ private fun BoxScope.SettingsScreen(
         SetRow(
             title = str(R.string.set_language),
             sub = str(R.string.set_language_sub),
-            height = 64.dp,
+            height = 60.dp,
             requester = langReq,
             control = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -5047,7 +5048,7 @@ private fun BoxScope.SettingsScreen(
                     str(if (Mirror.usingMirror()) R.string.src_mirror else R.string.src_direct),
                 )
             },
-            height = 64.dp,
+            height = 60.dp,
             control = {
                 Seg(labels = srcLabels, active = Prefs.source, fg = if (it) C.HiFg else C.Fg)
             },
@@ -5070,7 +5071,7 @@ private fun BoxScope.SettingsScreen(
                     else -> R.string.set_silent_off
                 },
             ),
-            height = 64.dp,
+            height = 60.dp,
             enabled = Prefs.silentSupported,
             control = { Switch(Prefs.silentUpdate, it) },
             onClick = {
@@ -5080,12 +5081,12 @@ private fun BoxScope.SettingsScreen(
             },
         )
         /* 特权安装通道（issue #3）：点整行在可用通道间循环，跳过这台电视没有的通道。
-           副标写「自动实际走哪条 / 显式通道是否就绪」，不让人猜。 */
+           副标先说清「这一行是干什么的」，再写「自动实际走哪条 / 显式通道是否就绪」，不让人猜。 */
         SetRow(
             modifier = Modifier.focusProperties { down = aboutReq },
             title = str(R.string.set_install_method),
-            sub = ElevatedInstall.summary(ctx),
-            height = 64.dp,
+            sub = str(R.string.set_install_method_sub, ElevatedInstall.summary(ctx)),
+            height = 60.dp,
             requester = installReq,
             control = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -5114,7 +5115,7 @@ private fun BoxScope.SettingsScreen(
                 title = str(R.string.set_about),
                 sub = str(R.string.set_about_sub, version),
                 modifier = Modifier.weight(1f),
-                height = 68.dp,
+                height = 64.dp,
                 requester = aboutReq,
                 control = { Chev() },
                 onClick = onAbout,
@@ -5149,7 +5150,7 @@ private fun BoxScope.SettingsScreen(
                     else -> str(R.string.set_check_version, version)
                 },
                 modifier = Modifier.weight(1f),
-                height = 68.dp,
+                height = 64.dp,
                 /* 下载给环、安装给转圈：这一行原来只有一行文字，安装阶段看不出在动。
                    进行中改成 X：点这一行就是取消，和详情页的取消键同一语义。 */
                 control = {
@@ -5207,7 +5208,7 @@ private fun BoxScope.SettingsScreen(
             },
             /* 整行 DOWN 显式落到下面两列的左格「下载缓存」（否则焦点搜索会走右列） */
             modifier = Modifier.focusProperties { down = cacheReq },
-            height = 68.dp,
+            height = 64.dp,
             control = {
                 if (catState == CatalogIndex.State.CHECKING || DirectCheck.checking) Spinner(C.Fg2, 16.dp)
                 else Chev()
@@ -5249,7 +5250,7 @@ private fun BoxScope.SettingsScreen(
                 title = str(R.string.set_cache),
                 sub = str(R.string.set_cache_sub, Fmt.mb(cache)),
                 modifier = Modifier.weight(1f),
-                height = 68.dp,
+                height = 64.dp,
                 requester = cacheReq,
                 control = { Chev() },
                 onClick = { Device.clearCache(ctx); cacheTick++; toast(str(R.string.toast_cleared, Fmt.mb(cache))) },
@@ -5258,7 +5259,7 @@ private fun BoxScope.SettingsScreen(
                 title = str(R.string.set_reset),
                 sub = null,
                 modifier = Modifier.weight(1f),
-                height = 68.dp,
+                height = 64.dp,
                 control = { T(str(R.string.set_reset_sub), 12.sp, color = C.Fg3) },
                 onClick = { confirmReset = true },
             )

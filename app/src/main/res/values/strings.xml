@@ -492,6 +492,7 @@ A Bluetooth keyboard works too.</string>
 
     <!-- Privileged install channels (issue #3) -->
     <string name="set_install_method">Install method</string>
+    <string name="set_install_method_sub">Channel for installing apps (privileged channels skip confirmation); %1$s</string>
     <string name="install_auto">Auto</string>
     <string name="install_native">System installer</string>
     <string name="install_root">Root</string>
