@@ -5059,3 +5059,22 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
   - banner `app/src/main/res/mipmap-xhdpi/tv_banner.png`（320×180 RGBA，54,607 B）
   - icon `app/src/main/res/mipmap-xxxhdpi/ic_launcher.png`（192×192 RGB，45,767 B）
 - 原条目只有 shots、缺 icon/banner；三处 catalog + `data/art-cache.json` patch 补齐（未动 R2，仓库已有图按约定走 raw）。
+
+
+## 174. 索引 4 天未刷新 + 直查条目 versionCode 回退导致「装完仍提示更新」（2026-12-30）
+
+用户反馈电视上「一直有更新，更完了还提示」。实查电视（192.168.1.46，MiTV，32 位 armeabi-v7a，
+Android 9，OpenAPK TV 1.1.21）：
+- `com.cupo.x` 11:02 刚从 1.0.37 更新到 **1.0.38（code 1039，arm32）**，仍被计入「我的应用」可更新。
+- 根因一（服务端）：`updates.yml` 自 12-26 13:37 起每轮都失败在 `validate_entries`——
+  chinasoul-bt v0.9.46 同 Release 挂了 `universal-api19-22` 与 `universal`（同包名、同 abi=any、
+  API 区间不同），`dedupe_same_pkg` 已按区间分桶保留两者，但自检仍按 `(pkg, abi)` 判重，
+  抛「重复的 (pkg, abi)=('com.chinasoul.bt','any')」。索引冻结在 12-26 09:51Z，客户端全靠直查兜底。
+  修法：`validate_entries` 的键改为 `(pkg, abi, api_range_of(name))`，与去重逻辑同口径（`a460af1`）。
+- 根因二（客户端）：直查补的条目没有 `pkg/ver/code`（`code=0`），`UpdateIndex.targetCode()` 却退回
+  catalog 快照的 `a.versionCode`（CupO-X 目录 v1.0.20 记的是 arm64 的 2021），32 位电视装的 arm32
+  包 code 1039 < 2021 → versionName 相同（1.0.38）仍判落后 → 装完最新版永远提示更新。
+  修法：只信这台机器实际会装的 APK 上的 code，未知（0）就不做 versionCode 兜底；无索引条目时
+  只有单 APK 应用才用 catalog code（多 ABI 拆包的 code 不可比）（`520d984`）。
+- 电视上其余可更新（aerial 2.39 / meow 1.7.0 / animeko 6.5.1 / chinasoul 0.9.46）是真实新版。
+- 客户端修复要 v1.1.22 发版才生效；服务端索引刷新后 CupO-X 的循环提示会先自动消失（索引条目带 arm32 code 1039）。
