@@ -111,6 +111,9 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           APK="openapk-tv-${VERSION}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK"
+          # 固定名副本：供 Downloader 数字码走 releases/latest/download/openapk-tv.apk
+          # 长期指向最新版，带版本号的原附件保留给 README / 自更新索引 / 网站 hook
+          cp "$APK" openapk-tv.apk
           sha256sum "$APK" > "$APK.sha256"
           cat "$APK.sha256"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -127,6 +130,7 @@ jobs:
           files: |
             ${{ steps.pack.outputs.apk }}
             ${{ steps.pack.outputs.apk }}.sha256
+            openapk-tv.apk
           draft: false
           make_latest: true
           fail_on_unmatched_files: true
@@ -208,7 +212,7 @@ jobs:
           {
             echo "### OpenAPK TV ${{ steps.pack.outputs.version }}"
             echo
-            echo "- 附件：\`${{ steps.pack.outputs.apk }}\` + \`.sha256\`"
+            echo "- 附件：\`${{ steps.pack.outputs.apk }}\` + \`.sha256\` + \`openapk-tv.apk\`（Downloader 固定名）"
             echo "- Release：https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}"
             echo
             echo "签名不变的情况下可直接覆盖安装；改了签名需先卸载。"
