@@ -395,13 +395,23 @@ object UpdateIndex {
         return wantCode > 0L && i.versionCode > 0L && i.versionCode < wantCode
     }
 
-    /** The versionCode the target release should install: prefer the code of the APK selected
-        from the index; fall back to the catalog snapshot value when there is no index entry or
-        the APK carries no code (direct-check entries). */
+    /** The versionCode the target release should install: only trust the code annotated on
+        the APK this device will actually install. Direct-check entries carry no code (0);
+        falling back to the catalog snapshot's [App.versionCode] there is wrong twice over —
+        it is frozen at build time and may belong to another ABI variant (CupO-X arm64 2021
+        vs arm32 1039), so a TV that already installed the newest arm32 build still looks
+        "behind" and prompts forever. Unknown code (0) disables the versionCode fallback. */
     private fun targetCode(a: App): Long {
-        val l = latestOf(a) ?: return a.versionCode
-        val apk = apkFor(a, l.apks) ?: return a.versionCode
-        return apk.code.takeIf { it > 0 } ?: a.versionCode
+        val l = latestOf(a)
+        if (l == null) {
+            /* No index entry: target is the catalog snapshot. Multi-APK (ABI-split) apps
+               have different versionCodes per ABI while the catalog records only one
+               (usually arm64); comparing it with an installed 32-bit build misreports the
+               same version as older. Only a single-APK entry has an unambiguous code. */
+            return if (a.apks.size <= 1) a.versionCode else 0L
+        }
+        val apk = apkFor(a, l.apks) ?: return 0L
+        return apk.code.takeIf { it > 0 } ?: 0L
     }
 
     /**
