@@ -435,6 +435,41 @@ object Installer {
      * @param force 用户看过「签名不同」的说明、选了「仍然尝试」：跳过签名预检，交给系统拒绝并回显原文
      */
     fun start(ctx: Context, requested: App, force: Boolean = false, pinned: Boolean = false) {
+        val appCtx = ctx.applicationContext
+        if (busy(requested.id)) return
+        if (pinned) {
+            startNow(appCtx, requested, force, pinned = true)
+            return
+        }
+        /* 安装前预检：尽量把目标版本刷新到最新再选包，避免拿过期索引装了旧包、
+           装完立刻又提示更新。期间占住 Job.Checking（按钮转圈、防重复点）；
+           用 token 做身份校验，取消或另一个任务接管后旧协程不会继续推进。 */
+        val token = CancelToken()
+        tokens[requested.id] = token
+        put(requested.id, Job.Checking)
+        val task = scope.launch {
+            try {
+                val indexOk = UpdateIndex.ensureFresh()
+                if (tokens[requested.id] !== token || jobs[requested.id] != Job.Checking) return@launch
+                /* 索引刷新成功且已有该应用条目时不必再直查（probe 只会白跑一次 latest）；
+                   索引不可用或该应用不在索引里（绝大多数未变更应用）才补一次单应用直查 */
+                if (!indexOk || UpdateIndex.latest[requested.id] == null) {
+                    DirectCheck.checkOne(requested)
+                }
+                if (tokens[requested.id] !== token || jobs[requested.id] != Job.Checking) return@launch
+                put(requested.id, null)
+                startNow(appCtx, requested, force, pinned = false)
+            } finally {
+                /* startNow 会换上新的 token/task，这里按身份清理，不会误删新任务 */
+                if (tokens.remove(requested.id, token)) {
+                    if (tasks[requested.id] === this) tasks.remove(requested.id)
+                }
+            }
+        }
+        tasks[requested.id] = task
+    }
+
+    private fun startNow(ctx: Context, requested: App, force: Boolean, pinned: Boolean) {
         /* 装哪个包以更新索引为准：catalog 里的 apks 是打包那天的，
            索引里才有最新 Release 的下载地址。没配置索引 / 没更新时原样返回。
            pinned = 用户指定了版本（安装历史版本）：原样装，别被索引换回最新版 */

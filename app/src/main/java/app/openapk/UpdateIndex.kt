@@ -56,6 +56,9 @@ object UpdateIndex {
     var checkedAt by mutableLongStateOf(0L)
         private set
 
+    /** 上一次成功同步（含 304）的时间戳，供安装前预检节流；只读缓存不算 */
+    private var lastSyncOkAt = 0L
+
     /** 手动检查是否进行中；设置页用它把副标换成「正在检查…」并挡住重复点击 */
     var checking by mutableStateOf(false)
         private set
@@ -198,6 +201,17 @@ object UpdateIndex {
         return ok
     }
 
+    /**
+     * 安装前预检：距上次成功同步不足 [maxAgeMs] 就跳过，否则强制拉一次全库索引（绕开 ETag）。
+     * 与 [refresh] 的后台延迟刷新不同，这里要的是「点安装这一刻的目标版本尽量新」，
+     * 避免拿过期索引装了旧包、装完立刻又提示更新。
+     */
+    suspend fun ensureFresh(maxAgeMs: Long = 5 * 60 * 1000L): Boolean {
+        if (!enabled) return false
+        if (System.currentTimeMillis() - lastSyncOkAt < maxAgeMs) return true
+        return withContext(Dispatchers.IO) { runCatching { sync(force = true) }.getOrDefault(false) }
+    }
+
     private fun sync(force: Boolean = false): Boolean {
         val etag = if (force) "" else
             runCatching { etagFile.readText().trim() }.getOrNull().orEmpty()
@@ -213,6 +227,7 @@ object UpdateIndex {
             try {
                 if (conn.responseCode == HttpURLConnection.HTTP_NOT_MODIFIED) {
                     checkedAt = System.currentTimeMillis()
+                    lastSyncOkAt = checkedAt
                     return true
                 }
                 if (conn.responseCode !in 200..299) continue
@@ -225,6 +240,7 @@ object UpdateIndex {
                     ?.let { etagFile.writeText(it) }
                 apply(parsed)
                 checkedAt = System.currentTimeMillis()
+                lastSyncOkAt = checkedAt
                 return true
             } catch (_: Exception) {
                 // 换下一个候选（镜像 / 原链）

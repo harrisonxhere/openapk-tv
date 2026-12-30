@@ -266,6 +266,34 @@ object DirectCheck {
     }
 
     /**
+     * 安装前对单个应用直查一次（不查已装列表、不吃 6 小时 TTL）。
+     *
+     * 给 [UpdateIndex.ensureFresh] 兜底：服务端索引拉取失败或滞后时，点安装前仍有机会
+     * 追到上游最新 Release，避免装完旧包立刻又提示更新。只查这一个仓库，并复用 [probe]
+     * 的「先比 tag、不新就不拉 APK 列表」与 [UpdateIndex.mergeDirect] 的合并规则；
+     * 同样排除 [App.skipUpdates] / [App.versionFromApk]，免得把 tag 当版本引入误报。
+     *
+     * @return true = 发现并合并了比索引更新的条目
+     */
+    suspend fun checkOne(app: App): Boolean {
+        if (app.skipUpdates || app.versionFromApk) return false
+        val repo = app.repo.trim()
+        if (repo.isEmpty() || '/' !in repo) return false
+        return gate.withLock {
+            /* 5 分钟内已经查过就不再重复发请求（取消后重装等场景） */
+            val c = cache[repo.lowercase()]
+            if (c != null && System.currentTimeMillis() - c.at < 5 * 60 * 1000L) return@withLock false
+            withContext(Dispatchers.IO) {
+                val p = runCatching { probe(app, repo) }.getOrNull() ?: return@withContext false
+                if (p.tag == null) return@withContext false
+                cache[repo.lowercase()] = Entry(System.currentTimeMillis(), p.tag)
+                saveCache()
+                p.newApks != null && UpdateIndex.mergeDirect(app.id, p.tag, p.date, p.newApks)
+            }
+        }
+    }
+
+    /**
      * 一个仓库的探测结果。[tag]==null 表示网络失败；[newApks]!=null 表示发现新版本待合并。
      * [date] 是 Release 发布日期（`yyyy-MM-dd`），取不到为空串
      */
