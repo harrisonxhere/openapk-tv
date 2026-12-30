@@ -5078,3 +5078,22 @@ Android 9，OpenAPK TV 1.1.21）：
   只有单 APK 应用才用 catalog code（多 ABI 拆包的 code 不可比）（`520d984`）。
 - 电视上其余可更新（aerial 2.39 / meow 1.7.0 / animeko 6.5.1 / chinasoul 0.9.46）是真实新版。
 - 客户端修复要 v1.1.22 发版才生效；服务端索引刷新后 CupO-X 的循环提示会先自动消失（索引条目带 arm32 code 1039）。
+
+## 175. 安装前预检最新版本（2026-12-30，v1.1.22）
+
+问题：点安装时拿的是冷启动缓存或过期索引，可能装完旧包后立刻又被提示更新；索引冻结期间尤其明显。
+
+做法（三处协同，仅 `pinned=false` 的普通安装生效，安装历史版本 / 自更新跳过）：
+- `Installer.start()` 拆成预检 + `startNow()`：先用 `CancelToken` + `Job.Checking` 占住任务位，
+  异步跑 `UpdateIndex.ensureFresh()`，再视情况跑 `DirectCheck.checkOne()`，最后 `put(null)` 进
+  `startNow()` 用刷新后的 `UpdateIndex.effective(requested)` 重新选包。取消/接管时按 token 身份校验，
+  旧协程不会继续推进下载。
+- `UpdateIndex.ensureFresh()`：距上次成功同步（含 304，后台 `refresh` 也会记）不足 5 分钟直接跳过；
+  否则强制拉一次全库索引（绕开 ETag，几十 KB，带 pkg/ver/code 注解，最权威）。
+- `DirectCheck.checkOne()`：索引拉取失败或该应用不在索引里（绝大多数未变更应用）时补一次单仓库直查，
+  复用 `probe()` 的「先比 tag、不新不拉 APK 列表」，遵守 `skipUpdates`/`versionFromApk` 排除规则，
+  5 分钟内同仓库不重复发请求；只有真有更新才走 `mergeDirect`。
+
+边界：预检解决「装得旧」，§174 的 `targetCode()` 修复解决「比得错」，两者互补，都不能省。
+验证：`:app:compileDebugKotlin` / `:app:assembleDebug` 通过，19 项 Python 回归通过；
+模拟器 tvhub_preview 冷启动点安装实测 Checking → 下载/缓存复用 → 系统安装确认框，无崩溃。
