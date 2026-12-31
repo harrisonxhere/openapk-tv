@@ -5061,39 +5061,103 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
 - 原条目只有 shots、缺 icon/banner；三处 catalog + `data/art-cache.json` patch 补齐（未动 R2，仓库已有图按约定走 raw）。
 
 
-## 174. 索引 4 天未刷新 + 直查条目 versionCode 回退导致「装完仍提示更新」（2026-12-30）
+## 174. 收录 tivinbplus（wangyooujin/tivinbplus-site，2026-12-26）
 
-用户反馈电视上「一直有更新，更完了还提示」。实查电视（192.168.1.46，MiTV，32 位 armeabi-v7a，
-Android 9，OpenAPK TV 1.1.21）：
-- `com.cupo.x` 11:02 刚从 1.0.37 更新到 **1.0.38（code 1039，arm32）**，仍被计入「我的应用」可更新。
-- 根因一（服务端）：`updates.yml` 自 12-26 13:37 起每轮都失败在 `validate_entries`——
-  chinasoul-bt v0.9.46 同 Release 挂了 `universal-api19-22` 与 `universal`（同包名、同 abi=any、
-  API 区间不同），`dedupe_same_pkg` 已按区间分桶保留两者，但自检仍按 `(pkg, abi)` 判重，
-  抛「重复的 (pkg, abi)=('com.chinasoul.bt','any')」。索引冻结在 12-26 09:51Z，客户端全靠直查兜底。
-  修法：`validate_entries` 的键改为 `(pkg, abi, api_range_of(name))`，与去重逻辑同口径（`a460af1`）。
-- 根因二（客户端）：直查补的条目没有 `pkg/ver/code`（`code=0`），`UpdateIndex.targetCode()` 却退回
-  catalog 快照的 `a.versionCode`（CupO-X 目录 v1.0.20 记的是 arm64 的 2021），32 位电视装的 arm32
-  包 code 1039 < 2021 → versionName 相同（1.0.38）仍判落后 → 装完最新版永远提示更新。
-  修法：只信这台机器实际会装的 APK 上的 code，未知（0）就不做 versionCode 兜底；无索引条目时
-  只有单 APK 应用才用 catalog code（多 ABI 拆包的 code 不可比）（`520d984`）。
-- 电视上其余可更新（aerial 2.39 / meow 1.7.0 / animeko 6.5.1 / chinasoul 0.9.46）是真实新版。
-- 客户端修复要 v1.1.22 发版才生效；服务端索引刷新后 CupO-X 的循环提示会先自动消失（索引条目带 arm32 code 1039）。
+- 用户给链接 https://github.com/wangyooujin/tivinbplus-site；四维无碰撞，收录 1 条。
+  项目名 `tivinbplus`（README h1），APK label `tivinb+`（写 `appName`），id `wangyooujin-tivinbplus-site`。
+- 仓库实为官网 + Release 分发仓（HTML），源码不在本仓；licence 未标注（null，desc 注明），
+  topics 17 个原样；stars 20。
+- 实测最新 Release `v1.0.0`（2026-12-25）`tivinbplus-1.0.0-android-tv.apk`：
+  10,484,831 B、sha256 `009441f0…a2a1`（与 GitHub digest 一致，零块 0，zip 完整）、
+  package `com.wangyoujin.tivinbplus`、versionCode 2、versionName **0.2.1**（tag 与 APK 不一致，version 记 tag v1.0.0）、
+  minSdk 26 / targetSdk 35、native arm64-v8a / armeabi-v7a / x86_64、Leanback 启动、cert `4c6f38aa…137c0090`。
+  v0.2.2 / v0.2.1 两个旧 tag 的 APK 内部也是 versionName 0.2.1 / versionCode 2（v0.2.2 与 v1.0.0 同大小不同 sha），以最新 v1.0.0 为准；compare(v1.0.0, v1.0.0)=0，不设 skipUpdates。
+- 房间 `Live TV`（sub 同），tags：iptv / live-tv / m3u / xtream / android-tv / open-source。
+- 配图：icon 用仓库 `assets/app-icon.png`（512² RGBA，raw HEAD）；banner 仓库只有 2.33:1 带文案 hero，不用，
+  取 APK 内 Leanback banner `res/Zc.png`（320×180，与安装后电视横幅一致）存 `art/apps/wangyooujin-tivinbplus-site/banner.png`，
+  `r2_art.py` 上传 → `https://art.openapktv.com/apps/wangyooujin-tivinbplus-site/banner.png`（200，56,857 B）；
+  shots 用英文版 5 张 `assets/screen-en-*.jpg`（1600×900；中文版画面含二维码，不用）。
+- 13 语简介写入三处（web db/summaries.json、TV data/updates/summaries.json(.gz)、assets/summaries-zh.json）。
+  本地 `sync-data.mjs` 已跑；三处 catalog 4373 条（assets 与 tv/data 有历史星标漂移，仅 stars 字段，非本次引入）。
+  未提交、未 push、未部署、未同步 D1、未发版。
 
-## 175. 安装前预检最新版本（2026-12-30，v1.1.22）
 
-问题：点安装时拿的是冷启动缓存或过期索引，可能装完旧包后立刻又被提示更新；索引冻结期间尤其明显。
+## 175. 收录 CupO（kbykb/CupO，2026-12-26）
 
-做法（三处协同，仅 `pinned=false` 的普通安装生效，安装历史版本 / 自更新跳过）：
-- `Installer.start()` 拆成预检 + `startNow()`：先用 `CancelToken` + `Job.Checking` 占住任务位，
-  异步跑 `UpdateIndex.ensureFresh()`，再视情况跑 `DirectCheck.checkOne()`，最后 `put(null)` 进
-  `startNow()` 用刷新后的 `UpdateIndex.effective(requested)` 重新选包。取消/接管时按 token 身份校验，
-  旧协程不会继续推进下载。
-- `UpdateIndex.ensureFresh()`：距上次成功同步（含 304，后台 `refresh` 也会记）不足 5 分钟直接跳过；
-  否则强制拉一次全库索引（绕开 ETag，几十 KB，带 pkg/ver/code 注解，最权威）。
-- `DirectCheck.checkOne()`：索引拉取失败或该应用不在索引里（绝大多数未变更应用）时补一次单仓库直查，
-  复用 `probe()` 的「先比 tag、不新不拉 APK 列表」，遵守 `skipUpdates`/`versionFromApk` 排除规则，
-  5 分钟内同仓库不重复发请求；只有真有更新才走 `mergeDirect`。
+- 用户给链接 https://github.com/kbykb/CupO；与已有 `kbykb-cupo-x`（CupO-X，Flutter 跨平台版，包名 `com.cupo.x`）
+  四维无碰撞：repo、package（`com.cupo.tv`）、id（`kbykb-cupo`）、name（`CupO`）均不同 → 收为独立条目。
+- 仓库为基于 FongMi/TV 播放内核重做的 Android TV 极简影院端（Kotlin + Media3/ExoPlayer），GPL-3.0，stars 34，
+  topics 5 个原样。
+- 实测最新 Release `v2.0.8`（2026-12-15）双 ABI（digest 与 GitHub 一致、零块 0、zip 完整、apksigner 通过）：
+  - `CupO-v2.0.8-arm64_v8a-release.apk` 48,157,698 B sha256 `7f0df861…c9442fa`
+  - `CupO-v2.0.8-armeabi_v7a-release.apk` 41,276,947 B sha256 `3843d76b…129482`
+  - 两者 package `com.cupo.tv`、versionCode 2008、versionName 2.0.8、minSdk 24 / targetSdk 28、Leanback 启动、
+    cert `804c4a3a…5ad1ed`。
+  - compare(v2.0.8, v2.0.8)=0，不设 skipUpdates；releases 仅 v2.0.8 / v2.0.7 / v2.0.6。
+- 房间 `Live TV`；tags：tvbox / m3u / movies / live（沿用 CupO-X 与 FongMi 既有词表）。
+- 配图全部仓库现成位图走 raw HEAD（均 200）：
+  - banner `app/src/leanback/res/mipmap-xhdpi/ic_banner.png`（640×360，110,072 B，与 Manifest `android:banner="@mipmap/ic_banner"` 对应）
+  - icon `app/src/main/res/mipmap-xxxhdpi/ic_launcher.png`（192×192，深底 CO 红白标；与自适应图标 `#0A0B0E` + `ic_cupo_icon_b2` 一致；
+    `ic_launcher-playstore.png` 与 `other/image/logo-1.png` 仍是 FongMi 模板立方体旧图，不用）
+  - shots：docs/assets 01_hero_cover / 02_browse_theater / 03_detail_cinema / 04_search_and_rail（1920×1080，4 张）。
+- 13 语简介写入三处（web db/summaries.json、TV data/updates/summaries.json(.gz)、assets/summaries-zh.json）；
+  `sync-data.mjs` 已跑；三处 catalog 4374 条（assets==web，tv/data 仅历史 stars 漂移）。
+  两条 desc 末尾统一补关系句「CupO-X 是跨平台新版，CupO 是给老旧 32 位电视用的 Android TV 精简版，两者可并存。」
+  （CupO 替换原更长的同义句，CupO-X 追加）。
+  未提交、未 push、未同步 D1、未部署（与 tivinbplus 一起等确认）。
 
-边界：预检解决「装得旧」，§174 的 `targetCode()` 修复解决「比得错」，两者互补，都不能省。
-验证：`:app:compileDebugKotlin` / `:app:assembleDebug` 通过，19 项 Python 回归通过；
-模拟器 tvhub_preview 冷启动点安装实测 Checking → 下载/缓存复用 → 系统安装确认框，无崩溃。
+
+## 176. Velvet 横幅与图标（getvelvet/velvet，2026-12-28）
+
+- 用户贴图（暗酒红底 + 米色圆角标 + `velvet` 字标）为 `getvelvet-velvet` 安装后电视横幅；
+  原条目 `art` 只有 3 张 shots，缺 icon/banner。
+- Manifest `client-tv/android/app/src/main/AndroidManifest.xml`：`android:banner="@drawable/velvet_banner"`、
+  `android:icon="@mipmap/ic_launcher"`，对应仓库现成位图，直接 raw `master`：
+  - banner `client-tv/android/app/src/main/res/drawable-nodpi/velvet_banner.png`（1280×720，617,897 B）
+  - icon `client-tv/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png`（192×192，25,578 B，酒红底同标）
+  - 两链 HEAD 200；仓库 `assets/brand/velvet-tv-banner-1280x720.png` / `velvet-icon-1024.png` 为品牌导出，等价但不用。
+- 三处 catalog + `data/art-cache.json` patch 已补，shots 保留；未提交、未 push、未部署。
+
+
+## 177. 收录 1-wave（xskysharma/1-wave，2026-12-28）
+
+- 用户给链接 https://github.com/xskysharma/1-wave；四维无碰撞（库内 `milalulu-wave` 名 Wave、包 `com.wave.desktop`，无关），收录 1 条。
+  name / launcher label 均为 `1-wave`，id `xskysharma-1-wave`，前身 BBM-play（包名沿 `app.bbmplay.*`）。
+- 无广告、免账号跨平台音乐播放器（Android / Android TV / Windows / Linux），GPL-3.0，stars 7，topics 10 个原样。
+- 实测最新 Release `v2.0.0`（2026-12-28）Android TV 包 `1-wave-2.0.0-Android-TV.apk`：
+  44,254,465 B、sha256 `2641f221…dcd9e4`（与 digest 一致、零块 0、zip 完整、apksigner 通过）、
+  package `app.bbmplay.tv`、versionCode 200、versionName 2.0.0、minSdk 26 / targetSdk 36、
+  native arm64-v8a + armeabi-v7a（单包）、Leanback 启动、cert `ffa386ee…edb5ba`。
+  同 Release 另有手机版 Android APK 及 Windows / Linux 包，只收 TV 包；latest tag 即 v2.0.0，compare=0，不设 skipUpdates；
+  releases 仅 4 条（v2.0.0 / v1.0.8 / v1.0.7 / v1.0.6）。
+- 房间 `Music`（sub 同）；tags：music / youtube-music / flac / lossless / lyrics / equalizer / download / radio。
+- 配图仓库现成位图走 raw HEAD（均 200）：
+  - banner `android/src/main/res/drawable-nodpi/tv_banner.webp`（1280×720，27,034 B，与 Manifest `android:banner="@drawable/tv_banner"` 对应）
+  - icon `android/src/main/res/drawable-nodpi/ic_badge.webp`（288×288 RGBA，黑底紫 1 + 白声波，与自适应图标 black + `ic_front` 向量一致；
+    另有 `desktop/icons/512.png` 512² 等价）
+  - shots 2 张竖版 Android 截图 `docs/images/android-home-107.jpg`、`android-player-107.jpg`（939×2048，遵守竖版≤2）。
+- 13 语简介写入三处；`sync-data.mjs` 已跑；三处 catalog 4375 条（assets==web，tv/data 仅历史 stars 漂移）。
+  未提交、未 push、未同步 D1、未部署。
+
+
+## 178. 补全并更新 Meow（upchr/meow，2026-12-28）
+
+- 用户给链接 https://github.com/upchr/meow；库内已有 `upchr-meow`（2026-12-11 收录，停在 release-v1.5.6 / 1.5.6，
+  一句话 desc、无 banner、icon 取的是 desktop Tauri 的 Android 图标）。按最新 Release 补全并更新。
+- 实测最新 Release `release-v1.6.15`（2026-12-28）应用本体 `MeowTV_02_tv_1.6.15.apk`：
+  32,434,522 B、sha256 `a9db6ab7…bea2c8`（digest 一致、零块 0、zip 完整、apksigner 通过）、
+  package `com.meow.tv`、versionCode 1615、versionName 1.6.15、minSdk 26 / targetSdk 34、
+  native arm64-v8a + armeabi-v7a（单包）、label 猫窝、Leanback 启动、cert `add72e8d…ecc83`（未变）。
+  同 Release 另有 fnOS / iOS / Windows / macOS 包及按 ABI 拆分的 Node / Python 运行时模块 APK
+  （`MeowTV_02_tv_node_*` / `python_*` 是运行时模块，不是应用壳），目录只收本体；compare=0，不设 skipUpdates；releases 留最新 4 条。
+- 条目更新：`appName` 加「猫窝」（显示 `Meow（猫窝）`）；stars 108→264；topics 换成当前 11 个；四维未撞名。
+  room 仍 `Live TV`；tags 补为 tvbox / iptv / danmaku / live / bilibili / short-drama / cross-platform / self-hosted。
+- desc 由一句话扩为三段（跨端形态与 WebDAV 同步；TV 端播放/直播/源生态/内置入口/网盘片库/AI 助手；
+  APK 实测与运行时模块、不内置第三方爬虫片源与已知限制、AI 全链路声明）。
+- 配图（仓库现成位图 raw HEAD，均 200）：
+  - banner `client/apps/tv/app/src/main/res/mipmap-xhdpi/tv_banner.png`（320×180，青绿底白猫播放标，Manifest `android:banner="@mipmap/tv_banner"`）
+  - icon 改用 TV 实际引用 `client/apps/tv/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png`（192×192，同一标）
+  - shots 5 张横屏：`site/docs/public/screenshots/tv.png`（TV 首页 1400×788）+ `preview-1/3/4/5.jpg`（桌面首页/详情/播放/设置，1600×1010）
+- 13 语简介重写并写入三处；`write_summaries.py` 对已存在条目合并时旧值会覆盖（`merged.update(web)` 在后），
+  web `db/summaries.json` 该条已手工补写；TV snapshot / assets zh 由脚本写入，三处一致性已校验；`sync-data.mjs` 已跑。
+- 三处 catalog 4375 条（assets==web，tv/data 仍为历史 stars 漂移）。未提交、未 push、未同步 D1、未部署。
