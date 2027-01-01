@@ -305,6 +305,9 @@
     <string name="detail_same_room">Mehr in %1$s</string>
     <string name="detail_maintained">Aktiv gepflegt</string>
     <string name="detail_archived">Archiviert</string>
+    <string name="detail_dead">Repo weg</string>
+    <string name="dead_btn">Nicht verfügbar</string>
+    <string name="dead_banner">Das Repository ist weg (gelöscht oder privat). Diese Seite bleibt als Referenz bestehen; das APK kann nicht mehr bezogen werden.</string>
     <string name="detail_count">%1$s Apps</string>
     <string name="shot_view_of">%1$d / %2$d</string>
     <string name="shot_view_hint">◀ ▶ wechseln · Zurück zum Schließen</string>

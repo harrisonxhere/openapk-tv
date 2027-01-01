@@ -306,6 +306,9 @@
     <string name="detail_same_room">Ещё в «%1$s»</string>
     <string name="detail_maintained">Активно поддерживается</string>
     <string name="detail_archived">В архиве</string>
+    <string name="detail_dead">Репозиторий недоступен</string>
+    <string name="dead_btn">Недоступно</string>
+    <string name="dead_banner">Репозиторий удалён или закрыт. Страница сохранена для справки; получить APK больше невозможно.</string>
     <string name="detail_count">%1$s приложений</string>
     <string name="shot_view_of">%1$d / %2$d</string>
     <string name="shot_view_hint">◀ ▶ сменить · «Назад» закрыть</string>

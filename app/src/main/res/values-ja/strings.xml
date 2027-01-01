@@ -302,6 +302,9 @@
     <string name="detail_same_room">%1$s の他のアプリ</string>
     <string name="detail_maintained">活発に保守中</string>
     <string name="detail_archived">アーカイブ済み</string>
+    <string name="detail_dead">リポジトリが消失</string>
+    <string name="dead_btn">利用不可</string>
+    <string name="dead_banner">リポジトリが消失しました（削除または非公開化）。このページは参考のため残していますが、APK は入手できません。</string>
     <string name="detail_count">%1$s 件</string>
     <string name="shot_view_of">%1$d / %2$d</string>
     <string name="shot_view_hint">◀ ▶ で切り替え · 戻るで閉じる</string>

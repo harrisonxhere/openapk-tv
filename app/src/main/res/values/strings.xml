@@ -306,6 +306,9 @@ A Bluetooth keyboard works too.</string>
     <string name="detail_same_room">More in %1$s</string>
     <string name="detail_maintained">Actively maintained</string>
     <string name="detail_archived">Archived</string>
+    <string name="detail_dead">Repo gone</string>
+    <string name="dead_btn">Unavailable</string>
+    <string name="dead_banner">The repository is gone (deleted or made private). This page is kept for reference; the APK can no longer be obtained.</string>
     <string name="detail_count">%1$s apps</string>
     <string name="shot_view_of">%1$d / %2$d</string>
     <string name="shot_view_hint">◀ ▶ switch · Back to close</string>

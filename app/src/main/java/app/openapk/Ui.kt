@@ -218,6 +218,11 @@ object C {
 
     /** 深色系：图片遮罩、反色聚焦、投影这些按「是不是深色」分支，所有深色主题共用 */
     val dark: Boolean get() = p.dark
+
+    /* 警示色（dead/archived 横幅）：不进 Pal——七套主题各塞一个警示色要动整套结构。
+       深色用亮暖金 #FFD35C：web 同源的 #FACC15 绿分量偏高，低透明度叠冷黑底会泛褐发脏（实机反馈）；
+       浅色用 #A16207（amber-700，白底上干净） */
+    val Warn get() = if (dark) Color(0xFFFFD35C) else Color(0xFFA16207)
     val haze: Float get() = p.haze
     val veilTop: Color get() = Color(p.veilTop)
     val veilBottom: Color get() = Color(p.veilBottom)
@@ -505,6 +510,17 @@ object Icons {
         "M12 3.2 19 6v6.1c0 4.2-2.9 7.5-7 8.7-4.1-1.2-7-4.5-7-8.7V6l7-2.8Z" to false,
         "M12 8.4v4.4" to false,
         "M12 16.4v.01" to false,
+    )
+    /** 圆圈叹号（警示横幅用，与 web 端 alert 图标同形） */
+    val Alert = ico(
+        "M12 3.6a8.4 8.4 0 1 1 0 16.8a8.4 8.4 0 1 1 0-16.8z" to false,
+        "M12 7.8v5" to false,
+        "M12 16.2v.01" to false,
+    )
+    /** 禁止符（dead 应用「已失效」按钮用）。面性：实心圆 + 反向矩形子路径 nonzero 镂空斜杠 */
+    val Block = ico(
+        "M12 3.6a8.4 8.4 0 1 1 0 16.8a8.4 8.4 0 1 1 0-16.8z" +
+            "M5.05 6.75 17.25 18.95 18.95 17.25 6.75 5.05z" to true,
     )
     val Tv = ico(
         rr(2.4f, 3.8f, 19.2f, 13f, 2.8f) to false,

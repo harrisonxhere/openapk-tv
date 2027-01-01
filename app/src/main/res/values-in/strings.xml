@@ -294,6 +294,9 @@
     <string name="detail_same_room">Lainnya di %1$s</string>
     <string name="detail_maintained">Dirawat aktif</string>
     <string name="detail_archived">Diarsipkan</string>
+    <string name="detail_dead">Repositori hilang</string>
+    <string name="dead_btn">Tidak tersedia</string>
+    <string name="dead_banner">Repositori sudah hilang (dihapus atau dijadikan privat). Halaman ini disimpan sebagai referensi; APK tidak bisa lagi didapatkan.</string>
     <string name="detail_count">%1$s aplikasi</string>
     <string name="shot_view_of">%1$d / %2$d</string>
     <string name="shot_view_hint">◀ ▶ ganti · Kembali untuk menutup</string>

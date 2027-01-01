@@ -157,6 +157,11 @@ data class App(
      */
     val skipUpdates: Boolean = false,
     /**
+     * 上游仓库已 404（删除或转私有）：目录与详情页保留信息作参考，但安装包无法再获取。
+     * 与 [archived]（归档 = 仍在、不再更新）不同，dead 是仓库整个没了；巡检按此口径复核后可摘除。
+     */
+    val dead: Boolean = false,
+    /**
      * 版本以 Release 里**本应用包名 APK 的 versionName / versionCode** 为准，不能拿 Release tag 当版本。
      *
      * 跨平台仓库的 tag 跟桌面 / 手机主包走（PandaTv：tag v1.2.19，TV 包 `Panda-TV-1.2.12.apk`
@@ -467,6 +472,7 @@ object Catalog {
         var apkFeed: String? = null
         var skipUpdates = false
         var versionFromApk = false
+        var dead = false
         var art = AppArt(null, null, null, emptyList())
         val apks = ArrayList<Apk>(4); val releases = ArrayList<Release>(4)
         r.beginObject()
@@ -491,6 +497,7 @@ object Catalog {
             "tags" -> tags = r.strings()
             "apkFeed" -> apkFeed = r.strOrNull()
             "skipUpdates" -> skipUpdates = if (r.peek() == JsonToken.NULL) { r.nextNull(); false } else r.nextBoolean()
+            "dead" -> dead = if (r.peek() == JsonToken.NULL) { r.nextNull(); false } else r.nextBoolean()
             "versionFromApk" -> versionFromApk = if (r.peek() == JsonToken.NULL) { r.nextNull(); false } else r.nextBoolean()
             "maker" -> maker = r.nextString()
             "stars" -> stars = r.nextInt()
@@ -517,9 +524,14 @@ object Catalog {
             sub = sub.ifBlank { room },
             note = note, desc = desc, maker = maker, stars = stars, licence = licence, archived = archived,
             streams = STREAMS.containsMatchIn("$name $note $desc $repo $pkg ${topics.joinToString(" ")}"),
-            version = version, date = date, certSha256 = cert, art = art, apks = apks, releases = releases,
+            /* dead：上游仓库整个没了，图必然拉不到，直接不带 art（2026-12-31 用户要求）——
+               列表/详情/搜索全走 NameCard 文本兜底，不发无谓的图片请求 */
+            version = version, date = date, certSha256 = cert,
+            art = if (dead) AppArt(null, null, null, emptyList()) else art,
+            apks = apks, releases = releases,
             forkOf = forkOf, parentStars = parentStars,
             tags = tags, apkFeed = apkFeed, skipUpdates = skipUpdates,
+            dead = dead,
             versionFromApk = versionFromApk,
             appName = appName,
         )
@@ -788,7 +800,7 @@ object Catalog {
  * 改了 App / AppArt / Apk / Release / Topic 的字段 → 必须把 FORMAT +1。
  */
 private object BinCache {
-    const val FORMAT = 11
+    const val FORMAT = 12
     private const val MAGIC = 0x54564842 // "TVHB"
     private fun file(ctx: Context) = File(ctx.filesDir, "catalog.bin")
 
@@ -860,11 +872,13 @@ private object BinCache {
         writeInt(a.minSdk ?: Int.MIN_VALUE)
         s(a.room); s(a.group); s(a.sub); s(a.note); s(a.desc); s(a.maker); writeInt(a.stars); s(a.licence)
         writeBoolean(a.archived); writeBoolean(a.streams); s(a.version); s(a.date); s(a.certSha256)
-        s(a.art.banner); s(a.art.feature); s(a.art.icon); ss(a.art.shots)
+        /* dead 不写 art（解析侧已清，这里是双保险，缓存里也省一段字符串） */
+        val art = if (a.dead) AppArt(null, null, null, emptyList()) else a.art
+        s(art.banner); s(art.feature); s(art.icon); ss(art.shots)
         writeInt(a.apks.size); a.apks.forEach { s(it.name); s(it.abi); s(it.url); writeLong(it.size); s(it.pkg); s(it.ver); writeLong(it.code); writeInt(it.sdk); writeInt(it.maxSdk) }
         writeInt(a.releases.size); a.releases.forEach { s(it.tag); s(it.date) }
         s(a.forkOf); writeInt(a.parentStars); ss(a.tags); s(a.apkFeed); s(a.appName)
-        writeBoolean(a.skipUpdates); writeBoolean(a.versionFromApk)
+        writeBoolean(a.skipUpdates); writeBoolean(a.versionFromApk); writeBoolean(a.dead)
     }
 
     private fun DataInputStream.app(): App {
@@ -878,10 +892,13 @@ private object BinCache {
         val apks = List(readInt()) { Apk(s()!!, s()!!, s()!!, readLong(), s(), s(), readLong(), readInt(), readInt()) }
         val rels = List(readInt()) { Release(s()!!, s()!!) }
         val forkOf = s(); val ps = readInt(); val tags = ss(); val apkFeed = s(); val appName = s().orEmpty()
-        val skipUpd = readBoolean(); val verFromApk = readBoolean()
+        val skipUpd = readBoolean(); val verFromApk = readBoolean(); val dead = readBoolean()
         return App(id, repo, name, pkg, aliases, vc, vn, min, room, group, sub, note, desc, maker, stars, licence,
-            archived, streams, version, date, cert, art, apks, rels, forkOf, ps, tags, apkFeed,
-            skipUpdates = skipUpd, versionFromApk = verFromApk, appName = appName)
+            archived, streams, version, date, cert,
+            /* 兜底：dead 应用不消费缓存里可能残留的 art */
+            if (dead) AppArt(null, null, null, emptyList()) else art,
+            apks, rels, forkOf, ps, tags, apkFeed,
+            skipUpdates = skipUpd, dead = dead, versionFromApk = verFromApk, appName = appName)
     }
 }
 

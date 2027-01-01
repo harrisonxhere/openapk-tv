@@ -305,6 +305,9 @@
     <string name="detail_same_room">Plus dans %1$s</string>
     <string name="detail_maintained">Activement maintenue</string>
     <string name="detail_archived">Archivée</string>
+    <string name="detail_dead">Dépôt disparu</string>
+    <string name="dead_btn">Indisponible</string>
+    <string name="dead_banner">Le dépôt a disparu (supprimé ou rendu privé). Cette page est conservée pour référence ; l\'APK ne peut plus être obtenu.</string>
     <string name="detail_count">%1$s applications</string>
     <string name="shot_view_of">%1$d / %2$d</string>
     <string name="shot_view_hint">◀ ▶ changer · Retour pour fermer</string>

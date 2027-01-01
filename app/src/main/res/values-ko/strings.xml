@@ -302,6 +302,9 @@
     <string name="detail_same_room">%1$s의 다른 앱</string>
     <string name="detail_maintained">활발히 관리 중</string>
     <string name="detail_archived">보관됨</string>
+    <string name="detail_dead">저장소 종료</string>
+    <string name="dead_btn">사용 불가</string>
+    <string name="dead_banner">저장소가 사라졌습니다(삭제 또는 비공개 전환). 이 페이지는 참고용으로 유지되며 APK는 더 이상 받을 수 없습니다.</string>
     <string name="detail_count">앱 %1$s개</string>
     <string name="shot_view_of">%1$d / %2$d</string>
     <string name="shot_view_hint">◀ ▶ 전환 · 뒤로 가기로 닫기</string>

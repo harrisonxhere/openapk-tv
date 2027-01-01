@@ -567,7 +567,7 @@ def _looks_like_landing(data):
         return True
     head = data[:1024].lstrip().lstrip(b"\xef\xbb\xbf").lower()
     if head.startswith(b"<") and not head.startswith(
-            (b"<?xml", b"<vector", b"<layer-list", b"<shape", b"<svg")):
+            (b"<?xml", b"<vector", b"<layer-list", b"<shape", b"<svg", b"<!--")):
         return True
     for marker in (b"<!doctype html", b"<html", b"<script", b"window.location",
                    b"document.location", b"<meta http-equiv"):
@@ -594,7 +594,7 @@ def _verify_magic(data, kind):
         return data[:2] == b"PK"
     if kind == "xml":
         s = data[:256].lstrip().lstrip(b"\xef\xbb\xbf").lower()
-        return s.startswith((b"<?xml", b"<vector", b"<layer-list", b"<shape", b"<svg"))
+        return s.startswith((b"<?xml", b"<vector", b"<layer-list", b"<shape", b"<svg", b"<!--"))
     return True
 
 

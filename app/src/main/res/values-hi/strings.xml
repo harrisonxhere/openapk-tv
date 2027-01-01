@@ -298,6 +298,9 @@
     <string name="detail_same_room">%1$s में और</string>
     <string name="detail_maintained">सक्रिय रूप से अनुरक्षित</string>
     <string name="detail_archived">आर्काइव</string>
+    <string name="detail_dead">रिपॉज़िटरी बंद</string>
+    <string name="dead_btn">उपलब्ध नहीं</string>
+    <string name="dead_banner">रिपॉज़िटरी अब मौजूद नहीं है (हटाई गई या निजी कर दी गई)। यह पेज संदर्भ के लिए रखा गया है; APK अब प्राप्त नहीं किया जा सकता।</string>
     <string name="detail_count">%1$s ऐप</string>
     <string name="shot_view_of">%1$d / %2$d</string>
     <string name="shot_view_hint">◀ ▶ बदलें · बंद करने के लिए वापस</string>

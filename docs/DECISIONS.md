@@ -5161,3 +5161,46 @@ Torrent Player / 糖果TV / 家悦K歌 / Su-Tube / fliwheel / AlphaLemuroid / De
 - 13 语简介重写并写入三处；`write_summaries.py` 对已存在条目合并时旧值会覆盖（`merged.update(web)` 在后），
   web `db/summaries.json` 该条已手工补写；TV snapshot / assets zh 由脚本写入，三处一致性已校验；`sync-data.mjs` 已跑。
 - 三处 catalog 4375 条（assets==web，tv/data 仍为历史 stars 漂移）。未提交、未 push、未同步 D1、未部署。
+
+
+## 179. 死仓库标注与 120 个存活仓库补图（2026-12-31）
+
+- R2 迁移遗留的 183 张下载失败图（141 应用）复查：HEAD `github.com/<repo>` 并发检测 141 仓，
+  **120 存活 / 21 整仓 404**（删除或转私有，无重定向；清单 `.tmp/r2mig/repo_check.tsv`）。
+- **21 个死仓库应用标注不剔除**（§149）：`note` 前缀「上游仓库已 404（2026-12-31 检测，仓库删除或转私有，留待巡检复核）。」，
+  三处 catalog 同步，留待巡检按口径统一处理。
+- 120 个存活仓按 kind 置空失败 icon/banner 后跑 `fetch_art.py --ids-file --art --banner-from-feature --refresh --write`：
+  第一轮 87 中 + PIL 缺失 12 失败；换 Pillow 环境重跑 15 中；`--vector-icon` 栅格化补 icon（glacier-eq 经 jsDelivr 拉 XML 成功）。
+  **坑：** ① GitHub raw 对 Cloudflare 共享出口 IP 429（relay / 公共代理同源，全挂）；② `_verify_magic` XML 白名单缺
+  `<adaptive-icon` 根，jsDelivr 拉到的合法 XML 被误杀；③ 上游符号链接 fastlane icon（Obtainium `icon.png` → 文本指针）
+  树里可见但 raw 非图，真身 `assets/graphics/icon-512x512.png` 已在首轮迁 R2，回退 R2 地址；④ 8 个新选图 raw HEAD 真 404 /
+  webp 头损坏（juno、plume、swiftly、RABBiT、atrix、M3U-Editor、dns_pro、StreamPulse），art 字段删除走占位兜底，
+  art-cache patch 同步删；⑤ mdbarnes18 / mbnetworku 的图在 tree 可见但 raw 404（疑 LFS/悬空符号链接），同样删除。
+- 最终：本次新补 96 张（icon 74 + banner 22）迁 R2 成功（up/verify 0 失败）；13 个应用最终无可用 icon、
+  49 个无 banner（上游真没有，占位兜底）；`fetch_art` 树里看到 ≠ raw 可下，补图后必须走下载验魔数确认。
+- 三处 catalog / art-cache 一致（4,375 条；R2 icon 3,770；存活仓 raw icon/banner 残留 0）。未提交、未 push。
+
+
+## 180. 死仓库标注改用 `dead` 字段（2026-12-31，同日 §179 方案修订）
+
+- §179 原用 note 前缀标注 21 个死仓库应用，用户要求改为**结构化字段**：catalog 新增
+  `dead: true`（位置在 `archived` 之后），note 前缀已还原。语义：**页面与信息保留，安装包无法再获取**；
+  与 `archived`（归档=仓库在、不再更新）区分，巡检复核后可摘除。
+- web：`types.ts` App 加 `dead?: boolean`；详情页 dead 时显示 warn 横幅（上游仓库已失效…）、
+  头部下载按钮换「已失效」禁用态、APK 列表下载按钮换「不可获取」禁用态。tsc 通过。
+- TV：`Data.kt` App 加 `val dead: Boolean = false`（JSON 解析 `else->skipValue()` 兼容旧版）+ BinCache
+  定长序列末尾追加 `writeBoolean(a.dead)`，**FORMAT 11→12**（缓存自动失效重建）；详情页状态文字
+  dead 优先于 archived（新增 `detail_dead` 13 语言文案）。compileDebugKotlin 通过。
+- 生效条件：web 随下次 push 自动部署；TV 需发版（下一版 1.1.23/44）才有该字段解析与文案。
+- **TinyDroid 实机验证后补强（2026-12-31）**：debug 包跑 zhinea/tinydroid（Wine 式兼容层，`--adb 5556`
+  起 adb）确认 dead 状态文字生效，但只有一行小字、按钮照装，用户反馈提示不明显。TV 端补齐与 web 对齐的三件套：
+  ① 详情页左栏简介下加 **warn 横幅**（`C.Warn` #facc15/#a16207 按日夜取值，与 web `--c-warn` 同源，不进 Pal；
+  新 `Icons.Alert` 圆叹号；`dead_banner` 13 语（2026-12-31 二次修订：文案不用「上游仓库」，统一叫「仓库」，web 同步））；② 主按钮禁用态（`DetailCta` 加 `enabled` 参数：灰化
+  alpha 0.45、不响应点击，文案换 `dead_btn`「已失效」，不显示版本号；图标定稿 `Icons.Block` 禁止符——
+  中途试过 warn 描边「状态卡」方案，用户要求改回灰化按钮只换图标）；
+  ③ 更新脉络历史版本 onPick 禁点 + `installOrOpen` 开头 dead 兜底 return（任何入口不再发起下载）。
+  archived 不做横幅（还能装，只是停更）。assembleDebug 通过，TinyDroid 实机确认横幅/禁用/点击无反应均生效。
+- **dead 应用不请求配图（2026-12-31 用户追加要求）**：上游仓库整个没了，图必然拉不到，请求纯属浪费。
+  在数据层清 art 而不是每个 UI 点判断：`Data.kt` 三处——JSON 解析构造、BinCache 写侧、BinCache 读侧
+  （兜底），dead 一律 `AppArt(null,null,null,emptyList())`。列表/详情/搜索自动走 NameCard 文本卡。
+  TinyDroid 实机确认列表与详情均文本渲染、无图片请求。

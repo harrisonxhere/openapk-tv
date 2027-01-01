@@ -4021,7 +4021,8 @@ private fun BoxScope.DetailScreen(
                         )
                         DetailDot()
                         T(
-                            if (app.archived) str(R.string.detail_archived) else str(R.string.detail_maintained),
+                            if (app.dead) str(R.string.detail_dead)
+                            else if (app.archived) str(R.string.detail_archived) else str(R.string.detail_maintained),
                             12.5.sp, color = C.Fg3, maxLines = 1,
                         )
                     }
@@ -4048,6 +4049,23 @@ private fun BoxScope.DetailScreen(
                 Modifier.padding(top = 17.dp).width(676.dp), color = C.Fg2, maxLines = 3, line = 1.45f,
             )
 
+            /* dead 横幅：一眼看清「装不了」——只改标题下一行小字不够明显（2026-12-31 TinyDroid 实机反馈）。
+               与 web 端 detail 页同一条文案；archived 保持原样（还能装，只是停更）。
+               底色用中性低透明而不是 Warn 叠加：黄 + 黑 = 橄榄色，深浅两侧都发脏；黄只留给文字和图标 */
+            if (app.dead) {
+                Row(
+                    Modifier.padding(top = 13.dp).width(676.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (C.dark) Color(0x12FFFBF0) else C.Fg.copy(alpha = 0.06f))
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Ico(Icons.Alert, 15.dp, C.Warn)
+                    Spacer(Modifier.width(10.dp))
+                    T(str(R.string.dead_banner), 12.5.sp, color = C.Warn, weight = FontWeight.Medium, line = 1.4f)
+                }
+            }
+
             /* 更新脉络：版本号 + 日期 + 间隔，体现维护健康度 */
             Column(Modifier.padding(top = 22.dp).fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -4069,7 +4087,7 @@ private fun BoxScope.DetailScreen(
                         short = shortVer(r.tag),
                         mine = installedVer.isNotEmpty() && shortVer(installedVer).trimStart('v', 'V') == shortVer(r.tag).trimStart('v', 'V'),
                         latest = i == 0,
-                        onPick = if (i == 0 || Installer.busy(app.id)) null else ({ pickRel = r }),
+                        onPick = if (i == 0 || app.dead || Installer.busy(app.id)) null else ({ pickRel = r }),
                     )
                 }
             }
@@ -4100,14 +4118,16 @@ private fun BoxScope.DetailScreen(
                宁可把下面的推荐往下推，也不能把签名行裁掉 */
             Column(Modifier.heightIn(min = DETAIL_HEAD)) {
             DetailCta(
-                /* 文案用 catalog 里的原始 app 判「有没有更新」：live 的 version 已经是新版，
-                   拿它去比永远相等，会把「更新」误判成「打开」 */
-                text = installLabel(app, installed, job, choice.compat),
+                /* dead：灰化禁用态，图标用禁止符（2026-12-31 用户定稿） */
+                text = if (app.dead) str(R.string.dead_btn) else installLabel(app, installed, job, choice.compat),
                 /* 短版本号；可更新时写「旧 → 新」，按下去之前就知道会升到哪一版 */
-                version = if (updatable)
+                version = if (app.dead) ""
+                else if (updatable)
                     shortVer(installed.versionName.orEmpty()) + "  →  " + shortVer(live.version)
                 else shortVer(live.version),
-                icon = if (installed != null && !updatable) Icons.Play else Icons.Down,
+                icon = if (app.dead) Icons.Block
+                else if (installed != null && !updatable) Icons.Play else Icons.Down,
+                enabled = !app.dead,
                 progress = (job as? Job.Downloading)?.fraction,
                 installing = job == Job.Installing,
                 /* 有任务在跑时把焦点交给下面的取消键：此时点主按钮是无效的
@@ -4750,17 +4770,20 @@ private fun DetailCta(
     icon: ImageVector,
     progress: Float?,
     installing: Boolean = false,
+    /** dead 等不可安装场景：整键灰化、点击无效（2026-12-31；图标用 Block 禁止符） */
+    enabled: Boolean = true,
     requester: FocusRequester?,
     onClick: () -> Unit,
 ) {
+    val alpha = if (enabled) 1f else 0.45f
     Focusable(onClick, requester = requester) { f ->
         Row(
             Modifier.fillMaxWidth().height(66.dp).ring(f, 16.dp, 1.008f)
-                .background(C.BtnBg, RoundedCornerShape(16.dp))
+                .background(C.BtnBg.copy(alpha = if (enabled) 1f else 0.35f), RoundedCornerShape(16.dp))
                 .padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(22.dp).background(C.BtnFg, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(22.dp).background(C.BtnFg.copy(alpha = alpha), CircleShape), contentAlignment = Alignment.Center) {
                 when {
                     /* 安装中没有百分比（PackageInstaller 不回传），转圈才看得出在动 */
                     installing -> Spinner(C.BtnBg, 15.dp, 2.2.dp)
@@ -4769,9 +4792,9 @@ private fun DetailCta(
                 }
             }
             Spacer(Modifier.width(12.dp))
-            T(text, 15.5.sp, color = C.BtnFg, weight = FontWeight.SemiBold, maxLines = 1)
+            T(text, 15.5.sp, color = C.BtnFg.copy(alpha = alpha), weight = FontWeight.SemiBold, maxLines = 1)
             Spacer(Modifier.weight(1f))
-            T(version, 12.sp, color = C.BtnFg.copy(alpha = 0.6f), maxLines = 1)
+            if (version.isNotEmpty()) T(version, 12.sp, color = C.BtnFg.copy(alpha = alpha * 0.6f), maxLines = 1)
         }
     }
 }
@@ -6881,6 +6904,8 @@ private fun installLabel(app: App, installed: Installed?, job: Job?, compat: Apk
 }
 
 private fun installOrOpen(ctx: Context, app: App, choice: ApkChoice) {
+    /* dead：任何入口都不再发起下载/安装（UI 已禁用，这里是兜底） */
+    if (app.dead) return
     val inst = Device.installedAs(ctx, app)
     /* 已经是最新（含等于索引那一版）就直接打开。以前这里用 `!isNewer(app) && versionCode >=`，
        装完索引版后两个条件一真一假，判断永远落不到 launch 上，于是点一次装一次、永远「有新版本」。 */

@@ -305,6 +305,9 @@
     <string name="detail_same_room">同分類 · %1$s</string>
     <string name="detail_maintained">持續維護</string>
     <string name="detail_archived">已歸檔</string>
+    <string name="detail_dead">倉庫已失效</string>
+    <string name="dead_btn">已失效</string>
+    <string name="dead_banner">倉庫已失效（已刪除或轉私有）。頁面與資訊保留供參考，安裝包已無法取得。</string>
     <string name="detail_count">%1$s 款</string>
     <string name="shot_view_of">%1$d / %2$d</string>
     <string name="shot_view_hint">◀ ▶ 切換 · 返回 關閉</string>
