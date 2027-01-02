@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """抓取 catalog 里每个仓库的「最新 Release」，产出一份很小的更新索引。
 
-    （catalog 数据更新后手动补一轮 due 的占位注释，见 2026-12-31。）
+    （catalog 数据更新后手动补一轮 due 的占位注释，见 2026-12-31；v1.1.23 发版后
+    release 触发的 hot 与 README 同步抢 main 失败，再补一轮，见 2027-01-02。）
 
 为什么不用下载 APK：
     判断「有没有新版」只需要 latest release 的 tag；versionCode / 签名要到真正安装时
